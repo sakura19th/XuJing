@@ -701,6 +701,15 @@ mod goal_fix_tests {
     }
 
     #[test]
+    fn ai_smell_red_mid_utf8_boundary_no_panic() {
+        // 旧实现 tail.len().min(600) 按字节截断，中文填充使 600 落在「奏」中间会 panic。
+        // 「灯色：红」放在前缀内（字节 < 600），truncation 只伤填充区。
+        let pad = "奏".repeat(250);
+        let report = format!("- [ai_smell] 灯色：红\n{pad}");
+        assert!(body_ai_smell_red(&report));
+    }
+
+    #[test]
     fn yellow_hints_extract_only_direction_lines() {
         let report = "\
 1. 维名：xxx / 灯色：黄
@@ -837,5 +846,14 @@ mod audit_red_style_only_tests {
 - [style_taboo] 灯色：绿
 总评：黄灯";
         assert!(!audit_red_is_style_only(report));
+    }
+
+    #[test]
+    fn style_only_mid_utf8_boundary_no_panic() {
+        // 旧实现 tail_from+600 按字节截断，中文填充使 end 落在「奏」中间会 panic。
+        // 「红灯」放在前缀内（相对 tail_from 的偏移 < 600），truncation 只伤填充区。
+        let pad = "奏".repeat(250);
+        let report = format!("- [ai_smell] 红灯\n{pad}\n总评：红灯");
+        assert!(audit_red_is_style_only(&report));
     }
 }

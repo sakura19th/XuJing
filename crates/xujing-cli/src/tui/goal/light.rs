@@ -44,8 +44,19 @@ pub(crate) fn audit_report_light(report: &str) -> Option<AuditLight> {
     None
 }
 
+/// 将 byte index 下压到最近合法 UTF-8 字符边界（含 0 / len）。
+fn floor_char_boundary(s: &str, mut i: usize) -> usize {
+    if i >= s.len() {
+        return s.len();
+    }
+    while i > 0 && !s.is_char_boundary(i) {
+        i -= 1;
+    }
+    i
+}
+
 /// body 审计报告中 `[ai_smell]` 清单项被判红时返回 true。
-/// 定位该项到下一清单项（或 ≤600 字）之间，命中「灯色：红/须红/必须红/红灯/不达标/未通过」即判红。
+/// 定位该项到下一清单项（或约 600 字节、落在字符边界）之间，命中「灯色：红/须红/必须红/红灯/不达标/未通过」即判红。
 pub(crate) fn body_ai_smell_red(report: &str) -> bool {
     let Some(idx) = report.find("[ai_smell]") else {
         return false;
@@ -54,7 +65,7 @@ pub(crate) fn body_ai_smell_red(report: &str) -> bool {
     let end = tail
         .find("\n- [")
         .filter(|e| *e <= 800)
-        .unwrap_or_else(|| tail.len().min(600));
+        .unwrap_or_else(|| floor_char_boundary(tail, tail.len().min(600)));
     let seg = &tail[..end];
     ["灯色：红", "灯色:红", "须红", "必须红", "红灯", "不达标", "未通过"]
         .iter()
@@ -81,7 +92,8 @@ pub(crate) fn audit_red_is_style_only(report: &str) -> bool {
         let next = report[tail_from..].find("- [").map(|r| tail_from + r);
         let seg_end = match next {
             Some(n) if n - tail_from <= 800 => n,
-            _ => (tail_from + 600).min(report.len()),
+            // 约 600 字节预算，须落在字符边界（中文报告 +600 易切到字中间）
+            _ => floor_char_boundary(report, (tail_from + 600).min(report.len())),
         };
         let seg = &report[tail_from..seg_end];
         let red = ["灯色：红", "灯色:红", "须红", "必须红", "红灯", "不达标", "未通过"]
