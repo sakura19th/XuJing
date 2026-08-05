@@ -1,0 +1,13 @@
+{
+  "types": [
+    { "id": "premise", "description": "类型、卖点/金手指与主旨立意" },
+    { "id": "power_system", "description": "力量/修炼/科技等级体系" },
+    { "id": "world_rule", "description": "世界运行规则与硬约束" },
+    { "id": "society", "description": "阶级、经济与社会运行方式" },
+    { "id": "geography", "description": "地理、地点与空间概要" },
+    { "id": "faction", "description": "势力、组织与阵营" },
+    { "id": "conflict_seed", "description": "核心冲突与戏剧种子" },
+    { "id": "background", "description": "初始背景与开篇前情" },
+    { "id": "timeline", "description": "大事年表与时间线锚点" }
+  ]
+}

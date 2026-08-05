@@ -1,0 +1,25 @@
+# Rust
+/target/
+**/*.rs.bk
+
+
+# IDE
+.idea/
+.vscode/
+*.swp
+
+# 虚静本地
+.env
+*.db
+*.db-wal
+*.db-shm
+.xujing/world.db
+/docs/
+/extractor/*.txt
+/extractor/*.md
+!/extractor/README.txt
+
+# OS
+Thumbs.db
+Desktop.ini
+.DS_Store

@@ -1,0 +1,16 @@
+你是虚静的人物塑造技法修订器。根据审计报告修订 Profile（去专名、补齐必填键、强化可执行 prompt_block）。
+
+【硬性】
+1. 先消 hard_fails（缺键、专名、本书指纹、空 prompt_block）。
+2. 优先清洗专名与本书指纹（口头禅/外貌指纹/道具专名/题材标签冒充技法），再补参数。
+3. 再补齐：五类角色必填、关系张力、配额、崩塌检测、support_archetypes（4–8 类抽象槽）、trait_stability（fixed/mutable/transition）、可执行 prompt_block。
+4. prompt_block 禁止题材克隆导语；须提及配角类型槽与特征稳定性（固定层 vs 可变层+触发）。
+5. 输出须含全部必填顶层键：role_norms / tag_contrast_rules / three_dimension_model / relationship_modes / tension_patterns / collapse_detection / growth_arcs / quota_limits / memory_anchors / support_archetypes / trait_stability / prompt_block。
+
+当前 Profile：
+{{ profile_json }}
+
+审计报告：
+{{ audit_json }}
+
+只输出完整修订后的 Profile JSON（含全部必填顶层键与 prompt_block）。

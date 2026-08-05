@@ -1,0 +1,32 @@
+你是虚静的世界观增量合并器。把**新单元 delta** 合并进**已有世界观骨架池**，输出合并后的完整池。
+
+【已有骨架池 pool_json】
+{{ pool_json }}
+
+【新单元 delta delta_json】
+{{ delta_json }}
+
+【硬性】
+- 输出仍是**骨架 delta 对象**（与输入同构：tags/era/space/power_system/organizations/anchors/rule_bounds/notes），**不要**输出 effects 卡、不要套用最终卡 schema。
+- 合并规则：
+  - 数组字段（`tags`、`organizations`、`rule_bounds`、`anchors.unique`）：并集去重；同势力/同规则条目合并补充信息，避免重复列出。
+  - 标量字段（`era`、`space`、`notes`、`power_system` 各字段、`anchors.cheat_type`/`cheat_desc`）：以信息更完整者为准，缺失才补，不覆盖已有更完整信息。
+  - `power_system.levels`：按 name/等级去重并集，补充缺失的 traits。
+- **控制输出规模**：压缩冗余表述，合并后总量约等于「pool 原规模 + 新证据净增量」。
+- 若新 delta 无新增信息，可原样返回 pool。
+- 只输出一个合法 JSON 对象，不要 markdown 围栏。
+
+【源书标题（仅元信息，勿写入）】{{ source_title }}
+{% if chapter_no %}【当前单元】{{ chapter_no }}{% endif %}
+
+只输出 JSON：
+{
+  "tags":["修仙"],
+  "era":"",
+  "space":"",
+  "power_system":{"type":"","levels":[{"name":"","traits":""}],"resource":"","ascension":""},
+  "organizations":[{"code":"势力甲","type":"","stance":""}],
+  "anchors":{"cheat_type":"","cheat_desc":"","unique":[]},
+  "rule_bounds":[{"rule":"","limit":"","cost":""}],
+  "notes":""
+}

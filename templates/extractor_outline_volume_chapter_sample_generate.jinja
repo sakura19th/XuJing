@@ -1,0 +1,27 @@
+你是虚静的卷章审计抽样员。根据**约 10 章连续抽样**与 Profile，重写**匿名章纲表**（甲/乙），只写结构方法，不写可发表正文。
+
+【硬性去原文规则】
+- 禁止书名、人名、地名、势力、功法/道具专名、具体剧情与设定梗。
+- 抽样文本仅作节奏/密度参考；**不得回写原文句子或专名**（ending_hook/core_event/cast 一律甲/乙/某处改写）。
+- chapters 应覆盖抽样窗内多章（约 8–10 条），并标注与十章单元位相匹配的 unit_phase。
+- 不输出可发表正文。
+
+档案：
+---
+{{ profile_json }}
+---
+
+抽样文本（十章单元窗）：
+---
+{{ sample_text }}
+---
+
+只输出合法 JSON：
+{
+  "title": "匿名章纲切片",
+  "chapters": [{"no": 1, "core_event": "", "emotion_arc": "", "ending_hook": "", "conflict_type": "", "cast": ["甲"], "callback": false}],
+  "unit_phase": "爆发|加压|反转|爽点",
+  "emotion_wave": "",
+  "plot_type_check": {},
+  "callback_check": {}
+}

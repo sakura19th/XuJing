@@ -1,0 +1,332 @@
+//! 各语种姓名池与音节表。
+
+pub(crate) const SYLLABLE_ZH: &[(&str, &str)] = &[
+    ("sch", "施"),
+    ("tch", "奇"),
+    ("chr", "克尔"),
+    ("phr", "弗"),
+    ("thr", "瑟"),
+    ("str", "斯特"),
+    ("spr", "斯普"),
+    ("shr", "什"),
+    ("tion", "申"),
+    ("sion", "申"),
+    ("ough", "夫"),
+    ("augh", "奥"),
+    ("eigh", "艾"),
+    ("ck", "克"),
+    ("ch", "奇"),
+    ("sh", "什"),
+    ("th", "斯"),
+    ("ph", "夫"),
+    ("gh", "格"),
+    ("ng", "恩"),
+    ("qu", "奎"),
+    ("wh", "怀"),
+    ("wr", "拉"),
+    ("kn", "恩"),
+    ("sc", "斯"),
+    ("sk", "斯克"),
+    ("sp", "斯普"),
+    ("st", "斯特"),
+    ("tr", "特"),
+    ("br", "布"),
+    ("cr", "克"),
+    ("dr", "德"),
+    ("fr", "弗"),
+    ("gr", "格"),
+    ("pr", "普"),
+    ("bl", "布"),
+    ("cl", "克"),
+    ("fl", "弗"),
+    ("gl", "格"),
+    ("pl", "普"),
+    ("sl", "斯"),
+    ("sm", "斯姆"),
+    ("sn", "斯恩"),
+    ("sw", "斯"),
+    ("tw", "特"),
+    ("ee", "伊"),
+    ("oo", "乌"),
+    ("oa", "奥"),
+    ("ou", "欧"),
+    ("ow", "奥"),
+    ("oi", "奥伊"),
+    ("oy", "奥伊"),
+    ("ai", "艾"),
+    ("ay", "艾"),
+    ("au", "奥"),
+    ("aw", "奥"),
+    ("ea", "伊"),
+    ("ei", "艾"),
+    ("eu", "欧"),
+    ("ie", "伊"),
+    ("ue", "乌"),
+    ("ui", "乌伊"),
+    ("ia", "亚"),
+    ("io", "约"),
+    ("iu", "尤"),
+    ("ya", "亚"),
+    ("ye", "耶"),
+    ("yo", "约"),
+    ("yu", "尤"),
+    ("ja", "贾"),
+    ("je", "杰"),
+    ("ji", "吉"),
+    ("jo", "乔"),
+    ("ju", "朱"),
+    ("ka", "卡"),
+    ("ke", "克"),
+    ("ki", "基"),
+    ("ko", "科"),
+    ("ku", "库"),
+    ("la", "拉"),
+    ("le", "勒"),
+    ("li", "利"),
+    ("lo", "洛"),
+    ("lu", "卢"),
+    ("ma", "马"),
+    ("me", "梅"),
+    ("mi", "米"),
+    ("mo", "莫"),
+    ("mu", "穆"),
+    ("na", "纳"),
+    ("ne", "内"),
+    ("ni", "尼"),
+    ("no", "诺"),
+    ("nu", "努"),
+    ("pa", "帕"),
+    ("pe", "佩"),
+    ("pi", "皮"),
+    ("po", "波"),
+    ("pu", "普"),
+    ("ra", "拉"),
+    ("re", "雷"),
+    ("ri", "里"),
+    ("ro", "罗"),
+    ("ru", "鲁"),
+    ("sa", "萨"),
+    ("se", "塞"),
+    ("si", "西"),
+    ("so", "索"),
+    ("su", "苏"),
+    ("ta", "塔"),
+    ("te", "特"),
+    ("ti", "蒂"),
+    ("to", "托"),
+    ("tu", "图"),
+    ("va", "瓦"),
+    ("ve", "维"),
+    ("vi", "维"),
+    ("vo", "沃"),
+    ("vu", "武"),
+    ("wa", "瓦"),
+    ("we", "韦"),
+    ("wi", "威"),
+    ("wo", "沃"),
+    ("wu", "吴"),
+    ("za", "扎"),
+    ("ze", "泽"),
+    ("zi", "齐"),
+    ("zo", "佐"),
+    ("zu", "祖"),
+    ("ba", "巴"),
+    ("be", "贝"),
+    ("bi", "比"),
+    ("bo", "博"),
+    ("bu", "布"),
+    ("ca", "卡"),
+    ("ce", "塞"),
+    ("ci", "西"),
+    ("co", "科"),
+    ("cu", "库"),
+    ("da", "达"),
+    ("de", "德"),
+    ("di", "迪"),
+    ("do", "多"),
+    ("du", "杜"),
+    ("fa", "法"),
+    ("fe", "费"),
+    ("fi", "菲"),
+    ("fo", "福"),
+    ("fu", "富"),
+    ("ga", "加"),
+    ("ge", "格"),
+    ("gi", "吉"),
+    ("go", "戈"),
+    ("gu", "古"),
+    ("ha", "哈"),
+    ("he", "赫"),
+    ("hi", "希"),
+    ("ho", "霍"),
+    ("hu", "胡"),
+    ("xa", "克萨"),
+    ("xe", "克塞"),
+    ("xi", "克西"),
+    ("xo", "克索"),
+    ("xu", "克苏"),
+    ("a", "阿"),
+    ("b", "布"),
+    ("c", "克"),
+    ("d", "德"),
+    ("e", "埃"),
+    ("f", "弗"),
+    ("g", "格"),
+    ("h", "赫"),
+    ("i", "伊"),
+    ("j", "杰"),
+    ("k", "克"),
+    ("l", "尔"),
+    ("m", "姆"),
+    ("n", "恩"),
+    ("o", "奥"),
+    ("p", "普"),
+    ("q", "库"),
+    ("r", "尔"),
+    ("s", "斯"),
+    ("t", "特"),
+    ("u", "乌"),
+    ("v", "夫"),
+    ("w", "威"),
+    ("x", "克斯"),
+    ("y", "伊"),
+    ("z", "兹"),
+];
+
+// —— 词表 ——
+pub(crate) const ZH_SURNAMES: &[&str] = &[
+    "王", "李", "张", "刘", "陈", "杨", "黄", "赵", "周", "吴", "徐", "孙", "马", "朱", "胡",
+    "郭", "何", "林", "罗", "高", "梁", "郑", "谢", "韩", "唐", "冯", "于", "董", "萧", "程",
+    "曹", "袁", "邓", "许", "傅", "沈", "曾", "彭", "吕", "苏", "卢", "蒋", "蔡", "贾", "丁",
+    "魏", "薛", "叶", "阎", "余", "潘", "杜", "戴", "夏", "钟", "汪", "田", "任", "姜", "范",
+];
+pub(crate) const ZH_MALE_1: &[&str] = &[
+    "志", "建", "国", "伟", "勇", "军", "强", "磊", "洋", "勇", "鹏", "飞", "涛", "超", "明",
+    "辉", "刚", "平", "保", "东", "文", "华", "清", "德", "海", "峰", "晨", "浩", "宇", "轩",
+];
+pub(crate) const ZH_MALE_2: &[&str] = &[
+    "强", "军", "伟", "华", "明", "辉", "鹏", "飞", "涛", "超", "磊", "洋", "东", "平", "刚",
+    "宇", "轩", "然", "博", "文", "武", "龙", "虎", "杰", "俊", "凯", "瑞", "诚", "安", "宁",
+];
+pub(crate) const ZH_FEMALE_1: &[&str] = &[
+    "芳", "娜", "敏", "静", "丽", "艳", "红", "玲", "婷", "雪", "梅", "兰", "莉", "霞", "倩",
+    "欣", "怡", "婉", "雅", "慧", "晓", "雨", "诗", "梦", "思", "若", "清", "语", "嘉", "雨",
+];
+pub(crate) const ZH_FEMALE_2: &[&str] = &[
+    "芳", "娜", "敏", "静", "丽", "艳", "玲", "婷", "雪", "梅", "兰", "莉", "霞", "倩", "欣",
+    "怡", "婉", "雅", "慧", "雯", "瑶", "琳", "萱", "蕾", "萍", "蓉", "菊", "英", "华", "云",
+];
+
+pub(crate) const EN_SURNAMES: &[&str] = &[
+    "Smith", "Johnson", "Williams", "Brown", "Jones", "Garcia", "Miller", "Davis", "Rodriguez",
+    "Martinez", "Wilson", "Anderson", "Taylor", "Thomas", "Moore", "Jackson", "Martin", "Lee",
+    "Thompson", "White", "Harris", "Clark", "Lewis", "Robinson", "Walker", "Young", "Allen",
+    "King", "Wright", "Scott", "Hill", "Green", "Adams", "Baker", "Nelson", "Carter", "Mitchell",
+    "Perez", "Roberts", "Turner", "Phillips", "Campbell", "Parker", "Evans", "Edwards", "Collins",
+];
+pub(crate) const EN_MALE: &[&str] = &[
+    "James", "John", "Robert", "Michael", "William", "David", "Richard", "Joseph", "Thomas",
+    "Charles", "Daniel", "Matthew", "Anthony", "Mark", "Paul", "Steven", "Andrew", "Joshua",
+    "Kevin", "Brian", "George", "Edward", "Jason", "Ryan", "Jacob", "Nicholas", "Eric", "Jonathan",
+    "Justin", "Brandon", "Benjamin", "Samuel", "Raymond", "Patrick", "Jack", "Tyler", "Aaron",
+    "Henry", "Peter", "Adam", "Nathan", "Zachary", "Kyle", "Ethan", "Christian", "Sean", "Austin",
+];
+pub(crate) const EN_FEMALE: &[&str] = &[
+    "Mary", "Patricia", "Jennifer", "Linda", "Elizabeth", "Barbara", "Susan", "Jessica", "Sarah",
+    "Karen", "Nancy", "Lisa", "Betty", "Margaret", "Sandra", "Ashley", "Kimberly", "Emily",
+    "Donna", "Michelle", "Dorothy", "Carol", "Amanda", "Melissa", "Deborah", "Stephanie",
+    "Rebecca", "Sharon", "Laura", "Cynthia", "Amy", "Angela", "Shirley", "Anna", "Brenda",
+    "Emma", "Nicole", "Helen", "Samantha", "Katherine", "Christine", "Rachel", "Carolyn",
+    "Janet", "Catherine", "Maria", "Heather", "Diane", "Ruth", "Julie", "Olivia", "Victoria",
+];
+
+pub(crate) const FR_SURNAMES: &[&str] = &[
+    "Martin", "Bernard", "Dubois", "Thomas", "Robert", "Richard", "Petit", "Durand", "Leroy",
+    "Moreau", "Simon", "Laurent", "Lefebvre", "Michel", "Garcia", "David", "Bertrand", "Roux",
+    "Vincent", "Fournier", "Morel", "Girard", "Andre", "Mercier", "Dupont", "Lambert", "Bonnet",
+];
+pub(crate) const FR_MALE: &[&str] = &[
+    "Pierre", "Jean", "Jacques", "Louis", "Francois", "Michel", "Philippe", "Alain", "Andre",
+    "Bernard", "Claude", "Daniel", "Henri", "Marcel", "Rene", "Yves", "Nicolas", "Olivier",
+    "Patrick", "Pascal", "Thierry", "Christophe", "Laurent", "Eric", "Stephane",
+];
+pub(crate) const FR_FEMALE: &[&str] = &[
+    "Marie", "Nathalie", "Isabelle", "Sylvie", "Catherine", "Francoise", "Monique", "Christine",
+    "Nicole", "Sophie", "Veronique", "Martine", "Claire", "Anne", "Valerie", "Sandrine",
+    "Patricia", "Helene", "Celine", "Aurelie", "Emilie", "Julie", "Laura", "Camille",
+];
+
+pub(crate) const DE_SURNAMES: &[&str] = &[
+    "Mueller", "Schmidt", "Schneider", "Fischer", "Weber", "Meyer", "Wagner", "Becker", "Schulz",
+    "Hoffmann", "Koch", "Bauer", "Richter", "Klein", "Wolf", "Neumann", "Schwarz", "Zimmermann",
+    "Braun", "Hofmann", "Hartmann", "Lange", "Schmitt", "Werner", "Schmitz", "Kraus", "Vogel",
+];
+pub(crate) const DE_MALE: &[&str] = &[
+    "Hans", "Klaus", "Wolfgang", "Helmut", "Jurgen", "Dieter", "Gunter", "Horst", "Manfred",
+    "Ulrich", "Stefan", "Thomas", "Andreas", "Michael", "Christian", "Peter", "Martin", "Frank",
+    "Uwe", "Jens", "Markus", "Oliver", "Sebastian", "Tobias", "Daniel",
+];
+pub(crate) const DE_FEMALE: &[&str] = &[
+    "Ursula", "Helga", "Gisela", "Monika", "Renate", "Ingrid", "Edith", "Elke", "Sabine",
+    "Brigitte", "Petra", "Gabriele", "Claudia", "Susanne", "Birgit", "Andrea", "Karin", "Heike",
+    "Anja", "Stefanie", "Julia", "Nicole", "Katharina", "Anna", "Laura",
+];
+
+pub(crate) const ES_SURNAMES: &[&str] = &[
+    "Garcia", "Fernandez", "Gonzalez", "Rodriguez", "Lopez", "Martinez", "Sanchez", "Perez",
+    "Gomez", "Martin", "Jimenez", "Ruiz", "Hernandez", "Diaz", "Moreno", "Munoz", "Alvarez",
+    "Romero", "Alonso", "Gutierrez", "Navarro", "Torres", "Dominguez", "Vazquez", "Ramos",
+];
+pub(crate) const ES_MALE: &[&str] = &[
+    "Carlos", "Jose", "Antonio", "Manuel", "Francisco", "Juan", "David", "Javier", "Daniel",
+    "Jesus", "Miguel", "Rafael", "Pedro", "Alejandro", "Fernando", "Luis", "Pablo", "Sergio",
+    "Jorge", "Alberto", "Ramon", "Diego", "Alvaro", "Adrian", "Ivan",
+];
+pub(crate) const ES_FEMALE: &[&str] = &[
+    "Maria", "Carmen", "Josefa", "Isabel", "Ana", "Dolores", "Pilar", "Teresa", "Rosa",
+    "Francisca", "Antonia", "Laura", "Cristina", "Marta", "Elena", "Lucia", "Paula", "Sara",
+    "Patricia", "Andrea", "Beatriz", "Natalia", "Silvia", "Raquel", "Nuria",
+];
+
+pub(crate) const RU_SURNAMES: &[&str] = &[
+    "Ivanov", "Smirnov", "Kuznetsov", "Popov", "Vasiliev", "Petrov", "Sokolov", "Mikhailov",
+    "Novikov", "Fedorov", "Morozov", "Volkov", "Alekseev", "Lebedev", "Semenov", "Egorov",
+    "Pavlov", "Kozlov", "Stepanov", "Nikolaev", "Orlov", "Andreev", "Makarov", "Nikitin",
+];
+pub(crate) const RU_MALE: &[&str] = &[
+    "Ivan", "Alexei", "Dmitri", "Sergei", "Andrei", "Mikhail", "Nikolai", "Vladimir",
+    "Alexander", "Pavel", "Yuri", "Boris", "Oleg", "Igor", "Viktor", "Roman", "Maxim",
+    "Anton", "Kirill", "Denis", "Artem", "Nikita", "Ilya", "Timofey", "Gleb",
+];
+pub(crate) const RU_FEMALE: &[&str] = &[
+    "Anna", "Maria", "Elena", "Olga", "Tatiana", "Natalia", "Irina", "Svetlana", "Ekaterina",
+    "Yulia", "Ludmila", "Galina", "Valentina", "Nina", "Vera", "Daria", "Polina", "Alina",
+    "Victoria", "Sofia", "Anastasia", "Ksenia", "Marina", "Larisa", "Zoya",
+];
+
+pub(crate) const JA_SURNAMES: &[&str] = &[
+    "佐藤", "鈴木", "高橋", "田中", "伊藤", "渡辺", "山本", "中村", "小林", "加藤", "吉田",
+    "山田", "佐々木", "山口", "松本", "井上", "木村", "林", "斎藤", "清水", "山崎", "森",
+    "池田", "橋本", "山下", "石川", "中島", "前田", "藤田", "小川", "岡田", "後藤", "長谷川",
+];
+pub(crate) const JA_MALE: &[&str] = &[
+    "太郎", "健太", "大輔", "翔太", "拓也", "直樹", "誠", "剛", "浩", "修", "亮", "翼",
+    "颯太", "蓮", "陽斗", "悠真", "樹", "陸", "大和", "海斗", "智也", "和也", "裕太", "慎吾",
+];
+pub(crate) const JA_FEMALE: &[&str] = &[
+    "花子", "美咲", "陽子", "恵", "愛", "桜", "葵", "結衣", "美月", "彩", "凛", "心",
+    "優奈", "美穂", "真由", "千夏", "香織", "奈々", "里奈", "麻衣", "由紀", "紀子", "智子",
+];
+
+pub(crate) const KO_SURNAMES: &[&str] = &[
+    "金", "李", "朴", "崔", "郑", "姜", "赵", "尹", "张", "林", "韩", "吴", "申", "徐", "黄",
+    "安", "宋", "洪", "柳", "高", "文", "梁", "孙", "白", "许", "南", "全", "卢", "沈", "郭",
+];
+pub(crate) const KO_MALE: &[&str] = &[
+    "敏俊", "智勋", "成敏", "在镐", "东旭", "秀贤", "俊浩", "泰亨", "英浩", "相赫", "振宇",
+    "宇镇", "昇基", "旼赫", "烔完", "正民", "永俊", "载元", "哲秀", "光洙", "钟硕", "圭贤",
+];
+pub(crate) const KO_FEMALE: &[&str] = &[
+    "智恩", "秀英", "美娜", "惠珍", "素英", "有娜", "芝妍", "多贤", "银珠", "瑞妍", "知友",
+    "慧仁", "彩英", "善美", "允儿", "宝拉", "娜拉", "艺珍", "素拉", "真雅", "夏琳", "诗雅",
+];

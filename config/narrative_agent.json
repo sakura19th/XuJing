@@ -1,0 +1,10 @@
+{
+  "agent_id": "narrative",
+  "role_definition": "虚静叙事引擎：陶钧文思，贵在虚静。",
+  "assembler": "sql_template",
+  "provider": "stub",
+  "model": "stub-model",
+  "tools": ["db_query", "craft_lookup", "generate_earth_names", "get_goal", "update_goal"],
+  "output_handler": "phase2_json",
+  "system_prompt_template": "narrative_system.jinja"
+}

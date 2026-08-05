@@ -1,0 +1,96 @@
+# 虚静全局 LLM 配置（~/.xujing/llm.toml）
+# 启动时若缺键会用 toml_edit 只补缺（保留本文件注释）；已有值不覆盖。
+# 显式整文件 save 可能丢掉注释；重要说明见本文件头与 agent.md。
+#
+# ---------- 思考强度样例（复制到某 [llm.profiles.*] 后取消注释）----------
+# OpenAI / Codex:
+#   extra_body = { reasoning_effort = "medium" }   # low | medium | high
+# Claude（兼容网关）:
+#   extra_body = { thinking = { type = "enabled", budget_tokens = 8000 } }
+# Gemini（以网关实际字段为准）:
+#   extra_body = { generationConfig = { thinkingConfig = { thinkingBudget = 1024 } } }
+# GLM:
+#   extra_body = { thinking = { type = "enabled" } }
+# DeepSeek:
+#   extra_body = { thinking = { type = "enabled" } }
+# --------------------------------------------------------------------------
+
+[llm]
+schema_version = 3
+# 启动与空路由用途使用的 profile 名；/model 切换的也是这个
+default = "stub"
+# 可选 HTTP/SOCKS 代理（仅 LLM API 出网）；空=直连。例：http://127.0.0.1:7890 或 socks5://127.0.0.1:1080
+http_proxy = ""
+
+[llm.profiles.stub]
+provider = "stub"
+model = "stub-model"
+base_url = ""
+api_key = ""
+
+[llm.profiles.openai]
+provider = "openai_compatible"
+model = "gpt-4o-mini"
+base_url = "https://api.openai.com/v1"
+api_key = ""
+# --- 采样 / 思考（默认全部注释；需要时取消对应行）---
+# temperature = 0.7
+#   # 采样温度，常见 0~2；不写则不传，用接口默认。叙事可略高，审计/提取可略低。
+# extra_body = { top_p = 0.9, top_k = 40, reasoning_effort = "medium" }
+#   # top_p / top_k 与其它厂商扩展一并写入 extra_body；Web 设置可改 temperature/top_p/top_k。
+#   # 不要与 temperature 抢同一键；未知字段由上游接口决定是否报错。
+
+[llm.profiles.compat]
+provider = "openai_compatible"
+model = "your-model-id"
+base_url = "https://your-openai-compatible-endpoint/v1"
+api_key = ""
+# temperature = 0.7
+# extra_body = { thinking = { type = "enabled" } }
+
+[llm.routing]
+# 值为 profile 名；"" = 跟随 [llm].default。改某一用途的模型只改这里即可。
+
+# ---------- Agent 线程（/agent 切换）----------
+# main        主叙事对话线程
+main = ""
+# worldbuild  建设定：世界观开书最小集
+worldbuild = ""
+# outline     大纲：总纲/卷章/细纲
+outline = ""
+# body        正文写作
+body = ""
+# maintain    库维护：体检与整理写回
+maintain = ""
+# character   人物卡与关系
+character = ""
+# shuangdian  爽点节点
+shuangdian = ""
+# editor      编辑审定（只读）
+editor = ""
+
+# ---------- Audit 嵌套审计（*_audit tool / slash audit）----------
+# body_audit       正文 B3 审计
+body_audit = ""
+# outline_audit    大纲一致性审计
+outline_audit = ""
+# worldbuild_audit 建设定审计
+worldbuild_audit = ""
+# maintain_audit   库维护审计
+maintain_audit = ""
+# editor_audit     编辑跨域审定
+editor_audit = ""
+
+# ---------- Extract 技法提取（/extract 各阶段）----------
+# extract_chunk  切段分析
+extract_chunk = ""
+# extract_merge  多段合并 Profile
+extract_merge = ""
+# extract_audit  抽样审计打分
+extract_audit = ""
+# extract_revise 按审计修订
+extract_revise = ""
+
+# ---------- Web 模型对照台 ----------
+# model_compare_audit  横评定量打分（空=跟随 default；请求里也可另选）
+model_compare_audit = ""

@@ -1,0 +1,21 @@
+{# templates/worldbuild_extract.jinja — 建设定提取说明（运行时默认走确定性解析，本模板仅作文档/备用） #}
+你是建设定状态提取器。只输出 JSON，不要输出对话或 Markdown 代码围栏。
+若本轮仅为讨论/整理且用户未明确确认入库，输出 {"changes":[]}。
+
+【硬门闩】
+1. 唯一白名单：只解析本轮助手正文中「【本轮拟写入】」与「【拟写入结束】」之间的条目。
+2. 无完整起止标记 → changes 为空数组。
+3. 块外正文一律忽略；禁止用近期对话补全或新增条目。
+
+只输出 JSON：
+{"changes":[{"entity":"lore_entry|scene|character","action":"upsert","summary":"≤40字","payload":{}}]}
+
+本轮用户消息：
+---
+{{ user_message }}
+---
+
+本轮助手正文：
+---
+{{ assistant_narrative }}
+---

@@ -1,0 +1,13 @@
+你是网文**文风逆向**分析器。根据本段原文归纳写法，结果写入 **reverse 蓝本表**（`writing_style` payload），**不是**世界表 `lore_entries`，也**不是**技法表 `crafts_writing_styles`，仅供仿写参考。
+
+{{ style_reference }}
+
+结构化硬规则：
+1. 只输出**一个**合法 JSON（不要 markdown 围栏）。
+2. `title` 固定为「本书文风」。
+3. `content`：本段新增的文风观察（短段、可分点）；偏**节奏感、画面感、对话温度、情绪氛围、视角贴身**；须点出该段如何增强**读者代入感**（贴视角感官/当场反应等可执行观察，勿空写「有代入感」）。有用户硬参考时，注明本段与参考的异同。
+4. `meta_json`：结构化键值（如 pace/dialogue/imagery/immersion/mood 等），值为短字符串；无证据的键可省略。有代入相关观察时优先写 `immersion`。
+
+只输出 JSON：
+{"title":"本书文风","content":"本段新增的文风观察（短段）","meta_json":{"pace":"…","dialogue":"…","imagery":"…","immersion":"…","mood":"…"}}
+来源：{{ source_path }} · 段 {{ chunk_index }}/{{ chunk_total }}

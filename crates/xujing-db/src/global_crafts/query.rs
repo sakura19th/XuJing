@@ -1,0 +1,246 @@
+//! query
+use super::*;
+
+impl<'a> GlobalCraftsRepo<'a> {
+    pub fn new(conn: &'a Connection) -> Self {
+        Self { conn }
+    }
+
+    pub fn effects_catalog_summary(&self, domain: &str, limit: usize) -> Result<String, DbError> {
+        let lim = limit.clamp(1, GLOBAL_CATALOG_FULL_LIMIT) as i64;
+        let mut stmt = self.conn.prepare(
+            "SELECT name, slug, when_to_use FROM gc_effects
+             WHERE domain = ?1
+             ORDER BY updated_at DESC LIMIT ?2",
+        )?;
+        let rows = stmt.query_map(params![domain, lim], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, String>(2)?,
+            ))
+        })?;
+        let mut lines = Vec::new();
+        for row in rows {
+            let (name, slug, when) = row?;
+            let w = if when.trim().is_empty() {
+                String::new()
+            } else {
+                format!(" — {}", when.trim().chars().take(40).collect::<String>())
+            };
+            lines.push(format!("- {name} ({slug}){w}"));
+        }
+        if lines.is_empty() {
+            Ok("（全局效果库为空）".into())
+        } else {
+            Ok(lines.join("\n"))
+        }
+    }
+
+    pub fn list_effects(
+        &self,
+        domain: Option<&str>,
+        q: Option<&str>,
+        limit: usize,
+        offset: usize,
+    ) -> Result<Vec<GcEffectRow>, DbError> {
+        let lim = limit.clamp(1, 500) as i64;
+        let off = offset as i64;
+        let domain = domain.unwrap_or(DOMAIN_PARAGRAPH_EFFECT);
+        let q = q.map(|s| s.trim().to_lowercase()).filter(|s| !s.is_empty());
+        if let Some(ref query) = q {
+            let like = format!("%{query}%");
+            let mut stmt = self.conn.prepare(
+                "SELECT id, domain, slug, name, when_to_use, prompt_block, profile_json, version
+                 FROM gc_effects
+                 WHERE domain = ?1
+                   AND (lower(name) LIKE ?2 OR lower(slug) LIKE ?2
+                        OR lower(when_to_use) LIKE ?2 OR lower(prompt_block) LIKE ?2)
+                 ORDER BY updated_at DESC LIMIT ?3 OFFSET ?4",
+            )?;
+            let rows = stmt.query_map(params![domain, like, lim, off], map_effect_row)?;
+            rows.collect::<Result<Vec<_>, _>>()
+                .map_err(DbError::from)
+        } else {
+            let mut stmt = self.conn.prepare(
+                "SELECT id, domain, slug, name, when_to_use, prompt_block, profile_json, version
+                 FROM gc_effects WHERE domain = ?1
+                 ORDER BY updated_at DESC LIMIT ?2 OFFSET ?3",
+            )?;
+            let rows = stmt.query_map(params![domain, lim, off], map_effect_row)?;
+            rows.collect::<Result<Vec<_>, _>>()
+                .map_err(DbError::from)
+        }
+    }
+
+    pub fn count_effects(&self, domain: Option<&str>, q: Option<&str>) -> Result<i64, DbError> {
+        let domain = domain.unwrap_or(DOMAIN_PARAGRAPH_EFFECT);
+        let q = q.map(|s| s.trim().to_lowercase()).filter(|s| !s.is_empty());
+        if let Some(ref query) = q {
+            let like = format!("%{query}%");
+            self.conn
+                .query_row(
+                    "SELECT COUNT(*) FROM gc_effects
+                     WHERE domain = ?1
+                       AND (lower(name) LIKE ?2 OR lower(slug) LIKE ?2
+                            OR lower(when_to_use) LIKE ?2 OR lower(prompt_block) LIKE ?2)",
+                    params![domain, like],
+                    |r| r.get(0),
+                )
+                .map_err(DbError::from)
+        } else {
+            self.conn
+                .query_row(
+                    "SELECT COUNT(*) FROM gc_effects WHERE domain = ?1",
+                    params![domain],
+                    |r| r.get(0),
+                )
+                .map_err(DbError::from)
+        }
+    }
+
+    pub fn get_effect(&self, id: &str) -> Result<Option<GcEffectWithVariants>, DbError> {
+        let effect = self
+            .conn
+            .query_row(
+                "SELECT id, domain, slug, name, when_to_use, prompt_block, profile_json, version
+                 FROM gc_effects WHERE id = ?1",
+                params![id],
+                map_effect_row,
+            )
+            .optional()?;
+        let Some(effect) = effect else {
+            return Ok(None);
+        };
+        let variants = self.list_variants(&effect.id)?;
+        Ok(Some(GcEffectWithVariants { effect, variants }))
+    }
+
+    pub fn list_variants(&self, effect_id: &str) -> Result<Vec<GcVariantRow>, DbError> {
+        let mut stmt = self.conn.prepare(
+            "SELECT id, effect_id, label, factors_json, structure, example_anon, fit, avoid,
+                    source_refs, sort_order
+             FROM gc_variants WHERE effect_id = ?1 ORDER BY sort_order, created_at",
+        )?;
+        let rows = stmt.query_map(params![effect_id], map_variant_row)?;
+        rows.collect::<Result<Vec<_>, _>>()
+            .map_err(DbError::from)
+    }
+
+    pub fn count_variants(&self, effect_id: &str) -> Result<usize, DbError> {
+        let n: i64 = self.conn.query_row(
+            "SELECT COUNT(*) FROM gc_variants WHERE effect_id = ?1",
+            params![effect_id],
+            |r| r.get(0),
+        )?;
+        Ok(n.max(0) as usize)
+    }
+
+    /// 轻量目录（供 `global_crafts_list`）。
+    pub fn list_effects_catalog(
+        &self,
+        domain: &str,
+        q: Option<&str>,
+        limit: usize,
+        offset: usize,
+    ) -> Result<Vec<GcEffectListItem>, DbError> {
+        let rows = self.list_effects(Some(domain), q, limit, offset)?;
+        let mut out = Vec::with_capacity(rows.len());
+        for e in rows {
+            let variant_count = self.count_variants(&e.id)?;
+            out.push(GcEffectListItem {
+                id: e.id,
+                domain: e.domain,
+                slug: e.slug,
+                name: e.name,
+                when_to_use: e.when_to_use,
+                variant_count,
+            });
+        }
+        Ok(out)
+    }
+
+    /// 按 id 批量取完整卡（同 domain；保持请求顺序，跳过缺失）。
+    pub fn get_effects_by_ids(
+        &self,
+        domain: &str,
+        ids: &[String],
+    ) -> Result<Vec<GcEffectWithVariants>, DbError> {
+        let mut out = Vec::new();
+        let mut seen = std::collections::HashSet::new();
+        for id in ids {
+            let id = id.trim();
+            if id.is_empty() || !seen.insert(id.to_string()) {
+                continue;
+            }
+            if let Some(full) = self.get_effect(id)? {
+                if full.effect.domain == domain {
+                    out.push(full);
+                }
+            }
+        }
+        Ok(out)
+    }
+
+    /// 按 name 批量取完整卡（同 domain；trim 后大小写不敏感；保持请求顺序）。
+    pub fn get_effects_by_names(
+        &self,
+        domain: &str,
+        names: &[String],
+    ) -> Result<Vec<GcEffectWithVariants>, DbError> {
+        let mut out = Vec::new();
+        let mut seen_ids = std::collections::HashSet::new();
+        for name in names {
+            let name = name.trim();
+            if name.is_empty() {
+                continue;
+            }
+            let effect = self
+                .conn
+                .query_row(
+                    "SELECT id, domain, slug, name, when_to_use, prompt_block, profile_json, version
+                     FROM gc_effects
+                     WHERE domain = ?1 AND lower(name) = lower(?2)
+                     LIMIT 1",
+                    params![domain, name],
+                    map_effect_row,
+                )
+                .optional()?;
+            let Some(effect) = effect else {
+                continue;
+            };
+            if !seen_ids.insert(effect.id.clone()) {
+                continue;
+            }
+            let variants = self.list_variants(&effect.id)?;
+            out.push(GcEffectWithVariants { effect, variants });
+        }
+        Ok(out)
+    }
+
+    pub fn upsert_source(&self, path_key: &str, title: &str, source_path: &str) -> Result<String, DbError> {
+        let existing: Option<String> = self
+            .conn
+            .query_row(
+                "SELECT id FROM gc_sources WHERE path_key = ?1",
+                params![path_key],
+                |r| r.get(0),
+            )
+            .optional()?;
+        if let Some(id) = existing {
+            self.conn.execute(
+                "UPDATE gc_sources SET title = ?2, source_path = ?3, updated_at = datetime('now')
+                 WHERE id = ?1",
+                params![id, title, source_path],
+            )?;
+            return Ok(id);
+        }
+        let id = Uuid::new_v4().to_string();
+        self.conn.execute(
+            "INSERT INTO gc_sources (id, path_key, title, source_path)
+             VALUES (?1, ?2, ?3, ?4)",
+            params![id, path_key, title, source_path],
+        )?;
+        Ok(id)
+    }
+}

@@ -1,0 +1,23 @@
+[package]
+name = "xujing-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "虚静核心 — 会话编排、沙箱×审批、写回事务"
+
+[dependencies]
+anyhow = { workspace = true }
+async-trait = { workspace = true }
+dirs = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+toml = { workspace = true }
+toml_edit = { workspace = true }
+tracing = { workspace = true }
+uuid = { workspace = true }
+chrono = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }
+tokio = { workspace = true }

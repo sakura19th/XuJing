@@ -1,0 +1,56 @@
+{
+  "checks": [
+    {
+      "id": "fatal_consistency",
+      "title": "致命一致性（红灯）",
+      "severity": "red",
+      "items": [
+        "情节规划是否违反 world_rule 硬规则",
+        "战力/能力是否突破 power_system 硬边界",
+        "主线 one_liner / 结局倾向是否与已确认承诺直接打架（非措辞差异）"
+      ]
+    },
+    {
+      "id": "direction_layers",
+      "title": "方向层完备（黄灯；不挡冻结）",
+      "severity": "yellow",
+      "items": [
+        "是否有一句话主线与主旨",
+        "是否有结局类型/倾向说明",
+        "是否有主要矛盾与粗发展脉络",
+        "卷纲是否具备本卷主旨/阶段目标/核心冲突（方向级即可）",
+        "已规划章是否有短方向 core_event（一句即可）",
+        "尚未开写的后续章/卷缺口：标「可留白」，禁止因此总评红灯"
+      ]
+    },
+    {
+      "id": "pace_hooks",
+      "title": "节奏与钩子（黄灯）",
+      "severity": "yellow",
+      "items": [
+        "已写章的钩子/情绪是否偏弱（建议级）",
+        "连续多章无推进是否过久（建议级）",
+        "平台开篇节奏是否粗对齐（未注入 shuangdian 则标未注入）"
+      ]
+    },
+    {
+      "id": "foreshadow_plan",
+      "title": "伏笔计划（黄灯）",
+      "severity": "yellow",
+      "items": [
+        "已规划伏笔是否缺少回收窗口（建议级，不挡冻结）",
+        "是否有规划了但尚未写到的伏笔（可留白）"
+      ]
+    },
+    {
+      "id": "optional_slots",
+      "title": "可选槽呼应",
+      "severity": "green",
+      "items": [
+        "若注入 style_profile：仅作参考（未注入则标未注入）",
+        "若注入 shuangdian：粗对齐即可（未注入则标未注入；细则属 /agent shuangdian）",
+        "若注入 character_bible / foreshadow_plan：粗参考（未注入则标未注入）"
+      ]
+    }
+  ]
+}

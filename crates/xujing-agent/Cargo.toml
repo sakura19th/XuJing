@@ -1,0 +1,26 @@
+[package]
+name = "xujing-agent"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "虚静 Agent — 生命周期、工具调度、Registry"
+
+[dependencies]
+xujing-context = { workspace = true }
+xujing-core = { workspace = true }
+xujing-craft = { workspace = true }
+xujing-db = { workspace = true }
+xujing-llm = { workspace = true }
+xujing-templates = { workspace = true }
+async-trait = { workspace = true }
+futures = { workspace = true }
+rand = { workspace = true }
+rusqlite = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+tokio = { workspace = true }
+tracing = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }

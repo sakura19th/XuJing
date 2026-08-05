@@ -1,0 +1,64 @@
+{
+  "dimensions": [
+    {
+      "id": "premise",
+      "title": "类型·卖点·主旨",
+      "required": true,
+      "satisfy": { "lore_type": "premise", "min_count": 1 }
+    },
+    {
+      "id": "power_system",
+      "title": "力量体系",
+      "required": true,
+      "satisfy": { "lore_type": "power_system", "min_count": 1 }
+    },
+    {
+      "id": "world_rules",
+      "title": "世界规则",
+      "required": true,
+      "satisfy": { "lore_type": "world_rule", "min_count": 1 }
+    },
+    {
+      "id": "society",
+      "title": "社会与经济",
+      "required": true,
+      "satisfy": { "lore_type": "society", "min_count": 1 }
+    },
+    {
+      "id": "geography_factions",
+      "title": "地理与势力",
+      "required": true,
+      "satisfy": { "lore_types_any": ["geography", "faction"], "min_count": 2 }
+    },
+    {
+      "id": "conflict_seed",
+      "title": "冲突种子",
+      "required": true,
+      "satisfy": { "lore_type": "conflict_seed", "min_count": 1 }
+    },
+    {
+      "id": "core_chars",
+      "title": "核心角色",
+      "required": true,
+      "satisfy": { "characters_min": 2, "exclude_placeholder": true }
+    },
+    {
+      "id": "opening_scene",
+      "title": "开场场景",
+      "required": true,
+      "satisfy": { "scenes_min": 1, "exclude_placeholder": true }
+    },
+    {
+      "id": "background",
+      "title": "初始背景",
+      "required": false,
+      "satisfy": { "lore_type": "background", "min_count": 1 }
+    },
+    {
+      "id": "timeline",
+      "title": "大事年表",
+      "required": false,
+      "satisfy": { "lore_type": "timeline", "min_count": 1 }
+    }
+  ]
+}

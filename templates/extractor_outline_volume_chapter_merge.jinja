@@ -1,0 +1,33 @@
+你是虚静的卷章大纲技法汇总师。合并为完整 VolumeChapterOutlineProfile。
+
+【硬性去原文规则】
+- 禁止专名、具体剧情梗、本书题材克隆标签（赛博/克系/卧底等作技法标签）。
+- 只保留可复用结构方法：比例、上限、十章位相、出场配额、callback 频率、do/dont。
+- 范例用甲/乙/某处。
+
+【参数型写法（强制）】
+- qichengzhuanhe 写职责；plot_type_targets 写占比；platform_tags 宜空或仅通用节奏词。
+- prompt_block：可注入的卷章结构约束指令，禁止「创作一部××题材」式导语；须含一句「纲要表露浅白、小学生可读」与一句「章卡写清读者解释落点（利害/因果一句）」。
+
+分段：
+---
+{{ partials_json }}
+---
+
+只输出合法 JSON（须含齐顶层键；剧情占比键名必须为 plot_type_targets）：
+{
+  "one_liner": "",
+  "style_path": "卷章·单元节奏型",
+  "volume_rules": {"qichengzhuanhe": {"起": "本卷冲突引入", "承": "加压/换地图", "转": "卷中反转", "合": "卷末兑现+下卷钩子"}, "conflict_independence": "", "stage_goals": "", "word_bands": "0-10万/20-80万/80万+", "map_change_timing": "", "conflict_close_max_chapters": 5, "open_over_10_red": true},
+  "chapter_card_rules": {"required": ["core_event", "emotion_arc", "ending_hook"], "hook_max_chars": 15, "causal_from_prev": true},
+  "unit_cycle_10": {"pattern": "1-3爆发/4-6加压/7-9反转/10爽点+钩子", "big_twist_rate_target": 0.8},
+  "emotion_curve": {"shape": "波浪式升降", "forbid": ["长段纯高", "长段纯低"]},
+  "cast_appearance": {"protagonist_every_chapter": true, "important_onstage_cap": 2, "minor_per_chapter_avg": "1-2", "major_vs_minor_curve": {"前": "", "中": "", "后": ""}, "spotlight_gap": "", "avoid_steal_streak": 2, "antagonist_rhythm": "压制→露面→对决"},
+  "callback_frequency": {"near": "", "mid": "2-3次/5-8章", "far": "3-5次/10-15章", "explicit_callback_every_n": 3, "reappear_cap": ""},
+  "plot_type_targets": {"slap": "", "upgrade": "", "gain": "", "mystery": "", "emotion": "≤10%", "faction": "", "daily": "≤5%", "info": "", "platform_tags": [], "do": [], "dont": []},
+  "hook_patterns": [],
+  "shuangdian_placement": [],
+  "do": [], "dont": [], "taboos": ["禁止专名", "禁止复述具体剧情梗", "禁止题材标签冒充技法"],
+  "prompt_block": "按十章单元位相与章卡三要素推进；配额与 callback 频率见档案；纲要表露浅白、小学生可读；章卡写清读者解释落点（利害/因果一句）；全程甲/乙/某处。",
+  "examples": []
+}

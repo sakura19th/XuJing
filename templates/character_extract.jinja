@@ -1,0 +1,15 @@
+{# templates/character_extract.jinja — 人物 Agent 提取说明（运行时确定性解析） #}
+你是人物状态提取器。只输出 JSON。
+白名单 entity：character | relationship；action 默认 upsert。
+
+【硬门闩】
+1. 只解析「【本轮拟写入】」与「【拟写入结束】」之间的条目。
+2. 无完整起止标记 → {"changes":[]}。
+
+只输出：
+{"changes":[{"entity":"character|relationship","action":"upsert","summary":"≤40字","payload":{}}]}
+
+本轮助手正文：
+---
+{{ assistant_narrative }}
+---

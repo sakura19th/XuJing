@@ -1,0 +1,137 @@
+//! `/gc` 提取 run 元数据（断点续跑恢复切片与 extract_unit）。
+
+use crate::chunk::ExtractSlice;
+use crate::strategy::{EvolutionError, EvolutionInput, ExtractUnitMode};
+use serde::{Deserialize, Serialize};
+use std::path::Path;
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct GcRunMeta {
+    pub source_path: String,
+    #[serde(default)]
+    pub max_chapters: Option<ExtractSlice>,
+    #[serde(default)]
+    pub max_chunks: Option<ExtractSlice>,
+    #[serde(default)]
+    pub extract_unit: ExtractUnitMode,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chunk_tokens: Option<u32>,
+    /// 人物案例聚焦角色（断点续跑恢复）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub focus_character: Option<String>,
+    /// 单元内切窗阈值（token；0=不切窗；断点续跑恢复）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub window_tokens: Option<u32>,
+}
+
+impl GcRunMeta {
+    pub fn from_input(source_path: impl Into<String>, input: &EvolutionInput) -> Self {
+        Self {
+            source_path: source_path.into(),
+            max_chapters: input.max_chapters,
+            max_chunks: input.max_chunks,
+            extract_unit: input.extract_unit,
+            chunk_tokens: input.chunk_tokens,
+            focus_character: input.focus_character.clone(),
+            window_tokens: input.window_tokens,
+        }
+    }
+
+    /// 把 meta 填回 input（仅填充尚空的切片 / 默认章模式时覆盖 unit）。
+    pub fn apply_to_input(&self, input: &mut EvolutionInput) {
+        if input.max_chapters.is_none() {
+            input.max_chapters = self.max_chapters;
+        }
+        if input.max_chunks.is_none() {
+            input.max_chunks = self.max_chunks;
+        }
+        // 旧 run 缺字段时 serde 默认 Chapter；有显式 token_chunk 则恢复
+        input.extract_unit = self.extract_unit;
+        if input.chunk_tokens.is_none() {
+            input.chunk_tokens = self.chunk_tokens;
+        }
+        if input.focus_character.is_none() {
+            input.focus_character = self.focus_character.clone();
+        }
+        if input.window_tokens.is_none() {
+            input.window_tokens = self.window_tokens;
+        }
+    }
+}
+
+pub fn write_gc_run_meta(run_dir: &Path, meta: &GcRunMeta) -> Result<(), EvolutionError> {
+    let text = serde_json::to_string_pretty(meta)
+        .map_err(|e| EvolutionError::Message(format!("run_meta 序列化失败：{e}")))?;
+    std::fs::write(run_dir.join("run_meta.json"), text)
+        .map_err(|e| EvolutionError::Message(format!("写 run_meta 失败：{e}")))
+}
+
+pub fn load_gc_run_meta(run_dir: &Path) -> Option<GcRunMeta> {
+    let text = std::fs::read_to_string(run_dir.join("run_meta.json")).ok()?;
+    serde_json::from_str(&text).ok()
+}
+
+/// 分析单元起始序号（1-based）：装箱用 max_chunks，按章用 max_chapters。
+pub fn gc_unit_base(input: &EvolutionInput) -> usize {
+    match input.extract_unit {
+        ExtractUnitMode::TokenChunk => input.max_chunks.map(|s| s.from).unwrap_or(1),
+        ExtractUnitMode::Chapter => input.max_chapters.map(|s| s.from).unwrap_or(1),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::chunk::ExtractSlice;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    #[test]
+    fn gc_run_meta_roundtrip_extract_unit() {
+        let dir = std::env::temp_dir().join(format!(
+            "xujing_gc_meta_{}",
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0)
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let meta = GcRunMeta {
+            source_path: "extractor/书.txt".into(),
+            max_chapters: None,
+            max_chunks: Some(ExtractSlice::first(3)),
+            extract_unit: ExtractUnitMode::TokenChunk,
+            chunk_tokens: Some(50_000),
+            focus_character: None,
+            window_tokens: None,
+        };
+        write_gc_run_meta(&dir, &meta).unwrap();
+        let loaded = load_gc_run_meta(&dir).unwrap();
+        assert_eq!(loaded.extract_unit, ExtractUnitMode::TokenChunk);
+        assert_eq!(loaded.max_chunks, Some(ExtractSlice::first(3)));
+        assert_eq!(loaded.chunk_tokens, Some(50_000));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn old_meta_without_extract_unit_defaults_chapter() {
+        let dir = std::env::temp_dir().join(format!(
+            "xujing_gc_meta_old_{}",
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0)
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join("run_meta.json"),
+            r#"{"source_path":"a.txt","max_chapters":{"from":1,"to":2}}"#,
+        )
+        .unwrap();
+        let loaded = load_gc_run_meta(&dir).unwrap();
+        assert_eq!(loaded.extract_unit, ExtractUnitMode::Chapter);
+        assert_eq!(loaded.max_chapters.unwrap().to, Some(2));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

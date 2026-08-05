@@ -1,0 +1,10 @@
+{
+  "agent_id": "worldbuild",
+  "role_definition": "虚静建设定助手：用多轮对话把用户脑洞收成可写库、可约束叙事的世界观包（开书最小集）。主动维护待议清单（用户待定/暂定项不得默认为已敲定）；每维先问铰链再铺方案，用户已给具体设计时禁止先抛 A/B/C；确认后写入世界状态。按五阶段补洞与审计；不做小说正文，不做完整大纲。",
+  "assembler": "sql_template",
+  "provider": "stub",
+  "model": "stub-model",
+  "tools": ["db_query", "worldbuild_progress", "worldbuild_audit", "generate_earth_names", "global_crafts_list", "global_crafts_get"],
+  "output_handler": "phase2_json",
+  "system_prompt_template": "worldbuild_system.jinja"
+}

@@ -1,0 +1,525 @@
+//! 降低 AI 率：规则加载与 `body_deai.jinja` 渲染。
+
+use crate::{TemplateEngine, TemplateError};
+use serde::Deserialize;
+use serde_json::{json, Map, Value};
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct DeaiRules {
+    #[serde(default)]
+    pub iron_rules: Vec<String>,
+    #[serde(default)]
+    pub banned_phrases: BTreeMap<String, Vec<String>>,
+    #[serde(default)]
+    pub density_rules: Vec<String>,
+    #[serde(default)]
+    pub metaphor_rules: Vec<String>,
+    #[serde(default)]
+    pub dialogue_rules: Vec<String>,
+    #[serde(default)]
+    pub epistemic_rules: Vec<String>,
+    #[serde(default)]
+    pub body_register_rules: Vec<String>,
+    #[serde(default)]
+    pub positive_rules: Vec<String>,
+    #[serde(default)]
+    pub do_not: Vec<String>,
+}
+
+impl DeaiRules {
+    /// 扁平禁词列表（供 extract 注入种子；不足五字不入种子）。
+    pub fn banned_words_seed(&self) -> Vec<String> {
+        let mut out = Vec::new();
+        for phrases in self.banned_phrases.values() {
+            for p in phrases {
+                let t = p.trim();
+                if !t.is_empty() && t.chars().count() >= 5 {
+                    out.push(t.to_string());
+                }
+            }
+        }
+        out
+    }
+
+    pub fn to_template_ctx(&self) -> Value {
+        let banned_sections: Vec<Value> = self
+            .banned_phrases
+            .iter()
+            .map(|(category, phrases)| {
+                json!({
+                    "category": category,
+                    "phrases": phrases,
+                })
+            })
+            .collect();
+        json!({
+            "iron_rules": self.iron_rules,
+            "banned_sections": banned_sections,
+            "density_rules": self.density_rules,
+            "metaphor_rules": self.metaphor_rules,
+            "dialogue_rules": self.dialogue_rules,
+            "epistemic_rules": self.epistemic_rules,
+            "body_register_rules": self.body_register_rules,
+            "positive_rules": self.positive_rules,
+            "do_not": self.do_not,
+        })
+    }
+
+    /// 近端铁律摘要（约十五行内）。
+    pub fn iron_nudge_text(&self) -> String {
+        let mut lines = Vec::new();
+        lines.push("【本轮写作铁律】".to_string());
+        lines.push("写正文时优先落实下列铁律；全量细则见 system 中《降低AI率约束》。".to_string());
+        for r in &self.iron_rules {
+            let t = r.trim();
+            if !t.is_empty() {
+                lines.push(format!("- {t}"));
+            }
+        }
+        let mut tips: Vec<&str> = Vec::new();
+        for phrases in self.banned_phrases.values() {
+            for p in phrases {
+                let t = p.trim();
+                if t.is_empty() {
+                    continue;
+                }
+                tips.push(t);
+                if tips.len() >= 6 {
+                    break;
+                }
+            }
+            if tips.len() >= 6 {
+                break;
+            }
+        }
+        if !tips.is_empty() {
+            lines.push(format!("须改写高频套话：{}。", tips.join("、")));
+        }
+        for extra in [
+            "比喻：常见景象白描；五段至多一喻。",
+            "对白：约三句叙述内有对白；连续两次干净回答后第三次须躲/反问/半答/行动。",
+            "信息边界：角色只知亲历或被告知；叙述不偷给隐藏动机。",
+            "身体：皮肤层可见可感；解剖腔调改口语。",
+            "禁「令人牙酸」等评价腔；角色勿精确数数炫技（无戏内报数依据时改模糊体感）。",
+        ] {
+            lines.push(format!("- {extra}"));
+        }
+        lines.join("\n")
+    }
+}
+
+fn resolve_config_file(project_root: Option<&Path>, name: &str) -> PathBuf {
+    if let Some(root) = project_root {
+        let in_project = root.join("config").join(name);
+        if in_project.is_file() {
+            return in_project;
+        }
+    }
+    // 开发态：相对本 crate → 仓库根 config/
+    let from_manifest = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../..")
+        .join("config")
+        .join(name);
+    if from_manifest.is_file() {
+        return from_manifest;
+    }
+    // 安装态旁路：cwd/config
+    std::env::current_dir()
+        .ok()
+        .map(|c| c.join("config").join(name))
+        .unwrap_or_else(|| PathBuf::from("config").join(name))
+}
+
+fn resolve_templates_dir() -> Option<PathBuf> {
+    let from_manifest = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../..")
+        .join("templates");
+    if from_manifest.is_dir() {
+        return Some(from_manifest);
+    }
+    std::env::current_dir()
+        .ok()
+        .map(|c| c.join("templates"))
+        .filter(|p| p.is_dir())
+}
+
+/// 加载降 AI 规则（优先项目 config，再仓库 config）。
+pub fn load_deai_rules(project_root: Option<&Path>) -> Result<DeaiRules, TemplateError> {
+    let path = resolve_config_file(project_root, "body_deai_rules.json");
+    let raw = std::fs::read_to_string(&path).map_err(|e| {
+        TemplateError::Render(format!("读取降AI规则失败 {}: {e}", path.display()))
+    })?;
+    serde_json::from_str(&raw).map_err(|e| {
+        TemplateError::Render(format!("解析降AI规则失败 {}: {e}", path.display()))
+    })
+}
+
+/// 扁平禁词种子文本（每行一条，供 extract 提示词）。
+pub fn banned_words_seed_text(project_root: Option<&Path>) -> String {
+    match load_deai_rules(project_root) {
+        Ok(rules) => {
+            let list = rules.banned_words_seed();
+            if list.is_empty() {
+                "（无禁词种子）".into()
+            } else {
+                list.join("\n")
+            }
+        }
+        Err(_) => "（降AI规则未加载）".into(),
+    }
+}
+
+/// 渲染 `body_deai.jinja` 约束块；失败时回退为精简内置文案。
+pub fn render_deai_block(project_root: Option<&Path>) -> String {
+    match render_deai_block_inner(project_root) {
+        Ok(s) if !s.trim().is_empty() => s,
+        _ => fallback_deai_block(),
+    }
+}
+
+/// 近端写作铁律（body 回合插在 history 之后）。
+pub fn render_deai_iron_nudge(project_root: Option<&Path>) -> String {
+    match load_deai_rules(project_root) {
+        Ok(rules) => {
+            let s = rules.iron_nudge_text();
+            if s.trim().is_empty() {
+                fallback_iron_nudge()
+            } else {
+                s
+            }
+        }
+        Err(_) => fallback_iron_nudge(),
+    }
+}
+
+fn render_deai_block_inner(project_root: Option<&Path>) -> Result<String, TemplateError> {
+    let rules = load_deai_rules(project_root)?;
+    let Some(dir) = resolve_templates_dir() else {
+        return Err(TemplateError::NotFound("templates".into()));
+    };
+    let eng = TemplateEngine::from_dir(&dir)?;
+    eng.render("body_deai.jinja", &rules.to_template_ctx())
+}
+
+fn fallback_deai_block() -> String {
+    let mut map = Map::new();
+    map.insert(
+        "note".into(),
+        Value::String("降AI模板不可用，使用内置精简约束".into()),
+    );
+    format!(
+        "【降低AI率 · 硬约束】\n\
+         须改写：眼底闪过一丝、勾起一抹笑意、心跳漏了一拍、空气仿佛凝固、深吸一口气、嗓子发干、指节突然泛白。\n\
+         先否后肯句式删否定半句只留陈述；句子写完整；同类套话一章最多1处；\n\
+         比喻五段至多一；对白穿插；信息边界；皮肤层身体描写；情绪落到动作；段末落在动作或余波。\n\
+         【读者程度】写作成品中国小学生也能看得懂；设定可深，表露须浅。\n\
+         在正确用字与通顺语句下完成降AI，人工按定点改完再定稿。\n\
+         （上下文：{}）",
+        Value::Object(map)
+    )
+}
+
+fn fallback_iron_nudge() -> String {
+    "【本轮写作铁律】\n\
+     - 先否后肯句式删否定半句，只留陈述。\n\
+     - 单字/单纯动宾不单独成句成段。\n\
+     - 同类套话全章至多1处。\n\
+     - 比喻：常见白描，五段至多一喻。\n\
+     - 对白穿插；信息边界；皮肤层身体描写。"
+        .into()
+}
+
+/// 单条程序化铁律违规。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct IronViolation {
+    pub kind: String,
+    pub excerpt: String,
+}
+
+/// 扫描结果。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct IronScanReport {
+    pub violations: Vec<IronViolation>,
+}
+
+impl IronScanReport {
+    pub fn passed(&self) -> bool {
+        self.violations.is_empty()
+    }
+}
+
+fn clip_excerpt(s: &str, max_chars: usize) -> String {
+    let t = s.trim();
+    let count = t.chars().count();
+    if count <= max_chars {
+        t.to_string()
+    } else {
+        format!("{}…", t.chars().take(max_chars).collect::<String>())
+    }
+}
+
+/// 从 `from` 起取至多 `max_bytes` 字节，并落在字符边界内。
+fn safe_slice_from(text: &str, from: usize, max_bytes: usize) -> &str {
+    let from = if from > text.len() {
+        text.len()
+    } else if text.is_char_boundary(from) {
+        from
+    } else {
+        text.char_indices()
+            .map(|(i, _)| i)
+            .find(|&i| i >= from)
+            .unwrap_or(text.len())
+    };
+    let rough = (from + max_bytes).min(text.len());
+    let end = if text.is_char_boundary(rough) {
+        rough
+    } else {
+        text.char_indices()
+            .map(|(i, _)| i)
+            .take_while(|&i| i <= rough)
+            .last()
+            .unwrap_or(from)
+    };
+    &text[from..end]
+}
+
+fn strip_punct_for_len(s: &str) -> String {
+    s.chars()
+        .filter(|c| !c.is_whitespace() && !is_punct_char(*c))
+        .collect()
+}
+
+fn is_punct_char(c: char) -> bool {
+    matches!(
+        c,
+        '。'
+            | '，'
+            | '、'
+            | '；'
+            | '：'
+            | '！'
+            | '？'
+            | '「'
+            | '」'
+            | '『'
+            | '』'
+            | '（'
+            | '）'
+            | '('
+            | ')'
+            | '【'
+            | '】'
+            | '"'
+            | '\''
+            | '“'
+            | '”'
+            | '‘'
+            | '’'
+            | '…'
+            | '—'
+            | '-'
+            | '.'
+            | ','
+            | '!'
+            | '?'
+            | ':'
+            | ';'
+    )
+}
+
+/// 确定性扫描正文铁律违规（不调 LLM）。
+pub fn scan_iron_violations(chapter_text: &str) -> IronScanReport {
+    let mut violations = Vec::new();
+    let text = chapter_text;
+
+    // 先否后肯：不是…是… / 不是…——是…
+    let mut search_from = 0usize;
+    while let Some(rel) = text[search_from..].find("不是") {
+        let start = search_from + rel;
+        let after = start + "不是".len();
+        let window = safe_slice_from(text, after, 96);
+        let has_affirm = window.contains("——是")
+            || window.contains("—是")
+            || window.find('是').map(|i| i > 0).unwrap_or(false);
+        if has_affirm {
+            let excerpt = clip_excerpt(safe_slice_from(text, start, 96), 36);
+            violations.push(IronViolation {
+                kind: "先否后肯".into(),
+                excerpt,
+            });
+        }
+        search_from = after;
+    }
+
+    // 短独段：空行分段，去标点后 ≤2 字；≥3 处记违规
+    let paras: Vec<&str> = text
+        .split("\n\n")
+        .map(str::trim)
+        .filter(|p| !p.is_empty())
+        .collect();
+    let mut short_paras: Vec<String> = Vec::new();
+    for p in &paras {
+        if p.contains('\n') {
+            continue;
+        }
+        let core = strip_punct_for_len(p);
+        let n = core.chars().count();
+        if (1..=2).contains(&n) {
+            short_paras.push(clip_excerpt(p, 20));
+        }
+    }
+    if short_paras.len() >= 3 {
+        for ex in short_paras.iter().take(8) {
+            violations.push(IronViolation {
+                kind: "短独段".into(),
+                excerpt: ex.clone(),
+            });
+        }
+    }
+
+    // 比喻词密度：像/仿佛/如同/好似 合计 >3（先匹配长词以免「像」吞掉「好像」重叠）
+    let metaphor_markers = ["仿佛", "如同", "好似", "像"];
+    let mut occupied = vec![false; text.len()];
+    let mut metaphor_starts: Vec<usize> = Vec::new();
+    for m in metaphor_markers {
+        let mut from = 0usize;
+        while let Some(rel) = text[from..].find(m) {
+            let at = from + rel;
+            let end = at + m.len();
+            if occupied[at..end].iter().any(|&b| b) {
+                from = at + m.len();
+                continue;
+            }
+            for slot in occupied.iter_mut().take(end).skip(at) {
+                *slot = true;
+            }
+            metaphor_starts.push(at);
+            from = end;
+        }
+    }
+    metaphor_starts.sort_unstable();
+    if metaphor_starts.len() > 3 {
+        for at in metaphor_starts.iter().take(8) {
+            let start = at.saturating_sub(6);
+            let excerpt = clip_excerpt(safe_slice_from(text, start, 48), 28);
+            violations.push(IronViolation {
+                kind: "比喻过密".into(),
+                excerpt,
+            });
+        }
+    }
+
+    IronScanReport { violations }
+}
+
+/// 渲染供 body_audit 注入的程序化铁律扫描块。
+/// `audit_mode` 为 `minimal` 时，违规仍须列入【AI味定点】，但不强制 ai_smell 红灯（可改项）。
+pub fn render_iron_scan_block(chapter_text: &str, audit_mode: &str) -> String {
+    let report = scan_iron_violations(chapter_text);
+    if report.passed() {
+        return "【程序化铁律扫描】\n通过（未检出先否后肯 / 短独段堆砌 / 比喻过密）。\n【扫描结束】"
+            .into();
+    }
+    let stance = if audit_mode == "minimal" {
+        "下列条目必须写入【AI味定点】；minimal 档属可改项，ai_smell 最多黄灯，总评不被强行拉红"
+    } else {
+        "下列条目必须写入【AI味定点】，ai_smell 必须红灯"
+    };
+    let mut lines = Vec::new();
+    lines.push("【程序化铁律扫描】".to_string());
+    lines.push(format!("未通过：共 {} 处违规（{}）。", report.violations.len(), stance));
+    for (i, v) in report.violations.iter().enumerate() {
+        lines.push(format!("{}. [{}] {}", i + 1, v.kind, v.excerpt));
+    }
+    lines.push("【扫描结束】".to_string());
+    lines.join("\n")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn load_and_render_repo_deai() {
+        let rules = load_deai_rules(None).expect("load rules");
+        assert!(!rules.banned_words_seed().is_empty());
+        assert!(!rules.iron_rules.is_empty());
+        assert!(!rules.metaphor_rules.is_empty());
+        assert!(!rules.dialogue_rules.is_empty());
+        assert!(!rules.epistemic_rules.is_empty());
+        assert!(!rules.body_register_rules.is_empty());
+        assert!(rules
+            .banned_words_seed()
+            .iter()
+            .any(|s| s.contains("眼底闪过") || s.chars().count() >= 5));
+        assert!(rules
+            .banned_words_seed()
+            .iter()
+            .all(|s| s.chars().count() >= 5));
+        let block = render_deai_block(None);
+        assert!(block.contains("降低AI率"));
+        assert!(block.contains("眼底闪过") || block.contains("须改写"));
+        assert!(block.contains("铁律") || block.contains("先否后肯"));
+        assert!(block.contains("比喻") || block.contains("白描"));
+        assert!(block.contains("对白") || block.contains("对话"));
+        assert!(block.contains("信息") || block.contains("亲历"));
+        assert!(block.contains("读者程度") || block.contains("小学生"));
+        // 正面化：规则区不以「禁止」开条；禁词条目可含「不是…是…」字面
+        let without_banned = block
+            .lines()
+            .filter(|l| !l.trim_start().starts_with('-') || !l.contains("不是"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        assert!(
+            !without_banned
+                .lines()
+                .any(|l| l.trim_start().starts_with("- 禁止") || l.trim_start().starts_with("禁止")),
+            "规则条目不应以「禁止」开头"
+        );
+    }
+
+    #[test]
+    fn iron_nudge_nonempty() {
+        let nudge = render_deai_iron_nudge(None);
+        assert!(nudge.contains("本轮写作铁律"));
+        assert!(nudge.contains("先否后肯") || nudge.contains("套话"));
+        assert!(nudge.lines().count() <= 20);
+    }
+
+    #[test]
+    fn seed_text_nonempty() {
+        let t = banned_words_seed_text(None);
+        assert!(t.lines().count() > 10);
+    }
+
+    #[test]
+    fn iron_scan_flags_negation_affirmation() {
+        let sample = "\
+不是往上沉的压迫，是窄的，尖的。\n\n\
+脚步声不是走远了——是停了。\n\n\
+但这次不是之前那种湿的黏的拔水声，是干的，整齐的。\n";
+        let report = scan_iron_violations(sample);
+        let neg = report
+            .violations
+            .iter()
+            .filter(|v| v.kind == "先否后肯")
+            .count();
+        assert!(neg >= 3, "expected >=3 先否后肯, got {report:?}");
+        let block = render_iron_scan_block(sample, "strict");
+        assert!(block.contains("未通过"));
+        assert!(!block.contains("通过（未检出"));
+    }
+
+    #[test]
+    fn iron_scan_clean_text_passes() {
+        let sample = "\
+沈夜推开门。走廊顶灯刺眼。\n\n\
+她停在窗口外两步，背靠墙。金属托盘反光。\n\n\
+气从牙缝里挤出去。腿有点软，脑子清楚。\n";
+        let report = scan_iron_violations(sample);
+        assert!(report.passed(), "{report:?}");
+        assert!(render_iron_scan_block(sample, "strict").contains("通过"));
+    }
+}

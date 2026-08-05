@@ -1,0 +1,32 @@
+{
+  "types": [
+    {
+      "id": "writing_style",
+      "description": "文风九维；表 crafts_writing_styles；extractor_writing_style"
+    },
+    {
+      "id": "shuangdian",
+      "description": "爽点十二维；表 crafts_shuangdian；extractor_shuangdian"
+    },
+    {
+      "id": "character",
+      "description": "人物塑造；表 crafts_character；extractor_character"
+    },
+    {
+      "id": "foreshadowing",
+      "description": "伏笔节奏；表 crafts_foreshadowing；extractor_foreshadowing（预留）"
+    },
+    {
+      "id": "outline_master",
+      "description": "总纲技法；表 crafts_outline_master；extractor_outline_master"
+    },
+    {
+      "id": "outline_volume_chapter",
+      "description": "卷章大纲技法；表 crafts_outline_volume_chapter；extractor_outline_volume_chapter"
+    },
+    {
+      "id": "outline_beats",
+      "description": "细纲技法；表 crafts_outline_beats；extractor_outline_beats"
+    }
+  ]
+}

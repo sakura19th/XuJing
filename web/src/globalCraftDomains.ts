@@ -1,0 +1,46 @@
+export type GlobalCraftDomain =
+  | "paragraph_effect"
+  | "chapter_outline"
+  | "worldview"
+  | "character_case"
+  | "shuangdian";
+
+export const GLOBAL_CRAFT_ENTRIES: {
+  domain: GlobalCraftDomain;
+  label: string;
+  hint: string;
+}[] = [
+  {
+    domain: "paragraph_effect",
+    label: "段落效果",
+    hint: "段级叙事功能卡；可智能合并。CLI：/gc run pe",
+  },
+  {
+    domain: "chapter_outline",
+    label: "章纲技法",
+    hint: "章主旨/内容类型与写法卡；可智能合并。CLI：/gc run co",
+  },
+  {
+    domain: "worldview",
+    label: "世界观",
+    hint: "一书一卡设定骨架；按 tag 浏览，不智能合并。CLI：/gc run wv",
+  },
+  {
+    domain: "character_case",
+    label: "人物案例",
+    hint: "去专名类型化角色卡；variants 为发展历程阶段。CLI：/gc run cc",
+  },
+  {
+    domain: "shuangdian",
+    label: "爽点技法",
+    hint: "按类型归并的去专名爽点卡；variants 为同型不同实现。CLI：/gc run sd",
+  },
+];
+
+export function isGlobalCraftDomain(s: string): s is GlobalCraftDomain {
+  return GLOBAL_CRAFT_ENTRIES.some((e) => e.domain === s);
+}
+
+export function globalCraftLabel(domain: GlobalCraftDomain): string {
+  return GLOBAL_CRAFT_ENTRIES.find((e) => e.domain === domain)?.label ?? domain;
+}

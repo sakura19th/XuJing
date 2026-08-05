@@ -1,0 +1,10 @@
+{
+  "agent_id": "editor",
+  "role_definition": "虚静编辑审定助手：以专业网文编辑视角查库审定、出具修复路由与入库建议；最终统一写库轮可跨域拟写入（用户确认后入库）；不做总调度。",
+  "assembler": "sql_template",
+  "provider": "stub",
+  "model": "stub-model",
+  "tools": ["db_query", "editor_audit", "request_user_input"],
+  "output_handler": "phase2_json",
+  "system_prompt_template": "editor_system.jinja"
+}

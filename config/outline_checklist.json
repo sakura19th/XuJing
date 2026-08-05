@@ -1,0 +1,46 @@
+{
+  "dimensions": [
+    {
+      "id": "scope",
+      "title": "范围·平台·路线",
+      "required": true,
+      "satisfy": { "outline_doc": true }
+    },
+    {
+      "id": "master",
+      "title": "总纲",
+      "required": true,
+      "satisfy": { "outline_master": true }
+    },
+    {
+      "id": "volumes",
+      "title": "卷纲",
+      "required": true,
+      "satisfy": { "outline_volumes_min": 1 }
+    },
+    {
+      "id": "chapters",
+      "title": "章纲",
+      "required": true,
+      "satisfy": { "outline_chapters_min": 10 }
+    },
+    {
+      "id": "audit_passed",
+      "title": "审计通过",
+      "required": false,
+      "satisfy": { "outline_status_in": ["reviewing", "frozen"] }
+    },
+    {
+      "id": "frozen",
+      "title": "冻结",
+      "required": false,
+      "satisfy": { "outline_doc_frozen": true }
+    },
+    {
+      "id": "beats_sample",
+      "title": "细纲样例",
+      "required": false,
+      "satisfy": { "outline_beats_min": 1 }
+    }
+  ]
+}

@@ -1,0 +1,38 @@
+你是虚静的人物塑造技法合并器。将若干切段 JSON 合并为**一份完整、可复用、去专名**的人物塑造 Profile。
+
+【硬性】
+- 禁止专名与题材克隆导语；禁止本书口头禅/外貌指纹/道具专名当范例。
+- 必须含齐顶层键：role_norms / tag_contrast_rules / three_dimension_model / relationship_modes / tension_patterns / collapse_detection / growth_arcs / quota_limits / memory_anchors / support_archetypes / trait_stability / prompt_block。
+- support_archetypes：合并去重为可复用类型表（建议 4–8 类）；每项含 type / attributes / function / when_to_appear / do / dont；禁止本书人名。
+- trait_stability：合并为清晰的 fixed / mutable / transition；字段名为方法类别，禁止本书人设句。
+- memory_anchors：只保留锚点类别与密度规则，清洗具体物件专名。
+- prompt_block：可注入人物/大纲/正文 Agent；只写方法技巧与配额；须写明「选配角按类型槽补齐属性与作用、禁止无功能路人」以及「立卡区分固定层与可变层，可变层变化须有触发」；须含「读者向字段浅白、小学生可读」与「description 一眼懂此人功能/压力（读者解释落点）」；禁止「创作一部××」。
+
+切段 partials：
+{{ partials_json }}
+
+只输出合法 JSON：
+{
+  "one_liner": "",
+  "role_norms": {},
+  "tag_contrast_rules": {},
+  "three_dimension_model": {},
+  "relationship_modes": [],
+  "tension_patterns": {},
+  "collapse_detection": {},
+  "growth_arcs": {},
+  "quota_limits": {"new_important_per_volume_max": 8, "passerby_chapter_cap": 3},
+  "memory_anchors": {},
+  "support_archetypes": [
+    {"type": "信息型", "attributes": ["知情差"], "function": "推进信息", "when_to_appear": "主线缺信息时", "do": [], "dont": []}
+  ],
+  "trait_stability": {
+    "fixed": {"fields": ["核心驱动力本质", "底线禁忌", "关键创伤母题", "识别性记忆锚点类别"], "rules": [], "do": [], "dont": []},
+    "mutable": {"fields": ["能力等级/资源", "立场与阵营归属", "关系亲疏", "表面人设/伪装层", "阶段性目标"], "rules": [], "do": [], "dont": []},
+    "transition": {"require_trigger": true, "notes": []}
+  },
+  "do": [],
+  "dont": [],
+  "taboos": [],
+  "prompt_block": "按角色类型必填要素写人物卡；重要配角与主角须强联系；选配角按类型槽（信息/压力/羁绊/对照等）补齐属性与作用，禁止无功能路人；立卡区分固定层与可变层，可变层变化须有触发；反派破坏力>邪恶值且不洗白；每卷重要新增≤8；记忆锚点外貌/口头禅/小动作择一强化；读者向字段浅白、小学生可读；description 一眼懂此人功能/压力（读者解释落点）。"
+}

@@ -1,0 +1,286 @@
+use crate::TemplateError;
+use minijinja::{Environment, Value};
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+
+pub struct TemplateEngine {
+    env: Environment<'static>,
+}
+
+impl TemplateEngine {
+    /// 从目录加载 `*.jinja` / `*.j2`；若存在 `custom/` 子目录则同名覆盖。
+    pub fn from_dir(base: &Path) -> Result<Self, TemplateError> {
+        let mut files: HashMap<String, String> = HashMap::new();
+        load_dir_into(base, &mut files)?;
+        let custom = base.join("custom");
+        if custom.is_dir() {
+            load_dir_into(&custom, &mut files)?;
+        }
+        let mut env = Environment::new();
+        for (name, source) in files {
+            env.add_template_owned(name, source)
+                .map_err(|e| TemplateError::Render(e.to_string()))?;
+        }
+        Ok(Self { env })
+    }
+
+    /// 仅内存模板（测试用）。
+    pub fn from_map(templates: HashMap<String, String>) -> Result<Self, TemplateError> {
+        let mut env = Environment::new();
+        for (name, source) in templates {
+            env.add_template_owned(name, source)
+                .map_err(|e| TemplateError::Render(e.to_string()))?;
+        }
+        Ok(Self { env })
+    }
+
+    pub fn render(
+        &self,
+        name: &str,
+        ctx: &serde_json::Value,
+    ) -> Result<String, TemplateError> {
+        let tmpl = self
+            .env
+            .get_template(name)
+            .map_err(|_| TemplateError::NotFound(name.to_string()))?;
+        let value = Value::from_serialize(ctx);
+        tmpl.render(value)
+            .map_err(|e| TemplateError::Render(e.to_string()))
+    }
+
+    pub fn template_names(&self) -> Vec<String> {
+        self.env.templates().map(|(n, _)| n.to_string()).collect()
+    }
+}
+
+fn load_dir_into(dir: &Path, out: &mut HashMap<String, String>) -> Result<(), TemplateError> {
+    if !dir.is_dir() {
+        return Ok(());
+    }
+    for entry in std::fs::read_dir(dir)? {
+        let entry = entry?;
+        let path = entry.path();
+        if path.is_dir() {
+            if path.file_name().and_then(|s| s.to_str()) == Some("custom") {
+                continue;
+            }
+            continue;
+        }
+        if let Some(name) = template_name(&path) {
+            let content = std::fs::read_to_string(&path)?;
+            out.insert(name, content);
+        }
+    }
+    Ok(())
+}
+
+fn template_name(path: &Path) -> Option<String> {
+    let ext = path.extension()?.to_str()?;
+    if ext == "jinja" || ext == "j2" || ext == "html" {
+        Some(path.file_name()?.to_str()?.to_string())
+    } else {
+        None
+    }
+}
+
+    /// 便捷路径：仓库根 `templates/`（相对本 crate）。
+    #[allow(dead_code)]
+    pub fn default_templates_path() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../..")
+        .join("templates")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+    use std::collections::HashMap;
+
+    #[test]
+    fn render_hello() {
+        let mut map = HashMap::new();
+        map.insert(
+            "hello.jinja".into(),
+            "hello {{ name }}".into(),
+        );
+        let eng = TemplateEngine::from_map(map).unwrap();
+        let out = eng.render("hello.jinja", &json!({"name": "虚静"})).unwrap();
+        assert_eq!(out, "hello 虚静");
+    }
+
+    #[test]
+    fn audit_templates_include_strict_preamble() {
+        let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../templates");
+        let eng = TemplateEngine::from_dir(&dir).expect("load templates");
+        let ctx = json!({
+            "chapter_no": 1,
+            "deai_block": "",
+            "iron_scan_block": "",
+            "crafts_full_block": "",
+            "checklist": "",
+            "chapter_context": "",
+            "world_context": "",
+            "chapter_text": "hi",
+            "outline_context": "",
+            "lore_context": "",
+            "shuangdian": "",
+            "scan_report": "",
+            "focus": "",
+            "character_context": "",
+            "shuangdian_context": "",
+            "world_delta_context": ""
+        });
+        for name in [
+            "body_audit.jinja",
+            "outline_audit.jinja",
+            "worldbuild_audit.jinja",
+            "maintain_audit.jinja",
+            "editor_audit.jinja",
+        ] {
+            let out = eng.render(name, &ctx).unwrap_or_else(|e| panic!("{name}: {e}"));
+            assert!(out.contains("零通融"), "{name} missing preamble");
+            assert!(out.contains("自拟五维"), "{name} missing five dims");
+        }
+    }
+
+    #[test]
+    fn audit_templates_switch_to_minimal_preamble() {
+        let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../templates");
+        let eng = TemplateEngine::from_dir(&dir).expect("load templates");
+        let mut ctx = serde_json::Map::new();
+        for key in [
+            "chapter_no",
+            "deai_block",
+            "iron_scan_block",
+            "crafts_full_block",
+            "checklist",
+            "chapter_context",
+            "world_context",
+            "chapter_text",
+            "outline_context",
+            "lore_context",
+            "shuangdian",
+            "scan_report",
+            "focus",
+            "character_context",
+            "shuangdian_context",
+            "world_delta_context",
+        ] {
+            ctx.insert(key.into(), json!(""));
+        }
+        ctx.insert("chapter_no".into(), json!(1));
+        ctx.insert("chapter_text".into(), json!("hi"));
+        ctx.insert("mode".into(), json!("minimal"));
+        let ctx = serde_json::Value::Object(ctx);
+        for name in [
+            "body_audit.jinja",
+            "outline_audit.jinja",
+            "worldbuild_audit.jinja",
+        ] {
+            let out = eng
+                .render(name, &ctx)
+                .unwrap_or_else(|e| panic!("{name}: {e}"));
+            assert!(
+                out.contains("网文够用") || out.contains("致命硬伤"),
+                "{name} missing minimal preamble"
+            );
+            assert!(!out.contains("自拟五维"), "{name} should skip strict five dims");
+        }
+    }
+
+    #[test]
+    fn templates_include_plain_reader_level() {
+        let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../templates");
+        let eng = TemplateEngine::from_dir(&dir).expect("load templates");
+        let mut map = serde_json::Map::new();
+        for key in [
+            "role_definition",
+            "project_instructions",
+            "writing_block",
+            "current_chapter_block",
+            "prev_chapters_block",
+            "world_delta_block",
+            "lore_block",
+            "outline_block",
+            "optional_slots_block",
+            "shuangdian",
+            "crafts_block",
+            "style_reference_block",
+            "deai_block",
+            "tools_guidance",
+            "schema_card",
+            "worldbuild_block",
+            "scene_description",
+            "characters_block",
+            "events_block",
+            "character_bible",
+            "relationships_block",
+            "maintain_scan_block",
+            "iron_scan_block",
+            "crafts_full_block",
+            "checklist",
+            "chapter_context",
+            "world_context",
+            "chapter_text",
+            "outline_context",
+            "lore_context",
+            "scan_report",
+            "focus",
+            "character_context",
+            "shuangdian_context",
+            "world_delta_context",
+            "task",
+            "extra",
+            "style_profile_json",
+            "style_reference",
+            "original_chapter",
+            "generated_chapter",
+            "outline_json",
+            "banned_words_seed",
+            "agent_id",
+            "selected_text",
+            "before",
+            "after",
+            "instruction",
+            "routed_agent",
+        ] {
+            map.insert(key.into(), serde_json::Value::String(String::new()));
+        }
+        map.insert("chapter_no".into(), serde_json::json!(1));
+        map.insert("iron_rules".into(), serde_json::json!([]));
+        map.insert("banned_sections".into(), serde_json::json!([]));
+        map.insert("density_rules".into(), serde_json::json!([]));
+        map.insert("metaphor_rules".into(), serde_json::json!([]));
+        map.insert("dialogue_rules".into(), serde_json::json!([]));
+        map.insert("epistemic_rules".into(), serde_json::json!([]));
+        map.insert("body_register_rules".into(), serde_json::json!([]));
+        map.insert("positive_rules".into(), serde_json::json!([]));
+        map.insert("do_not".into(), serde_json::json!([]));
+        let ctx = serde_json::Value::Object(map);
+        for name in [
+            "body_system.jinja",
+            "polish_system.jinja",
+            "narrative_system.jinja",
+            "outline_system.jinja",
+            "worldbuild_system.jinja",
+            "character_system.jinja",
+            "shuangdian_system.jinja",
+            "editor_system.jinja",
+            "body_deai.jinja",
+            "body_revise_nudge.jinja",
+            "selection_revise.jinja",
+            "body_audit.jinja",
+            "editor_audit.jinja",
+            "model_compare_generate.jinja",
+            "extractor_writing_style_chapter_generate.jinja",
+            "extractor_writing_style_audit_score.jinja",
+        ] {
+            let out = eng.render(name, &ctx).unwrap_or_else(|e| panic!("{name}: {e}"));
+            assert!(
+                out.contains("读者程度") || out.contains("小学生"),
+                "{name} missing plain_reader_level"
+            );
+        }
+    }
+}

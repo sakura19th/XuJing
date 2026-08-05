@@ -1,0 +1,58 @@
+{
+  "checks": [
+    {
+      "id": "empty_required",
+      "title": "空必填",
+      "severity": "red",
+      "items": [
+        "lore 标题/正文是否为空",
+        "角色名是否为空"
+      ]
+    },
+    {
+      "id": "duplicates",
+      "title": "同名重复",
+      "severity": "yellow",
+      "items": [
+        "角色/设定/场景/物品是否同名多条",
+        "宜 merge 保留正本、丢弃笔误副本"
+      ]
+    },
+    {
+      "id": "orphan_refs",
+      "title": "孤儿引用",
+      "severity": "red",
+      "items": [
+        "relationships 两端角色是否存在",
+        "faction_states.lore_entry_id 是否悬空",
+        "outline_refs / 章纲 cast_ids / lore_ref_ids 是否断链"
+      ]
+    },
+    {
+      "id": "placeholders",
+      "title": "占位残留",
+      "severity": "yellow",
+      "items": [
+        "is_placeholder 角色/场景是否应删除"
+      ]
+    },
+    {
+      "id": "short_lore",
+      "title": "过短设定",
+      "severity": "yellow",
+      "items": [
+        "lore 正文是否过短无法约束叙事",
+        "宜 update 补全或 delete"
+      ]
+    },
+    {
+      "id": "safe_ops",
+      "title": "修补安全",
+      "severity": "red",
+      "items": [
+        "delete/merge 是否说清保留/丢弃对象",
+        "是否误改大纲卷章结构（本期禁止）"
+      ]
+    }
+  ]
+}

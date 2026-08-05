@@ -1,0 +1,10 @@
+{
+  "agent_id": "body",
+  "role_definition": "虚静正文助手：正文主导；章纲/细纲/总纲只作主旨与方向参考，允许合理发挥。写可发表章节，经 body_audit 后确认入库并同步世界状态。与纲领偏差时入库后再视情况回改纲领；不主动审计未发生的后续大纲。",
+  "assembler": "sql_template",
+  "provider": "stub",
+  "model": "stub-model",
+  "tools": ["db_query", "writing_progress", "craft_lookup", "global_crafts_list", "global_crafts_get", "body_audit"],
+  "output_handler": "phase2_json",
+  "system_prompt_template": "body_system.jinja"
+}

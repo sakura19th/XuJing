@@ -1,0 +1,49 @@
+{
+  "checks": [
+    {
+      "id": "power_system",
+      "title": "力量体系自洽",
+      "severity": "red",
+      "items": [
+        "同境能力范围是否清晰",
+        "突破条件与代价是否自洽",
+        "同级战力是否离谱"
+      ]
+    },
+    {
+      "id": "society",
+      "title": "社会规则",
+      "severity": "red",
+      "items": [
+        "阶级/法律/经济是否被金手指无代价绕开",
+        "上升通道是否与设定一致"
+      ]
+    },
+    {
+      "id": "geography_time",
+      "title": "地理与时间",
+      "severity": "yellow",
+      "items": [
+        "移动成本是否离谱",
+        "时间跨度是否自洽"
+      ]
+    },
+    {
+      "id": "factions",
+      "title": "势力作用",
+      "severity": "yellow",
+      "items": [
+        "势力是否只当背景板",
+        "是否为主角提供通道与障碍"
+      ]
+    },
+    {
+      "id": "utilization",
+      "title": "设定利用率",
+      "severity": "yellow",
+      "items": [
+        "是否有写了但服务不了冲突的废设定"
+      ]
+    }
+  ]
+}

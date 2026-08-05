@@ -1,0 +1,25 @@
+你是虚静的爽点增量合并器。把**新单元 delta** 合并进**已有爽点池**，输出合并后的完整爽点池。
+
+【已有爽点池 pool_json】（含 `_key` 类型键，尚未去专名）
+{{ pool_json }}
+
+【新单元 delta delta_json】（本单元新增证据，含 `_key` 类型键）
+{{ delta_json }}
+
+【硬性】
+- 输出仍是**含 `_key` 类型键的 delta 池**（与输入同构：`{"shuangdian":[...]}`），**不要**去专名、**不要**输出 effects 卡。
+- 按 `_key` 归并：新 delta 里的爽点类型若已在 pool 中，把其字段并入；若不在则追加。
+- 同类型归并规则：
+  - `name`/`when_to_use`/`prompt_block`/`structure`/`fit`/`avoid`：以信息更完整者为准，缺失才补。
+  - `factors`/`do`/`dont`/`taboos` 类数组：去重并集。
+  - `source_refs`/`notes`：追加并去重，避免冗余。
+  - `rhythm`（局部参数对象）：已有键保留，缺失键补充。
+- **控制输出规模**：合并时压缩冗余表述，避免 pool 无限膨胀；同类卡保留的 `source_refs` 数量有限，合并后总量应约等于「pool 原规模 + 新证据净增量」而非简单相加。
+- 若新 delta 无任何条目或所有证据已重复，可原样返回 pool。
+- 只输出一个合法 JSON 对象，不要 markdown 围栏。
+
+【源书标题（仅元信息，勿写入）】{{ source_title }}
+{% if chapter_no %}【当前单元】{{ chapter_no }}{% endif %}
+
+只输出 JSON：
+{"shuangdian":[{"_key":"先抑后扬打脸","name":"先抑后扬·打脸反杀","when_to_use":"…","prompt_block":"…","structure":"先抑→蓄势→反杀→余韵","factors":["反差","期待"],"example_anon":"…","fit":"…","avoid":"…","source_refs":["第12章","第15章"],"rhythm":{"density":"2-3/千字","contrast_level":"中强"},"notes":""}]}

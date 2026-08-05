@@ -1,0 +1,42 @@
+{
+  "checks": [
+    {
+      "id": "consistency",
+      "title": "与既有库一致",
+      "severity": "red",
+      "items": [
+        "细纲不得与已有 lore/人物卡/前文硬冲突",
+        "专名含义须与库一致；允许合理新展开"
+      ]
+    },
+    {
+      "id": "causality",
+      "title": "章内因果与节奏",
+      "severity": "yellow",
+      "items": [
+        "beats 起承转合是否清楚",
+        "开篇是否可接上章",
+        "章末 ending_hook 是否可感知"
+      ]
+    },
+    {
+      "id": "scope",
+      "title": "只审本章细纲",
+      "severity": "red",
+      "items": [
+        "禁止因缺后续章/总纲洞/未发生情节给红灯",
+        "总评不得仅因「后续未规划」而为红"
+      ]
+    },
+    {
+      "id": "clarity",
+      "title": "可写性·浅白·解释",
+      "severity": "yellow",
+      "items": [
+        "summary 是否够写正文",
+        "表露是否浅白（小学生可读口径）",
+        "新设定/新利害是否写清读者解释落点（利害/因果一句）"
+      ]
+    }
+  ]
+}

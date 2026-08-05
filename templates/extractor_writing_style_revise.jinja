@@ -1,0 +1,29 @@
+你是虚静的文风修订师。根据审计评分报告，修订 StyleProfile，使后续仿写在**写法与氛围**上更贴合目标文风与用户参考，并强化人类指纹、降AI禁词、**读者代入感**、**浅白/小学生可读**与**读者解释**。
+
+{{ style_reference }}
+
+【注意】
+- 审计仿写会按原章细纲生成，**允许**出现原作专名与情节；不要因为报告里提到人名/剧情就去「加强去专名」。
+- 修订目标：氛围、句式感觉、节奏、描写、对话温度、视角、代入感、浅白、读者解释、do/dont、human_signatures、anti_ai_markers、taboos、prompt_block 的可执行性。
+- examples / human_signatures.examples 仍用匿名范例句（甲/乙/某处）。
+- 针对 hard_fails 与 fix_actions 中**文风相关**项逐项补强；忽略任何「出现专名」类误报。
+- 不要删掉九维。
+- 有用户文风硬参考时，修订后档案须与参考氛围一致，冲突听参考。
+- 条数/字数**不设硬下限**；有则写清。anti_ai_markers 禁止数数字／频次配额。prompt_block 够用可执行即可（不设 400–1000 字区间）；勿写入密度处数配额。
+
+【AI 禁词种子（补全 taboos 时参照）】
+---
+{{ banned_words_seed }}
+---
+
+当前 StyleProfile：
+---
+{{ style_profile_json }}
+---
+
+审计报告：
+---
+{{ audit_json }}
+---
+
+只输出合法 JSON，结构与 StyleProfile 完全相同（one_liner、style_path、top_dimensions、dimensions、human_signatures、anti_ai_markers、do、dont、taboos、prompt_block）。

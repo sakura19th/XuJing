@@ -1,0 +1,42 @@
+# 虚静项目配置示例（复制为项目根目录 xujing.toml）
+# LLM profiles 已改为全局：~/.xujing/llm.toml（见 config/llm.toml.example）
+
+[project]
+name = "untitled"
+
+[security]
+db_sandbox = "workspace-write"
+approval_policy = "on-request"
+
+[context]
+assembler = "sql_template"
+window_tokens = 128000
+budget_ratio = 0.55
+
+[usage]
+enabled = true
+
+[writing]
+# 正文 Agent 注入当前章之前的已写正文章数（1..=50）
+prev_chapters = 10
+# 是否注入全量世界增量（人物/势力/物品/关系）
+inject_full_world_delta = true
+
+[extractor]
+# 参考小说目录（相对项目根）；放入 .txt / .md 后用 /extract
+dir = "extractor"
+# 按多少 tokens 拆分（粗估 chars/4）；默认 100000，范围 10000..=500000
+chunk_tokens = 100000
+# 段间重叠 tokens
+overlap_tokens = 2000
+# 切分优先对齐「第N章」标题
+prefer_chapter_boundary = true
+# /gc cc|wv 单元内超过多少 token 再 soft_windows 切窗（粗估 chars/4）；
+# 0=不切窗，整个 chunk 直接喂；默认 80000
+window_tokens = 80000
+
+[goal]
+# 审计红灯后自动修补→再审的轮次上限（默认 2，范围 1..=10）
+max_audit_fix_rounds = 2
+# 修补轮次用尽仍红灯：false=暂停请用户介入（默认）；true=默认采纳打勾并继续下一项
+auto_accept_audit_exhaust = false

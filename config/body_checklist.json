@@ -1,0 +1,28 @@
+{
+  "dimensions": [
+    {
+      "id": "pointer",
+      "title": "当前章指针",
+      "required": true,
+      "satisfy": { "has_writing_pointer": true }
+    },
+    {
+      "id": "outline_chapter",
+      "title": "章纲就绪",
+      "required": true,
+      "satisfy": { "has_outline_chapter": true }
+    },
+    {
+      "id": "beats",
+      "title": "细纲 beats",
+      "required": false,
+      "satisfy": { "has_beats": true }
+    },
+    {
+      "id": "written",
+      "title": "已有正文",
+      "required": false,
+      "satisfy": { "chapters_min": 1 }
+    }
+  ]
+}

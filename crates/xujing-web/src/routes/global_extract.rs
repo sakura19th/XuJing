@@ -1,0 +1,364 @@
+//! global_extract
+use super::*;
+
+
+pub(super) async fn api_global_extractor_novels(
+    State(state): State<AppState>,
+) -> Result<Json<JsonValue>, Response> {
+    let cfg = load_config(&state.project_root).unwrap_or_else(|_| AppConfig::default());
+    let root = state.project_root.join(&cfg.extractor.dir);
+    let list = list_extractor_novels(&root).map_err(|e| err_json(StatusCode::BAD_REQUEST, e))?;
+    let novels: Vec<JsonValue> = list
+        .iter()
+        .filter_map(|p| {
+            let name = p.file_name()?.to_str()?.to_string();
+            Some(json!({ "name": name, "path": name }))
+        })
+        .collect();
+    Ok(Json(json!({
+        "dir": cfg.extractor.dir,
+        "novels": novels,
+    })))
+}
+
+#[derive(Debug, Deserialize)]
+pub(super) struct GlobalExtractStartBody {
+    file: String,
+    #[serde(default)]
+    chapters: Option<String>,
+    #[serde(default)]
+    chunks: Option<String>,
+    /// paragraph_effect | chapter_outline | worldview | character_case（默认 paragraph_effect）
+    #[serde(default)]
+    kind: Option<String>,
+    /// 人物案例聚焦角色（可选）。
+    #[serde(default)]
+    character: Option<String>,
+}
+
+pub(super) fn progress_label(p: &ExtractProgress) -> String {
+    match p {
+        ExtractProgress::Chunked {
+            chapters,
+            chunks,
+            extract_unit,
+        } => match extract_unit {
+            Some(xujing_craft::ExtractUnitMode::Chapter) => {
+                format!("已按章拆分 {chapters} 章")
+            }
+            Some(xujing_craft::ExtractUnitMode::TokenChunk) => {
+                format!("已按 token 装箱 {chunks} 段")
+            }
+            None => format!("已切 {chapters} 章 / {chunks} 段"),
+        },
+        ExtractProgress::Analyzing { index, total } => format!("分析 {index}/{total}"),
+        ExtractProgress::Merging => "合并中…".into(),
+        ExtractProgress::Stage { label } => label.clone(),
+        ExtractProgress::LlmDelta { stage, .. } => format!("{stage} · 生成中…"),
+        ExtractProgress::Thinking { stage } | ExtractProgress::ReasoningDelta { stage, .. } => {
+            format!("{stage} · 思维中…")
+        }
+        _ => "进行中…".into(),
+    }
+}
+
+pub(super) async fn api_global_extract_start(
+    State(state): State<AppState>,
+    Json(body): Json<GlobalExtractStartBody>,
+) -> Result<Json<JsonValue>, Response> {
+    let file = body.file.trim().to_string();
+    if file.is_empty() {
+        return Err(err_json(StatusCode::BAD_REQUEST, "请选择参考小说"));
+    }
+    let chapters_raw = body.chapters.as_deref().map(str::trim).filter(|s| !s.is_empty());
+    let chunks_raw = body.chunks.as_deref().map(str::trim).filter(|s| !s.is_empty());
+    if chapters_raw.is_some() && chunks_raw.is_some() {
+        return Err(err_json(
+            StatusCode::BAD_REQUEST,
+            "chapters 与 chunks 互斥：填 chapters=按章；填 chunks=按 token 装箱（同 CLI /gc --chapter / --chunk）",
+        ));
+    }
+    let (extract_unit, max_chapters, max_chunks) = if let Some(s) = chapters_raw {
+        if s.eq_ignore_ascii_case("all") || s == "*" {
+            (xujing_craft::ExtractUnitMode::Chapter, None, None)
+        } else {
+            let slice = ExtractSlice::parse(s).ok_or_else(|| {
+                err_json(
+                    StatusCode::BAD_REQUEST,
+                    format!("chapters 无效：`{s}`。支持 N、A-B、A..B、A-、*"),
+                )
+            })?;
+            (xujing_craft::ExtractUnitMode::Chapter, Some(slice), None)
+        }
+    } else if let Some(s) = chunks_raw {
+        if s.eq_ignore_ascii_case("all") || s == "*" {
+            (xujing_craft::ExtractUnitMode::TokenChunk, None, None)
+        } else {
+            let slice = ExtractSlice::parse(s).ok_or_else(|| {
+                err_json(
+                    StatusCode::BAD_REQUEST,
+                    format!("chunks 无效：`{s}`。支持 N、A-B、A..B、A-、*（按 token 装箱）"),
+                )
+            })?;
+            (xujing_craft::ExtractUnitMode::TokenChunk, None, Some(slice))
+        }
+    } else {
+        (xujing_craft::ExtractUnitMode::Chapter, None, None)
+    };
+
+    let cfg = load_config(&state.project_root).unwrap_or_else(|_| AppConfig::default());
+    let chunk_tokens = cfg.extractor.clamped_chunk_tokens();
+    let prefer_chapter = cfg.extractor.prefer_chapter_boundary;
+    let window_tokens = cfg.extractor.clamped_window_tokens();
+    let extractor_root = state.project_root.join(&cfg.extractor.dir);
+    let path = if PathBuf::from(&file).is_absolute() {
+        PathBuf::from(&file)
+    } else {
+        extractor_root.join(&file)
+    };
+    if !path.is_file() {
+        return Err(err_json(
+            StatusCode::BAD_REQUEST,
+            format!("找不到文件：{}", path.display()),
+        ));
+    }
+
+    let job_id = uuid::Uuid::new_v4().to_string();
+    state
+        .global_extract
+        .try_start(&job_id)
+        .map_err(|e| err_json(StatusCode::CONFLICT, e))?;
+
+    let llm = load_llm_config(&state.project_root)
+        .map_err(|e| err_json(StatusCode::INTERNAL_SERVER_ERROR, e))?;
+    let profile_name = llm.resolve_profile_name("extract_chunk");
+    let profile = llm.profile(profile_name).ok_or_else(|| {
+        err_json(
+            StatusCode::BAD_REQUEST,
+            format!("未找到 extract_chunk 路由 profile「{profile_name}」"),
+        )
+    })?;
+    let (_, provider) = build_llm_provider(profile, &llm.http_proxy)
+        .map_err(|e| err_json(StatusCode::BAD_REQUEST, e))?;
+
+    let kind_raw = body
+        .kind
+        .as_deref()
+        .unwrap_or("paragraph_effect")
+        .trim()
+        .to_lowercase();
+    let (domain, _kind_label) = match kind_raw.as_str() {
+        "" | "paragraph_effect" | "pe" | "段效" | "段落效果" => {
+            (DOMAIN_PARAGRAPH_EFFECT, "段落效果")
+        }
+        "chapter_outline" | "co" | "章纲" | "章纲技法" => (DOMAIN_CHAPTER_OUTLINE, "章纲技法"),
+        "worldview" | "wv" | "世界观" => (DOMAIN_WORLDVIEW, "世界观"),
+        "character_case" | "cc" | "人物案例" | "角色案例" => (DOMAIN_CHARACTER_CASE, "人物案例"),
+        "shuangdian_case" | "sdc" | "sd" | "爽点" | "爽点技法" => {
+            (DOMAIN_SHUANGDIAN, "爽点技法")
+        }
+        other => {
+            return Err(err_json(
+                StatusCode::BAD_REQUEST,
+                format!("不支持的 extract kind：{other}（paragraph_effect|chapter_outline|worldview|character_case|shuangdian）"),
+            ));
+        }
+    };
+
+    let catalog = {
+        let conn = open_global_crafts_db()
+            .map_err(|e| err_json(StatusCode::INTERNAL_SERVER_ERROR, e))?;
+        let repo = GlobalCraftsRepo::new(&conn);
+        repo.effects_catalog_summary(domain, GLOBAL_CATALOG_FULL_LIMIT)
+            .unwrap_or_else(|_| "（全局技法库为空）".into())
+    };
+
+    state.global_extract.insert(GlobalExtractJob {
+        id: job_id.clone(),
+        status: GlobalExtractStatus::Running,
+        file: file.clone(),
+        chapters: body.chapters.clone(),
+        chunks: body.chunks.clone(),
+        progress: "启动中…".into(),
+        error: None,
+        summary: None,
+        pending: None,
+    });
+
+    let store = state.global_extract.clone();
+    let project_root = state.project_root.clone();
+    let project_id = state.project_id.clone();
+    let path_str = path.to_string_lossy().into_owned();
+    let rid = job_id.clone();
+    let stage = StageLlm {
+        model: profile.model.clone(),
+        temperature: profile.temperature,
+        extra_body: profile.extra_body_json(),
+    };
+
+    tokio::spawn(async move {
+        let (prog_tx, mut prog_rx) = mpsc::unbounded_channel::<ExtractProgress>();
+        let store_p = store.clone();
+        let rid_p = rid.clone();
+        let forward = tokio::spawn(async move {
+            while let Some(p) = prog_rx.recv().await {
+                let label = progress_label(&p);
+                store_p.update(&rid_p, |j| {
+                    j.progress = label;
+                });
+            }
+        });
+
+        let pe = ParagraphEffectExtractor::new(provider.clone());
+        let co = ChapterOutlineExtractor::new(provider.clone());
+        let wv = WorldviewExtractor::new(provider.clone());
+        let cc = CharacterCaseExtractor::new(provider.clone());
+        let sdc = ShuangdianGcExtractor::new(provider);
+        let input = EvolutionInput {
+            path: Some(path_str.clone()),
+            project_id,
+            craft_types: vec![],
+            text_excerpt: None,
+            model: stage.model.clone(),
+            temperature: stage.temperature,
+            extra_body: stage.extra_body.clone(),
+            merge_llm: Some(stage.clone()),
+            audit_llm: None,
+            revise_llm: None,
+            chunk_tokens: Some(chunk_tokens),
+            overlap_tokens: None,
+            prefer_chapter_boundary: Some(prefer_chapter),
+            extract_unit,
+            project_root: Some(project_root.to_string_lossy().into_owned()),
+            cancel: Some(Arc::new(AtomicBool::new(false))),
+            progress: Some(prog_tx),
+            max_chunks,
+            max_chapters,
+            brief: None,
+            existing_global_effects_summary: Some(catalog),
+            focus_character: body.character.clone(),
+            window_tokens: Some(window_tokens),
+        };
+        let result = match domain {
+            DOMAIN_CHAPTER_OUTLINE => co.run_full(input).await,
+            DOMAIN_WORLDVIEW => wv.run_full(input).await,
+            DOMAIN_CHARACTER_CASE => cc.run_full(input).await,
+            DOMAIN_SHUANGDIAN => sdc.run_full(input).await,
+            _ => pe.run_full(input).await,
+        };
+
+        let _ = forward.await;
+        store.clear_running(&rid);
+
+        match result {
+            Ok(full) => {
+                let v_count: usize = full.pending.effects.iter().map(|e| e.variants.len()).sum();
+                let summary = GlobalExtractSummary {
+                    effects: full.pending.effects.len(),
+                    variants: v_count,
+                    paragraphs: full.pending.paragraphs.len(),
+                    chapters_analyzed: full.chapters_analyzed,
+                    source_path: full.pending.source_path.clone(),
+                };
+                store.update(&rid, |j| {
+                    j.status = GlobalExtractStatus::Committed;
+                    j.progress = format!(
+                        "已按章自动写入 · {} 章 · 效果 upsert {} · variants +{}/~{}",
+                        full.auto_commit.chapters_committed,
+                        full.auto_commit.effects_upserted,
+                        full.auto_commit.variants_inserted,
+                        full.auto_commit.variants_updated
+                    );
+                    j.summary = Some(summary);
+                    j.pending = None;
+                });
+            }
+            Err(e) => {
+                store.update(&rid, |j| {
+                    j.status = GlobalExtractStatus::Failed;
+                    j.error = Some(e.to_string());
+                    j.progress = format!("失败：{e}");
+                });
+            }
+        }
+    });
+
+    Ok(Json(json!({ "job_id": job_id })))
+}
+
+pub(super) fn job_to_json(job: &GlobalExtractJob) -> JsonValue {
+    json!({
+        "id": job.id,
+        "status": job.status,
+        "file": job.file,
+        "chapters": job.chapters,
+        "chunks": job.chunks,
+        "progress": job.progress,
+        "error": job.error,
+        "summary": job.summary,
+    })
+}
+
+pub(super) async fn api_global_extract_status(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+) -> Result<Json<JsonValue>, Response> {
+    let job = state
+        .global_extract
+        .get(&id)
+        .ok_or_else(|| err_json(StatusCode::NOT_FOUND, "任务不存在"))?;
+    Ok(Json(job_to_json(&job)))
+}
+
+pub(super) async fn api_global_extract_confirm(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+) -> Result<Json<JsonValue>, Response> {
+    let mut pending = state.global_extract.take_pending(&id);
+    if pending.is_none() {
+        pending = extract_state::load_pending(&state.xujing_dir, &id)
+            .map_err(|e| err_json(StatusCode::INTERNAL_SERVER_ERROR, e))?;
+    }
+    let Some(mut pending) = pending else {
+        return Err(err_json(
+            StatusCode::BAD_REQUEST,
+            "无待确认结果（可能已写入或已丢弃）",
+        ));
+    };
+    let conn = open_global_crafts_db()
+        .map_err(|e| err_json(StatusCode::INTERNAL_SERVER_ERROR, e))?;
+    let repo = GlobalCraftsRepo::new(&conn);
+    let stats = repo
+        .commit_pending(&pending)
+        .map_err(|e| err_json(StatusCode::INTERNAL_SERVER_ERROR, e))?;
+    pending.committed = true;
+    extract_state::remove_pending_file(&state.xujing_dir, &id);
+    state.global_extract.update(&id, |j| {
+        j.status = GlobalExtractStatus::Committed;
+        j.progress = format!(
+            "已写入：效果 {} · variants +{}/~{}",
+            stats.effects_upserted, stats.variants_inserted, stats.variants_updated
+        );
+        j.pending = None;
+    });
+    Ok(Json(json!({
+        "ok": true,
+        "effects_upserted": stats.effects_upserted,
+        "variants_inserted": stats.variants_inserted,
+        "variants_updated": stats.variants_updated,
+    })))
+}
+
+pub(super) async fn api_global_extract_discard(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+) -> Result<Json<JsonValue>, Response> {
+    let _ = state.global_extract.take_pending(&id);
+    extract_state::remove_pending_file(&state.xujing_dir, &id);
+    state.global_extract.update(&id, |j| {
+        j.status = GlobalExtractStatus::Discarded;
+        j.progress = "已丢弃".into();
+        j.pending = None;
+    });
+    Ok(Json(json!({ "ok": true })))
+}

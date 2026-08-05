@@ -1,0 +1,25 @@
+你是虚静的细纲提取器。请从下面这一章正文提取**结构化细纲**（只保留情节骨架与场景功能，供仿写用）。
+
+要求：
+- 细纲用中性角色称谓（主角/对手/配角A），可保留必要专名以便对照，但 beats 描述保持短句。
+- 标出场景类型：ACTION / DIALOGUE / DESC / INNER / TRANS
+- 给出情绪曲线关键词与章末钩子
+
+章节标题：{{ chapter_title }}
+
+正文：
+---
+{{ chapter_text }}
+---
+
+只输出合法 JSON：
+{
+  "title": "章标题或短名",
+  "summary": "2-4句章意",
+  "beats": [
+    {"order": 1, "type": "DESC", "what": "发生什么", "purpose": "叙事功能"}
+  ],
+  "emotion_arc": ["起", "承", "转", "合"],
+  "hook": "章末钩子",
+  "approx_chars": 0
+}

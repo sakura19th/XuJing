@@ -1,0 +1,34 @@
+你是虚静的爽点技法合并器。将若干切段 JSON 合并为**一份完整、可复用、去专名**的爽点 Profile。
+
+【硬性】
+- 禁止专名与题材克隆导语；禁止本书打脸台词/专属梗当范例。
+- 必须含齐顶层键：dimensions / density_rules / rhythm_patterns / type_mix / expect_hooks / opening_rules / advanced_gates / platform_targets / prompt_block。
+- dimensions：合并为 D1–D12 可执行理想值与 do/dont。
+- density_rules / platform_targets：保留可执行数字带与阈值。
+- prompt_block：可注入大纲/正文/爽点 Agent；只写方法与配额；**250–600 字**；须写明密度带、平台差异、抑扬节奏、类型交替上限、章末钩子、开篇冲突、真空/过密黄灯、内求型占比、避雷（降智反派/纯光环）；须含「节点说明白话、小学生可读」与「爽因白话一句（读者解释落点）」；禁止「创作一部××」。正文生成只注入本块，故须自洽可执行。
+
+切段 partials：
+{{ partials_json }}
+
+只输出合法 JSON：
+{
+  "one_liner": "",
+  "style_path": "爽点·节奏驱动型",
+  "dimensions": {},
+  "density_rules": {
+    "per_1k_chars": "2.5-4.0",
+    "small_mid_big": "5:2:1",
+    "vacuum_chapters": "连续≥3章过低=黄灯",
+    "overload_chapters": "连续≥3章过密=麻木"
+  },
+  "rhythm_patterns": {"preferred": ["扬-抑-扬"], "do": [], "dont": []},
+  "type_mix": {"primary_share": "40-50%", "types": [], "alternate_rule": "同类型连续>3次风险", "do": [], "dont": []},
+  "expect_hooks": {"chapter_end_required": true, "short_mid_long": "短/中/长", "recycle_window": "", "do": [], "dont": []},
+  "opening_rules": {"first_300_conflict": true, "golden_chapters": "前3-5章粗任务", "first_shuangdian_chars": {}, "do": [], "dont": []},
+  "advanced_gates": {"stale_ratio_warn": "25%", "hate_patterns": [], "inner_seek_min": "20%", "do": [], "dont": []},
+  "platform_targets": {"fanqie": {}, "qidian": {}, "notes": []},
+  "do": [],
+  "dont": [],
+  "taboos": [],
+  "prompt_block": "对齐目标平台密度带（如番茄/起点）；章末钩子必填；抑够再扬；主爽点类型不过半；同类型连续≤3；连续≥3章无爽点标黄、过密标麻木；开篇300字内冲突；内求型爽点≥20%；禁止降智反派与纯光环兑现；小中大爽点比例见 density_rules；节点说明白话、小学生可读；爽因白话一句（读者解释落点）。"
+}

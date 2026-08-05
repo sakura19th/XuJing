@@ -1,0 +1,841 @@
+//! TUI 单元测试（不计大文件硬顶）。
+use super::*;
+
+#[cfg(test)]
+mod craft_check_tests {
+    use super::{split_craft_check_narrative, LineKind, CRAFT_CHECK_END, CRAFT_CHECK_START};
+
+    #[test]
+    fn split_extracts_leading_craft_block() {
+        let raw = format!(
+            "{CRAFT_CHECK_START}\n文风：已落实 — 冷峻\n抗AI：已落实 — 无套话\n{CRAFT_CHECK_END}\n\n【正文】\ntitle: 试\n---\n正文内容\n【正文结束】"
+        );
+        let parts = split_craft_check_narrative(&raw);
+        assert_eq!(parts.len(), 2);
+        assert!(matches!(parts[0].0, LineKind::CraftCheck));
+        assert!(parts[0].1.contains("文风：已落实"));
+        assert!(parts[0].1.contains(CRAFT_CHECK_END));
+        assert!(matches!(parts[1].0, LineKind::Narrative));
+        assert!(parts[1].1.contains("【正文】"));
+        assert!(!parts[1].1.contains(CRAFT_CHECK_START));
+    }
+
+    #[test]
+    fn split_keeps_whole_when_incomplete() {
+        let raw = format!("{CRAFT_CHECK_START}\n文风：部分 — 写到一半");
+        let parts = split_craft_check_narrative(&raw);
+        assert_eq!(parts.len(), 1);
+        assert!(matches!(parts[0].0, LineKind::Narrative));
+    }
+
+    #[test]
+    fn split_ignores_craft_not_at_front() {
+        let raw = format!("前言\n{CRAFT_CHECK_START}\nx\n{CRAFT_CHECK_END}\n后");
+        let parts = split_craft_check_narrative(&raw);
+        assert_eq!(parts.len(), 1);
+        assert!(matches!(parts[0].0, LineKind::Narrative));
+    }
+}
+
+#[cfg(test)]
+mod thinking_panel_tests {
+    use super::{
+        clamp_thinking_scroll, thinking_panel_width, thinking_scroll_by, ThinkingPanel,
+    };
+
+    #[test]
+    fn clamp_scroll_never_exceeds_max() {
+        assert_eq!(clamp_thinking_scroll(0, 5), 0);
+        assert_eq!(clamp_thinking_scroll(3, 5), 3);
+        assert_eq!(clamp_thinking_scroll(9, 5), 5);
+    }
+
+    #[test]
+    fn panel_width_capped_and_hidden_when_narrow() {
+        assert_eq!(thinking_panel_width(20), 0);
+        let w = thinking_panel_width(120);
+        assert!(w <= 42);
+        assert!(w >= 12);
+        assert!(w <= 120 - 16);
+    }
+
+    #[test]
+    fn scroll_by_untoggles_follow_until_bottom() {
+        let mut panel = ThinkingPanel {
+            follow_bottom: true,
+            stream_to_chat: true,
+            ..ThinkingPanel::default()
+        };
+        thinking_scroll_by(-2, &mut panel, 10);
+        assert!(!panel.follow_bottom);
+        assert_eq!(panel.scroll, 0);
+        thinking_scroll_by(20, &mut panel, 10);
+        assert!(panel.follow_bottom);
+        assert_eq!(panel.scroll, 10);
+    }
+}
+
+#[cfg(test)]
+mod goal_dock_tests {
+    use super::{goal_dock_height, render_goal_dock_lines, GOAL_DOCK_MAX_ITEMS};
+    use xujing_core::{GoalConfirm, GoalItemStatus, GoalPlanItem, GoalStatus, ThreadGoal};
+
+    fn sample_goal(n_items: usize) -> ThreadGoal {
+        let mut g = ThreadGoal::new_active("连续写两章", 2, GoalConfirm::Unattended);
+        g.status = GoalStatus::Active;
+        for i in 0..n_items {
+            g.items.push(GoalPlanItem {
+                id: format!("{}", i + 1),
+                title: format!("项{}", i + 1),
+                capability: "body.set_chapter".into(),
+                thread: Some("body".into()),
+                chapter_no: Some((i + 1) as i64),
+                extract_kind: None,
+                extract_source: None,
+                max_chapters: None,
+                brief: None,
+                status: if i == 0 {
+                    GoalItemStatus::Done
+                } else {
+                    GoalItemStatus::Pending
+                },
+                evidence: String::new(),
+                judge_rounds: 0,
+            });
+        }
+        g
+    }
+
+    #[test]
+    fn height_zero_without_goal() {
+        assert_eq!(goal_dock_height(None), 0);
+    }
+
+    #[test]
+    fn height_includes_border_bar_and_items() {
+        let g = sample_goal(2);
+        // 2 border + 1 bar + 2 items
+        assert_eq!(goal_dock_height(Some(&g)), 5);
+    }
+
+    #[test]
+    fn render_caps_visible_items() {
+        let g = sample_goal(GOAL_DOCK_MAX_ITEMS + 3);
+        let lines = render_goal_dock_lines(&g, 0, 40);
+        // 1 progress + up to 4 body rows
+        assert!(lines.len() <= 1 + GOAL_DOCK_MAX_ITEMS);
+        assert!(lines.iter().any(|l| {
+            l.spans
+                .iter()
+                .any(|s| s.content.contains('…') || s.content.contains('+'))
+        }));
+    }
+}
+
+#[cfg(test)]
+mod audit_report_red_tests {
+    use super::{
+        audit_report_is_green, audit_report_is_red, audit_report_light, override_audit_item_done_verdict,
+        AuditLight,
+    };
+
+    #[test]
+    fn fixed_footer_red() {
+        assert!(audit_report_is_red("…\n总评：红灯\n"));
+        assert!(!audit_report_is_red("…\n总评：绿灯\n"));
+        assert!(!audit_report_is_red("…\n总评：黄灯\n"));
+        assert!(audit_report_is_green("…\n总评：绿灯\n"));
+        assert!(!audit_report_is_green("…\n总评：黄灯\n"));
+    }
+
+    #[test]
+    fn lamp_red_heuristic() {
+        assert!(audit_report_is_red(
+            "### [structure_layers] 结构完整性（lamp=red）\n**审计结果：不通过**\n"
+        ));
+    }
+
+    #[test]
+    fn fixed_green_wins_over_lamp_noise() {
+        // 有固定总评绿灯时，不以中间 lamp=red 误判（以文末总评为准）
+        let r = "### x（lamp=red）\n总评：绿灯\n";
+        assert!(!audit_report_is_red(r));
+        assert!(audit_report_is_green(r));
+    }
+
+    #[test]
+    fn no_formal_footer_is_none() {
+        assert!(audit_report_light("灯：🟢\nAI味红灯项很多").is_none());
+        assert!(audit_report_light("### [x] 绿灯\n依据：…").is_none());
+        assert!(matches!(
+            audit_report_light("总评：黄灯\n"),
+            Some(AuditLight::Yellow)
+        ));
+    }
+
+    #[test]
+    fn override_blocks_red_and_none() {
+        let mut done = true;
+        let mut retry = false;
+        let n =
+            override_audit_item_done_verdict(&mut done, &mut retry, "red", true, false, false);
+        assert!(!done);
+        assert!(retry);
+        assert!(n.is_some());
+
+        done = true;
+        retry = false;
+        let n =
+            override_audit_item_done_verdict(&mut done, &mut retry, "none", true, false, false);
+        assert!(!done);
+        assert!(retry);
+        assert!(n.is_some());
+
+        done = true;
+        retry = false;
+        assert!(
+            override_audit_item_done_verdict(&mut done, &mut retry, "yellow", true, false, false)
+                .is_none()
+        );
+        assert!(done);
+    }
+
+    #[test]
+    fn override_exhaust_pause_vs_auto_accept() {
+        let mut done = true;
+        let mut retry = true;
+        let n =
+            override_audit_item_done_verdict(&mut done, &mut retry, "red", false, false, false);
+        assert!(!done);
+        assert!(!retry);
+        assert!(n.unwrap().contains("须用户介入"));
+
+        done = false;
+        retry = true;
+        let n =
+            override_audit_item_done_verdict(&mut done, &mut retry, "red", false, true, false);
+        assert!(done);
+        assert!(!retry);
+        assert!(n.unwrap().contains("默认采纳"));
+
+        // Unattended 且仅文风类红 → 采纳
+        done = false;
+        retry = true;
+        let n =
+            override_audit_item_done_verdict(&mut done, &mut retry, "red", false, false, true);
+        assert!(done);
+        assert!(!retry);
+        assert!(n.unwrap().contains("文风类"));
+    }
+}
+
+#[cfg(test)]
+mod visible_chat_slice_tests {
+    use super::visible_chat_slice;
+
+    #[test]
+    fn empty_lines_slice_is_empty() {
+        assert_eq!(visible_chat_slice(&[0], 0, 10), (0, 0, 0));
+    }
+
+    #[test]
+    fn start_of_chat_slices_from_first_line() {
+        // 3 条聊天行，软折行数 2/3/4，前缀和 [0, 2, 5, 9]
+        let prefix = [0, 2, 5, 9];
+        assert_eq!(visible_chat_slice(&prefix, 0, 4), (0, 2, 0));
+    }
+
+    #[test]
+    fn mid_chat_offsets_into_line() {
+        let prefix = [0, 2, 5, 9];
+        assert_eq!(visible_chat_slice(&prefix, 3, 4), (1, 3, 1));
+    }
+
+    #[test]
+    fn bottom_aligned_renders_last_lines_only() {
+        let prefix = [0, 2, 5, 9];
+        assert_eq!(visible_chat_slice(&prefix, 5, 4), (2, 3, 0));
+    }
+
+    #[test]
+    fn tall_viewport_slices_whole_chat() {
+        let prefix = [0, 2, 5, 9];
+        assert_eq!(visible_chat_slice(&prefix, 0, 20), (0, 3, 0));
+    }
+
+    #[test]
+    fn overscroll_stays_in_bounds() {
+        // 正常会被 clamp，但函数本身也必须安全
+        let prefix = [0, 2, 5, 9];
+        assert_eq!(visible_chat_slice(&prefix, 20, 4), (2, 3, 15));
+    }
+}
+
+#[cfg(test)]
+mod audit_waiting_tests {
+    use super::{tick_audit_waiting, ChatLine, LineKind};
+
+    fn waiting_count(lines: &[ChatLine]) -> usize {
+        lines
+            .iter()
+            .filter(|l| {
+                matches!(l.kind, LineKind::System)
+                    && l.text.starts_with("正在执行 ")
+                    && l.text.contains('…')
+            })
+            .count()
+    }
+
+    #[test]
+    fn tick_updates_in_place_despite_preview_tail() {
+        let mut lines = vec![
+            ChatLine::new(LineKind::System, "正在执行 outline_audit…".into()),
+            ChatLine::new(LineKind::ExtractPreview, "### 1. 绿灯".into()),
+        ];
+        tick_audit_waiting(&mut lines, "outline_audit", 0);
+        tick_audit_waiting(&mut lines, "outline_audit", 2);
+        assert_eq!(waiting_count(&lines), 1);
+        assert!(lines.iter().any(|l| matches!(l.kind, LineKind::ExtractPreview)));
+        assert!(lines
+            .iter()
+            .any(|l| l.text.contains("outline_audit") && l.text.contains("请稍候")));
+    }
+
+    #[test]
+    fn tick_dedupes_proliferated_waiting_rows() {
+        let mut lines = vec![
+            ChatLine::new(
+                LineKind::System,
+                "正在执行 outline_audit… ⠋ 请稍候（Esc 取消等待）".into(),
+            ),
+            ChatLine::new(LineKind::ExtractPreview, "预览".into()),
+            ChatLine::new(
+                LineKind::System,
+                "正在执行 outline_audit… ⠙ 请稍候（Esc 取消等待）".into(),
+            ),
+        ];
+        tick_audit_waiting(&mut lines, "outline_audit", 4);
+        assert_eq!(waiting_count(&lines), 1);
+    }
+}
+
+#[cfg(test)]
+mod extract_strip_tests {
+    use super::{
+        parse_extract_run_args, parse_gc_run_args, strip_extract_max_chunks, strip_gc_slice_flags,
+    };
+    use xujing_craft::ExtractUnitMode;
+    use xujing_core::CraftExtractKind;
+    use xujing_craft::ExtractSlice;
+
+    #[test]
+    fn strips_chunks_chapters_brief() {
+        let (rest, chunks, chapters, brief, imply) = strip_extract_max_chunks(
+            "custom novel.txt --chapters=3 --chunks=2 --brief \"对话节奏\"",
+        )
+        .unwrap();
+        assert_eq!(rest, "custom novel.txt");
+        assert_eq!(chunks, Some(ExtractSlice::first(2)));
+        assert_eq!(chapters, Some(ExtractSlice::first(3)));
+        assert_eq!(brief.as_deref(), Some("对话节奏"));
+        assert!(!imply);
+    }
+
+    #[test]
+    fn brief_equals_form() {
+        let (rest, _, chapters, brief, _) =
+            strip_extract_max_chunks("file.txt --brief=人物弧光 --chapters=5").unwrap();
+        assert_eq!(rest, "file.txt");
+        assert_eq!(chapters, Some(ExtractSlice::first(5)));
+        assert_eq!(brief.as_deref(), Some("人物弧光"));
+    }
+
+    #[test]
+    fn custom_alias_implies_kind() {
+        let (kind, file, _, _, brief) =
+            parse_extract_run_args("novel.txt --custom=对话节奏").unwrap();
+        assert_eq!(kind, CraftExtractKind::Custom);
+        assert_eq!(file, "novel.txt");
+        assert_eq!(brief.as_deref(), Some("对话节奏"));
+    }
+
+    #[test]
+    fn brief_wins_over_custom() {
+        let (_, _, _, brief, imply) =
+            strip_extract_max_chunks("f.txt --custom=次要 --brief \"主要\"").unwrap();
+        assert_eq!(brief.as_deref(), Some("主要"));
+        assert!(imply);
+    }
+
+    #[test]
+    fn paragraph_effect_kind_not_treated_as_filename() {
+        let (kind, file, chunks, chapters, _) =
+            parse_extract_run_args("paragraph_effect 我真不是邪神走狗.txt --chapters=1")
+                .unwrap();
+        assert_eq!(kind, CraftExtractKind::ParagraphEffect);
+        assert_eq!(file, "我真不是邪神走狗.txt");
+        assert_eq!(chapters, Some(ExtractSlice::first(1)));
+        assert!(chunks.is_none());
+
+        let (kind2, file2, _, _, _) = parse_extract_run_args("pe novel.txt").unwrap();
+        assert_eq!(kind2, CraftExtractKind::ParagraphEffect);
+        assert_eq!(file2, "novel.txt");
+
+        let (kind3, file3, _, _, _) = parse_extract_run_args("段效 novel.txt").unwrap();
+        assert_eq!(kind3, CraftExtractKind::ParagraphEffect);
+        assert_eq!(file3, "novel.txt");
+    }
+
+    #[test]
+    fn chapters_range_syntax() {
+        let (rest, chunks, chapters, _, _) =
+            strip_extract_max_chunks("pe novel.txt --chapters=2-5 --chunks=3-10").unwrap();
+        assert_eq!(rest, "pe novel.txt");
+        assert_eq!(chapters, Some(ExtractSlice::range(2, 5)));
+        assert_eq!(chunks, Some(ExtractSlice::range(3, 10)));
+
+        let (_, _, chapters2, _, _) =
+            strip_extract_max_chunks("f.txt --chapters=2-").unwrap();
+        assert_eq!(chapters2, Some(ExtractSlice::from_only(2)));
+
+        assert!(strip_extract_max_chunks("f.txt --chapters=5-2").is_err());
+        assert!(strip_extract_max_chunks("f.txt --chunks=0").is_err());
+    }
+
+    #[test]
+    fn gc_chapter_vs_chunk_mode() {
+        let (rest, mode, chunks, chapters) =
+            strip_gc_slice_flags("pe novel.txt --chapter=2-5").unwrap();
+        assert_eq!(rest, "pe novel.txt");
+        assert_eq!(mode, Some(ExtractUnitMode::Chapter));
+        assert_eq!(chapters, Some(ExtractSlice::range(2, 5)));
+        assert!(chunks.is_none());
+
+        let (rest2, mode2, chunks2, chapters2) =
+            strip_gc_slice_flags("novel.txt --chunk").unwrap();
+        assert_eq!(rest2, "novel.txt");
+        assert_eq!(mode2, Some(ExtractUnitMode::TokenChunk));
+        assert!(chunks2.is_none());
+        assert!(chapters2.is_none());
+
+        let (_, mode3, chunks3, _) =
+            strip_gc_slice_flags("--chunks=3 --co book.txt").unwrap();
+        assert_eq!(mode3, Some(ExtractUnitMode::TokenChunk));
+        assert_eq!(chunks3, Some(ExtractSlice::first(3)));
+
+        assert!(strip_gc_slice_flags("f.txt --chapter --chunk").is_err());
+
+        let (kind, file, unit, max_c, max_ch, focus) =
+            parse_gc_run_args("pe book.txt --chapter=1").unwrap();
+        assert_eq!(kind, CraftExtractKind::ParagraphEffect);
+        assert_eq!(file, "book.txt");
+        assert_eq!(unit, ExtractUnitMode::Chapter);
+        assert_eq!(max_ch, Some(ExtractSlice::first(1)));
+        assert!(max_c.is_none());
+        assert!(focus.is_none());
+
+        // 中文文件名 + 裸 --chunk / --chunks（截图复现）
+        let (k, f, u, c, ch, _) =
+            parse_gc_run_args("wv 诡秘之主.txt --chunk").unwrap();
+        assert_eq!(k, CraftExtractKind::Worldview);
+        assert_eq!(f, "诡秘之主.txt");
+        assert_eq!(u, ExtractUnitMode::TokenChunk);
+        assert!(c.is_none());
+        assert!(ch.is_none());
+
+        let (k2, f2, u2, _, _, _) =
+            parse_gc_run_args("wv 诡秘之主.txt --chunks").unwrap();
+        assert_eq!(k2, CraftExtractKind::Worldview);
+        assert_eq!(f2, "诡秘之主.txt");
+        assert_eq!(u2, ExtractUnitMode::TokenChunk);
+
+        let (k3, f3, u3, _, _, _) =
+            parse_gc_run_args("wv 诡秘之主.txt--chunk").unwrap();
+        assert_eq!(k3, CraftExtractKind::Worldview);
+        assert_eq!(f3, "诡秘之主.txt");
+        assert_eq!(u3, ExtractUnitMode::TokenChunk);
+
+        // 人物案例 + 聚焦角色
+        let (k4, f4, u4, _, _, focus4) =
+            parse_gc_run_args("cc 修仙.txt --character 张羽").unwrap();
+        assert_eq!(k4, CraftExtractKind::CharacterCase);
+        assert_eq!(f4, "修仙.txt");
+        assert_eq!(u4, ExtractUnitMode::Chapter);
+        assert_eq!(focus4.as_deref(), Some("张羽"));
+
+        let (k5, f5, _, _, _, focus5) =
+            parse_gc_run_args("cc 修仙.txt --character=李四").unwrap();
+        assert_eq!(k5, CraftExtractKind::CharacterCase);
+        assert_eq!(f5, "修仙.txt");
+        assert_eq!(focus5.as_deref(), Some("李四"));
+
+        // --character 与切片可并存
+        let (k6, f6, u6, _, _, focus6) =
+            parse_gc_run_args("cc 修仙.txt --character 王五 --chapters=1-3").unwrap();
+        assert_eq!(k6, CraftExtractKind::CharacterCase);
+        assert_eq!(f6, "修仙.txt");
+        assert_eq!(u6, ExtractUnitMode::Chapter);
+        assert_eq!(focus6.as_deref(), Some("王五"));
+    }
+}
+
+#[cfg(test)]
+mod goal_resume_quota_tests {
+    use super::reset_goal_continue_quotas_inner;
+    use xujing_core::{
+        GoalConfirm, GoalItemStatus, GoalPhase, GoalPlanItem, GoalStatus, ThreadGoal,
+    };
+
+    fn sample_item(id: &str, status: GoalItemStatus, judge_rounds: u32) -> GoalPlanItem {
+        GoalPlanItem {
+            id: id.into(),
+            title: format!("项{id}"),
+            capability: "worldbuild.audit".into(),
+            thread: Some("worldbuild".into()),
+            chapter_no: None,
+            extract_kind: None,
+            extract_source: None,
+            max_chapters: None,
+            brief: None,
+            status,
+            evidence: String::new(),
+            judge_rounds,
+        }
+    }
+
+    #[test]
+    fn reset_clears_fix_delivery_and_pending_judge_rounds() {
+        let mut audit_fix = vec![("4".into(), 2u32)];
+        let mut delivery = vec![("2".into(), 2u32)];
+        let mut hint = Some("交付失败".into());
+        let mut invalid = vec![("4".into(), 2u32)];
+        let mut suppress = true;
+        let mut goal = ThreadGoal::new_active("测 resume 配额", 0, GoalConfirm::Unattended);
+        goal.status = GoalStatus::Paused;
+        goal.phase = GoalPhase::Executing;
+        goal.items = vec![
+            sample_item("1", GoalItemStatus::Done, 2),
+            sample_item("4", GoalItemStatus::Pending, 2),
+        ];
+
+        reset_goal_continue_quotas_inner(
+            &mut audit_fix,
+            &mut delivery,
+            &mut hint,
+            &mut invalid,
+            &mut suppress,
+            Some(&mut goal),
+        );
+
+        assert!(audit_fix.is_empty());
+        assert!(delivery.is_empty());
+        assert!(hint.is_none());
+        assert!(invalid.is_empty());
+        assert!(!suppress);
+        assert_eq!(goal.items[0].judge_rounds, 2, "已完成项裁判轮次不动");
+        assert_eq!(goal.items[1].judge_rounds, 0, "未完成项裁判轮次清零");
+        assert_eq!(goal.verify_rounds, 0);
+    }
+
+    #[test]
+    fn reset_clears_verify_rounds_only_when_verifying() {
+        let mut audit_fix = Vec::new();
+        let mut delivery = Vec::new();
+        let mut hint = None;
+        let mut invalid = Vec::new();
+        let mut suppress = false;
+        let mut goal = ThreadGoal::new_active("验收上限", 0, GoalConfirm::Unattended);
+        goal.phase = GoalPhase::Verifying;
+        goal.verify_rounds = 5;
+
+        reset_goal_continue_quotas_inner(
+            &mut audit_fix,
+            &mut delivery,
+            &mut hint,
+            &mut invalid,
+            &mut suppress,
+            Some(&mut goal),
+        );
+        assert_eq!(goal.verify_rounds, 0);
+
+        goal.phase = GoalPhase::Executing;
+        goal.verify_rounds = 3;
+        reset_goal_continue_quotas_inner(
+            &mut audit_fix,
+            &mut delivery,
+            &mut hint,
+            &mut invalid,
+            &mut suppress,
+            Some(&mut goal),
+        );
+        assert_eq!(goal.verify_rounds, 3, "非 verifying 不清验收轮次");
+    }
+}
+
+#[cfg(test)]
+mod goal_slash_control_tests {
+    use super::{goal_slash_control, GoalSlashControl};
+
+    #[test]
+    fn resume_with_trailing_continue_is_control() {
+        assert_eq!(
+            goal_slash_control("resume 继续"),
+            Some(GoalSlashControl::Resume)
+        );
+        assert_eq!(
+            goal_slash_control("RESUME"),
+            Some(GoalSlashControl::Resume)
+        );
+        assert_eq!(
+            goal_slash_control("resume"),
+            Some(GoalSlashControl::Resume)
+        );
+        assert_eq!(
+            goal_slash_control("pause 一下"),
+            Some(GoalSlashControl::Pause)
+        );
+        assert_eq!(
+            goal_slash_control("clear 全部"),
+            Some(GoalSlashControl::Clear)
+        );
+        assert_eq!(
+            goal_slash_control("status report"),
+            Some(GoalSlashControl::Status)
+        );
+    }
+
+    #[test]
+    fn glued_or_real_objectives_are_not_control() {
+        assert_eq!(goal_slash_control("resume写作"), None);
+        assert_eq!(goal_slash_control("继续创作"), None);
+        assert_eq!(goal_slash_control("审计第15章"), None);
+        assert_eq!(goal_slash_control(""), None);
+    }
+}
+
+#[cfg(test)]
+mod body_audit_light_tests {
+    use super::resolve_audit_light_for_item;
+
+    #[test]
+    fn body_audit_light_is_per_chapter() {
+        let lights = vec![(8i64, "yellow".into()), (10i64, "green".into())];
+        let audited = vec![8i64, 10];
+        // 第9章未审 → none（即使全局语义上曾 done）
+        assert_eq!(
+            resolve_audit_light_for_item(
+                "body.audit",
+                false,
+                false,
+                false,
+                false,
+                false,
+                false,
+                9,
+                &audited,
+                &lights,
+            ),
+            "none"
+        );
+        assert_eq!(
+            resolve_audit_light_for_item(
+                "body.audit",
+                false,
+                false,
+                false,
+                false,
+                false,
+                false,
+                8,
+                &audited,
+                &lights,
+            ),
+            "yellow"
+        );
+        assert_eq!(
+            resolve_audit_light_for_item(
+                "body.audit",
+                false,
+                false,
+                false,
+                false,
+                false,
+                false,
+                10,
+                &audited,
+                &lights,
+            ),
+            "green"
+        );
+    }
+}
+
+#[cfg(test)]
+mod goal_fix_tests {
+    use super::{body_ai_smell_red, extract_audit_yellow_hints, skip_hint_matches_domain};
+    use xujing_agent::NudgeDomain;
+
+    #[test]
+    fn ai_smell_segment_red_detected() {
+        let report = "\
+第 15 章审计
+- [chapter_three] 章纲三要素兑现 / 灯色：绿
+- [ai_smell] AI味/降AI率检测 · 灯色：红
+  判定：未通过。套话超标。
+- [reader_explain] 读者解释 / 灯色：黄";
+        assert!(body_ai_smell_red(report));
+    }
+
+    #[test]
+    fn ai_smell_segment_yellow_not_red() {
+        let report = "\
+- [ai_smell] AI味/降AI率检测 · 灯色：黄
+  判定：局部可改浅。";
+        assert!(!body_ai_smell_red(report));
+    }
+
+    #[test]
+    fn ai_smell_absent_not_red() {
+        let report = "- [reader_explain] 读者解释 / 灯色：绿";
+        assert!(!body_ai_smell_red(report));
+    }
+
+    #[test]
+    fn yellow_hints_extract_only_direction_lines() {
+        let report = "\
+1. 维名：xxx / 灯色：黄
+   证据：摘录
+   改向：把单字答并入完整口语句
+2. 维名：yyy / 灯色：绿
+   改向：保持即可";
+        let hints = extract_audit_yellow_hints(report);
+        assert!(hints.contains("把单字答并入完整口语句"), "hints: {hints}");
+        assert!(hints.contains("保持即可"), "hints: {hints}");
+        assert!(!hints.contains("灯色"), "不应包含判定行：{hints}");
+    }
+
+    #[test]
+    fn yellow_hints_truncated_800() {
+        let long = format!("改向：{}", "乙".repeat(1000));
+        let hints = extract_audit_yellow_hints(&long);
+        assert!(hints.chars().count() <= 800);
+    }
+
+    #[test]
+    fn skip_hints_domain_filtering() {
+        let outline_hint = "跳过失败 outline_beat/upsert: chapter_id 无效";
+        let body_hint = "跳过失败 chapter_body/upsert: body 过短";
+        assert!(skip_hint_matches_domain(outline_hint, NudgeDomain::Outline));
+        assert!(!skip_hint_matches_domain(outline_hint, NudgeDomain::Body));
+        assert!(!skip_hint_matches_domain(body_hint, NudgeDomain::Outline));
+        assert!(skip_hint_matches_domain(body_hint, NudgeDomain::Body));
+        // 无法解析 entity 前缀的保留给所有域
+        assert!(skip_hint_matches_domain(
+            "跳过未知动作 x/upsert: ?",
+            NudgeDomain::Body
+        ));
+    }
+}
+
+#[cfg(test)]
+mod goal_delivery_iron_tests {
+    use super::{extract_chapter_body_from_write_blocks, goal_delivery_iron_violations};
+
+    fn write_block(entity_body: &str) -> String {
+        format!(
+            "前言\n【本轮拟写入】\nentity: chapter_body\nchapter_no: 1\nbody: |\n  {}\nstatus: accepted\nword_count: 100\n【拟写入结束】",
+            entity_body.replace('\n', "\n  ")
+        )
+    }
+
+    #[test]
+    fn extract_body_skips_trailing_fields() {
+        let body_text = "她推开门，风裹着雨丝扑在脸上。她没急着进门，站在门槛外把伞收拢，抖掉水珠。廊下的灯亮着，照出门口一双湿漉漉的脚印。";
+        let narrative = write_block(body_text);
+        let body = extract_chapter_body_from_write_blocks(&narrative)
+            .expect("should extract chapter_body");
+        assert!(body.contains("推开门"));
+        assert!(body.contains("湿漉漉的脚印"));
+        assert!(!body.contains("status: accepted"), "不应混入尾部字段：{body}");
+        assert!(!body.contains("word_count"), "不应混入尾部字段：{body}");
+    }
+
+    #[test]
+    fn extract_ignores_non_chapter_entities() {
+        let narrative = "【本轮拟写入】\nentity: character_state\nname: 林澈\nmood: 紧张\n【拟写入结束】";
+        assert!(extract_chapter_body_from_write_blocks(narrative).is_none());
+    }
+
+    #[test]
+    fn extract_returns_none_when_too_short() {
+        let narrative = "【本轮拟写入】\nentity: chapter_body\nbody: |\n  太短了\n【拟写入结束】";
+        assert!(extract_chapter_body_from_write_blocks(narrative).is_none());
+    }
+
+    #[test]
+    fn iron_scan_flags_negation_then_affirm() {
+        let body = "他不是在犹豫，是在害怕。\n她不是要放弃，是要换条路。\n这不是运气，是实力。\n他不是去送死，是去接应。";
+        let narrative = write_block(body);
+        let hint = goal_delivery_iron_violations(&narrative).expect("应检出先否后肯");
+        assert!(hint.contains("先否后肯"));
+        assert!(hint.contains("铁律"));
+    }
+
+    #[test]
+    fn iron_scan_passes_clean_body() {
+        let body_text = "她走到窗边，雨声很大。他低头检查枪膛，金属碰撞声清脆。两人都没有再说话。窗外闪电亮过，把墙上的影子拖得很长。";
+        let narrative = write_block(body_text);
+        assert!(goal_delivery_iron_violations(&narrative).is_none());
+    }
+
+    #[test]
+    fn iron_scan_ignores_missing_write_block() {
+        assert!(goal_delivery_iron_violations("只有正文，没有拟写入块").is_none());
+    }
+}
+
+#[cfg(test)]
+mod audit_red_style_only_tests {
+    use super::audit_red_is_style_only;
+
+    #[test]
+    fn all_style_red_is_style_only() {
+        let report = "\
+第 1 章审计
+- [ai_smell] 灯色：红
+  证据：先否后肯 1 处
+- [style_taboo] 灯色：红
+  证据：段末升华
+总评：红灯";
+        assert!(audit_red_is_style_only(report));
+    }
+
+    #[test]
+    fn fact_red_is_not_style_only() {
+        let report = "\
+第 1 章审计
+- [ai_smell] 灯色：红
+  证据：先否后肯 1 处
+- [world_consistency] 灯色：红
+  证据：正文停在握门把而状态写已开门
+总评：红灯";
+        assert!(!audit_red_is_style_only(report));
+    }
+
+    #[test]
+    fn no_parseable_red_line_is_conservative_false() {
+        // 无法定位判红清单项 → 保守 false，绝不放行
+        assert!(!audit_red_is_style_only("AI味重，比喻多，总评：红灯"));
+        assert!(!audit_red_is_style_only(""));
+    }
+
+    #[test]
+    fn green_or_absent_style_red_is_false() {
+        // 无文风类红灯项 → false（style_red 必须为 true）
+        let report = "\
+- [ai_smell] 灯色：黄
+- [style_taboo] 灯色：绿
+总评：黄灯";
+        assert!(!audit_red_is_style_only(report));
+    }
+}

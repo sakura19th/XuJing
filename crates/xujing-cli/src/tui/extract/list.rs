@@ -1,0 +1,201 @@
+//! extract sub-module
+use super::*;
+
+pub(crate) fn list_gc_summary(params: &RunParams) -> Result<String, String> {
+    let extractor_root = params.project_root.join(&params.extractor_dir);
+    let list = list_extractor_novels(&extractor_root).map_err(|e| e.to_string())?;
+    let mut lines = vec![
+        "全局技法提取 /gc（别名 /global-crafts）→ ~/.xujing/global_crafts.db".into(),
+        "  /gc run pe|段效 [文件] [--chapter[=N|A-B]|--chunk[=N|A-B]]".into(),
+        "  /gc run co|章纲 [文件] [--chapter[=…]|--chunk[=…]]".into(),
+        "  /gc run wv|世界观 [文件] [--chapter[=…]|--chunk[=…]]".into(),
+        "  /gc run cc|人物案例 [文件] [--character=名字] [--chapter[=…]|--chunk[=…]]".into(),
+        "  /gc run sd|爽点 [文件] [--chapter[=…]|--chunk[=…]]".into(),
+        format!(
+            "  --chapter 按章；--chunk 按 token 装箱（chunk_tokens≈{}）；有 = 再限范围；--character 只聚焦单角色",
+            params.extractor_chunk_tokens
+        ),
+        "  /gc runs · /gc resume [run_id]（pe/co/wv/cc/sd 断点续跑）".into(),
+        String::new(),
+        format!("参考目录：{}", extractor_root.display()),
+    ];
+    if list.is_empty() {
+        lines.push("（目录为空，请放入 .txt/.md）".into());
+    } else {
+        for p in &list {
+            let name = p.file_name().and_then(|n| n.to_str()).unwrap_or("?");
+            lines.push(format!("  - {name}"));
+        }
+        lines.push("执行：/gc run pe <文件名>（仅一本时可省略文件名）".into());
+    }
+    Ok(lines.join("\n"))
+}
+
+pub(crate) fn is_global_extract_run(r: &xujing_craft::ExtractRunInfo) -> bool {
+    let id = r.id.as_str();
+    id.starts_with("pe_")
+        || id.starts_with("co_")
+        || id.starts_with("wv_")
+        || id.starts_with("cc_")
+        || id.starts_with("sdc_")
+        || id.contains("paragraph_effect")
+        || id.contains("chapter_outline")
+        || id.contains("worldview")
+        || id.contains("character_case")
+        || id.contains("shuangdian_case")
+}
+
+pub(crate) fn list_gc_runs_summary(params: &RunParams) -> Result<String, String> {
+    let runs = list_extractor_runs(&params.project_root).map_err(|e| e.to_string())?;
+    let runs: Vec<_> = runs.into_iter().filter(is_global_extract_run).collect();
+    if runs.is_empty() {
+        return Ok(
+            "尚无全局技法提取记录。先 /gc run pe|co|wv|cc|sd <文件>。".into(),
+        );
+    }
+    let mut lines = vec!["全局技法提取记录（新→旧）：".to_string()];
+    for r in &runs {
+        let src = Path::new(&r.source_path)
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or(&r.source_path);
+        lines.push(format!("  - {}  [{}]  {}", r.id, r.stage.as_str(), src));
+    }
+    lines.push("续跑：/gc resume [run_id]（pe / co / wv / cc / sd）".into());
+    Ok(lines.join("\n"))
+}
+
+pub(crate) fn list_extractor_runs_summary(params: &RunParams) -> Result<String, String> {
+    let runs = list_extractor_runs(&params.project_root).map_err(|e| e.to_string())?;
+    if runs.is_empty() {
+        return Ok(
+            "尚无提取记录（.xujing/extractor_runs/ 为空）。先 /extract run <文件>。"
+                .into(),
+        );
+    }
+    let mut lines = vec!["提取记录（新→旧）：".to_string()];
+    for r in &runs {
+        let src = Path::new(&r.source_path)
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or(&r.source_path);
+        lines.push(format!("  - {}  [{}]  {}", r.id, r.stage.as_str(), src));
+    }
+    lines.push(
+        "续跑：/extract resume [run_id]  · 退回：/extract back <stage> [run_id]\n全局技法 run（pe_/co_/wv_/cc_/sdc_）请用 /gc runs|/gc resume".into(),
+    );
+    Ok(lines.join("\n"))
+}
+
+pub(crate) fn resolve_extract_target(extractor_root: &Path, file_arg: &str) -> Result<PathBuf, String> {
+    let file_arg = file_arg.trim();
+    if file_arg.is_empty() {
+        let list = list_extractor_novels(extractor_root).map_err(|e| e.to_string())?;
+        return match list.as_slice() {
+            [] => Err(format!(
+                "目录 {} 下没有 .txt/.md。请放入参考小说后执行 /extract run <文件名>",
+                extractor_root.display()
+            )),
+            [only] => Ok(only.clone()),
+            _ => Err(format!(
+                "目录下有多个文件，请指定：/extract run <文件名>\n{}",
+                list.iter()
+                    .filter_map(|p| p.file_name().and_then(|n| n.to_str()))
+                    .map(|n| format!("  - {n}"))
+                    .collect::<Vec<_>>()
+                    .join("\n")
+            )),
+        };
+    }
+    let candidate = if PathBuf::from(file_arg).is_absolute() {
+        PathBuf::from(file_arg)
+    } else {
+        extractor_root.join(file_arg)
+    };
+    if !candidate.is_file() {
+        return Err(format!(
+            "找不到文件：{}（相对路径相对于 {}）",
+            candidate.display(),
+            extractor_root.display()
+        ));
+    }
+    Ok(candidate)
+}
+
+pub(crate) fn list_extractor_summary(params: &RunParams) -> Result<String, String> {
+    let dir = params.project_root.join(&params.extractor_dir);
+    if !dir.is_dir() {
+        return Ok(format!(
+            "参考目录不存在：{}。可用 xujing init 创建，或手动新建后放入 .txt/.md。\n用法：/extract run [文件名]",
+            dir.display()
+        ));
+    }
+    let list = list_extractor_novels(&dir).map_err(|e| e.to_string())?;
+    if list.is_empty() {
+        return Ok(format!(
+            "目录 {} 为空（已忽略 README.txt）。\n放入参考小说后：/extract run  或  /extract run 文件名.txt\n切段：chunk_tokens={}（xujing.toml [extractor]）",
+            dir.display(),
+            params.extractor_chunk_tokens
+        ));
+    }
+    let mut lines = vec![
+        format!(
+            "参考小说（{}，chunk_tokens≈{}）：",
+            dir.display(),
+            params.extractor_chunk_tokens
+        ),
+    ];
+    for p in &list {
+        let name = p.file_name().and_then(|n| n.to_str()).unwrap_or("?");
+        lines.push(format!("  - {name}"));
+    }
+    lines.push("执行：/extract run <文件名>（仅一个文件时可 /extract run）".into());
+    Ok(lines.join("\n"))
+}
+
+pub(crate) fn resolve_craft_types(project_root: &PathBuf) -> Vec<xujing_craft::CraftTypeDef> {
+    let candidates = [
+        project_root.join("config"),
+        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../..")
+            .join("config"),
+        std::env::current_dir()
+            .ok()
+            .map(|c| c.join("config"))
+            .unwrap_or_default(),
+    ];
+    for dir in &candidates {
+        if let Ok(types) = load_craft_types(dir) {
+            return types;
+        }
+    }
+    default_craft_types()
+}
+
+pub(crate) fn list_crafts_summary(params: &RunParams) -> Result<String, String> {
+    let conn = params.conn.lock().map_err(|e| e.to_string())?;
+    let repo = ProjectRepo::new(&conn);
+    let crafts = repo
+        .list_crafts(&params.project_id)
+        .map_err(|e| e.to_string())?;
+    if crafts.is_empty() {
+        return Ok("技法库为空。可用 /extract 从 extractor/ 参考小说提取文风。".into());
+    }
+    let mut lines = vec![format!("技法库（{} 条）:", crafts.len())];
+    for c in crafts {
+        let preview: String = c.prompt_block.chars().take(60).collect();
+        let one = if c.one_liner.is_empty() {
+            String::new()
+        } else {
+            format!(" · {}", c.one_liner)
+        };
+        lines.push(format!(
+            "  [{}] {} v{} · {}{one}",
+            c.craft_type, c.title, c.version, c.source_path
+        ));
+        if !preview.is_empty() {
+            lines.push(format!("      {preview}…"));
+        }
+    }
+    Ok(lines.join("\n"))
+}

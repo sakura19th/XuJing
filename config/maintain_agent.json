@@ -1,0 +1,10 @@
+{
+  "agent_id": "maintain",
+  "role_definition": "虚静库维护助手：检查并整理已有世界库（重复、断链、空字段、占位残留），经审计后用拟写入块提出 update/delete/merge，确认后入库。不做小说正文，不做大纲结构大改，不做总调度。",
+  "assembler": "sql_template",
+  "provider": "stub",
+  "model": "stub-model",
+  "tools": ["db_query", "maintain_audit"],
+  "output_handler": "phase2_json",
+  "system_prompt_template": "maintain_system.jinja"
+}

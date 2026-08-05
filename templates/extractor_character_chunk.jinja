@@ -1,0 +1,66 @@
+你是虚静的人物塑造技法分析师。对下面小说片段提炼**可复用的人物塑造方法与技巧**（对齐人物 Skill），不写本书人物卡正本，不复述本书剧情。
+
+【硬性去原文规则】
+- 禁止书名、人名、地名、势力、功法/道具专名、具体剧情与设定梗。
+- 禁止题材标签当技法（如赛博/克系/卧底/穿越书名式）；禁止本书口头禅、外貌指纹、道具专名当范例。
+- 范例用「甲/乙/丙/某处」；只抽配额、必填要素、写法 do/dont、张力模式、配角类型槽、特征稳定性规则。
+- 不输出可发表正文；不调度其它 Skill。
+
+【参数型写法（强制）】
+- role_norms：按主角/重要配角/一般配角/反派/路人写必填要素与权重，禁止本书阵容名单。
+- tag_contrast / three_dimension / tension：写公式与 do/dont，禁止本书梗式反差与「某人取代上层」类剧情句。
+- memory_anchors：只写「须强化哪类锚点 + 密度规则」；范例用「习惯性小动作/一句口头反应」等类别，禁止具体物件专名。
+- support_archetypes：抽象配角类型槽（信息型/压力型/羁绊型/对照型/牺牲型/技能型等），每项含 attributes / function / when_to_appear / do / dont；禁止本书人名。
+- trait_stability：区分全文固定层与可后续变化层（方法类别，非本书人设清单）；可变层变化须有触发。
+- prompt_block：可注入大纲/正文/人物 Agent 的**人物塑造约束**；禁止「创作一部××题材」式导语；须提及配角按类型槽补齐、立卡区分固定/可变层。
+
+本段：第 {{ chunk_index + 1 }} / {{ chunk_total }}；约 {{ approx_tokens }} tokens。
+文本：
+---
+{{ chunk_text }}
+---
+
+只输出合法 JSON（勿代码围栏），尽量覆盖下列键（样本不足则给可执行默认，confidence 标低）：
+{
+  "chunk_index": {{ chunk_index }},
+  "one_liner": "人物塑造技法一句话（无专名、无题材克隆）",
+  "role_norms": {
+    "protagonist": {"must": ["核心驱动力可量化","三标签","反差≥1","创伤/底线/弧光","性格缺陷"], "weights": {}},
+    "major_support": {"must": ["功能明确","记忆点","与主角强联系","不抢风头"], "weights": {}},
+    "minor_support": {"must": ["功能单一","1记忆点","篇幅≤2章"], "weights": {}},
+    "antagonist": {"must": ["破坏力","动机自洽","级别匹配","不洗白"], "weights": {}},
+    "extra": {"must": ["出场即任务","不续命","无未回收伏笔"], "weights": {}}
+  },
+  "tag_contrast_rules": {"formula": "身份+性格+能力", "contrast_types": ["性格","身份","能力","行为","信息"], "do": [], "dont": []},
+  "three_dimension_model": {"past": "核心创伤母题", "present": "底线禁忌", "future": "成长弧光", "do": [], "dont": []},
+  "relationship_modes": ["主角-配角互补羁绊","家族宗派","师徒","爱情","权力利益","理念对立"],
+  "tension_patterns": {"emotional_asymmetry": "", "power_emotion_mismatch": "", "info_gap": "", "stance_vs_emotion": "", "do": [], "dont": []},
+  "collapse_detection": {"signals": ["底线突破","无触发突变","核心需求消失","性格扁平化","伏笔遗忘","固定层静默替换"], "fix": []},
+  "growth_arcs": {"protagonist_stages": ["初始","觉醒","蜕变","重生","终极"], "support_parallel": "", "antagonist_fall": "", "trigger_required": true},
+  "quota_limits": {"new_important_per_volume_max": 8, "passerby_chapter_cap": 3, "notes": []},
+  "memory_anchors": {"appearance": "择一类外貌/装扮锚点强化", "catchphrase": "择一类口头反应强化", "gesture": "择一类习惯动作强化", "prop": "择一类随身物件类别强化（无专名）", "density": "重要角色至少强化一类；同卷不堆三类"},
+  "support_archetypes": [
+    {"type": "信息型", "attributes": ["知情差","可被追问"], "function": "推进主线信息", "when_to_appear": "主线缺关键信息时", "do": [], "dont": ["无功能闲聊"]},
+    {"type": "压力型", "attributes": ["资源/权力优势","可加压"], "function": "制造外部压力", "when_to_appear": "需抬升冲突时", "do": [], "dont": ["无代价碾压"]},
+    {"type": "羁绊型", "attributes": ["可信任或可背叛","情感锚"], "function": "绑定主角情感成本", "when_to_appear": "需抬情感赌注时", "do": [], "dont": ["无代价牺牲"]}
+  ],
+  "trait_stability": {
+    "fixed": {
+      "fields": ["核心驱动力本质", "底线禁忌", "关键创伤母题", "识别性记忆锚点类别"],
+      "rules": ["一经立住不得无触发事件就改写", "改写须有明确代价/回收"],
+      "do": [],
+      "dont": ["无铺垫改底线", "遗忘已立记忆锚点"]
+    },
+    "mutable": {
+      "fields": ["能力等级/资源", "立场与阵营归属", "关系亲疏", "表面人设/伪装层", "阶段性目标"],
+      "rules": ["变化须有触发事件", "变化前后须可对照"],
+      "do": [],
+      "dont": ["无触发的性格突变", "能力无代价飞跃"]
+    },
+    "transition": {
+      "require_trigger": true,
+      "notes": ["固定层可被加压后显影，但不得被静默替换"]
+    }
+  },
+  "do": [], "dont": [], "taboos": []
+}

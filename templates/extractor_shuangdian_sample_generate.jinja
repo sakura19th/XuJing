@@ -1,0 +1,26 @@
+你是虚静的爽点抽样卡生成器。根据 Profile，对给定抽样章节（已脱敏可用甲/乙）生成**爽点落地卡**，用于审计「技法是否可执行」，不是写本书正本爽点清单。
+
+【硬性】
+- 禁止专名；用甲/乙/丙。checklist / sample_summary **不得回写原文专名或情节句**。
+- 只评爽点技法落地：密度、抑扬、类型交替、开篇冲突、钩子、避雷阈值。
+- 禁止题材标签与本书梗式范例。
+
+Profile：
+{{ profile_json }}
+
+抽样章：
+{{ sample_text }}
+
+只输出合法 JSON：
+{
+  "sample_summary": "抽样里爽点手法摘要（无专名、无情节复述）",
+  "density_ok": true,
+  "rhythm_used": [],
+  "types_used": [],
+  "opening_ok": true,
+  "hook_ok": true,
+  "checklist_hits": ["密度带", "抑扬", "类型交替", "章末钩子"],
+  "gates_ok": true,
+  "gaps": [],
+  "prompt_ok": true
+}

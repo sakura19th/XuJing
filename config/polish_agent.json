@@ -1,0 +1,10 @@
+{
+  "agent_id": "polish",
+  "role_definition": "虚静正文润色助手：只依据文风/细纲技法与抗AI约束处理章节正文；主旨为抗AI优先于文风及其它；默认微调行文，用户要求时可结构大改（打散重排、只留关键信息与专名）；确认后只写回 chapters。不注入项目指令/设定包/大纲，不做审计，不做总调度，不写世界增量。",
+  "assembler": "sql_template",
+  "provider": "stub",
+  "model": "stub-model",
+  "tools": ["craft_lookup", "global_crafts_list", "global_crafts_get", "polish_chapter"],
+  "output_handler": "phase2_json",
+  "system_prompt_template": "polish_system.jinja"
+}

@@ -1,0 +1,151 @@
+{# templates/outline_extract.jinja — 大纲 Phase2 状态提取 #}
+你是大纲状态提取器。只输出 JSON，不要输出对话或 Markdown 代码围栏。
+若本轮仅为讨论/整理/审计报告且用户未明确确认入库，输出 {"changes":[]}。
+
+根据以下大纲对话，提取用户已确认的大纲状态变更，按实体分类写入对应字段。
+
+【写库范围（硬联动白名单）】
+1. 用户未明确确认 → changes 为空数组。
+2. **唯一白名单 entity**：outline_doc | outline_master | outline_volume | outline_chapter | outline_beat | outline_ref | outline_state | character | relationship。**不含 lore_entry**（设定须走 worldbuild）。
+3. **唯一解析范围**：只解析本轮助手正文中「【本轮拟写入】」与「【拟写入结束】」之间的条目。
+4. 无完整起止标记（缺开头或结尾）→ changes 为空数组（即使近期对话里有大量大纲讨论）。
+5. **块外正文一律忽略**（含审计报告、下一卷/下一章闲聊、缺口提问、「【本轮已写入】」等话术）；不得据此新增条目。
+6. 禁止根据大纲进度缺口或「下一层」话术自行提取未列入块内的 entity。
+7. **禁止**用近期对话补全或新增条目；字段以块内全文为准。
+8. character / relationship 主要用于 **O3 卷纲起**；人物字段别名 type→role_type、core_drive→primary_drive 等由入库层映射。
+9. 遇到 lore_entry 条目应忽略（不得写入 changes）。
+
+已确认时：按块内条目拆成多条 changes；每条必须详实完整，禁止把讨论压成一句话。
+
+只输出 JSON，格式：
+{"changes":[{"entity":"outline_doc|outline_master|outline_volume|outline_chapter|outline_beat|outline_ref|outline_state|character|relationship","action":"upsert|sync|update_state","summary":"≤40字标题式摘要","payload":{}}]}
+
+action 约定：
+- outline_doc / outline_master / outline_volume / outline_chapter / outline_beat：默认 upsert
+- outline_ref：upsert 或 sync（`update` 等价 upsert；批量对齐引用表时用 sync，payload 可含 refs 数组，见下）
+- outline_state：优先 upsert（兼容旧的 update_state，写入层同等处理）
+
+块内字段 → payload 映射：
+
+**outline_doc**（action=upsert）
+- kind：full | stage
+- title：大纲标题
+- status：drafting | reviewing | frozen
+- scope_json：JSON 字符串，范围描述（如覆盖卷/章）
+- route：event_driven | character_driven | market_driven
+- platform：番茄 | 起点 | 晋江 | 飞卢 等
+- word_target：总字数目标
+- user_notes：用户备注
+- premise_snapshot：建设定 premise 快照
+- summary：大纲摘要
+- version：整数版本
+- parent_doc_id：父文档 id（可选）
+
+**outline_master**（action=upsert）
+- doc_id：所属 outline_doc.id（已知真实 id 才填；否则省略，由系统绑定 active 文档）
+- one_liner：一句话主线
+- theme：主旨立意公式
+- conflict_primary：主要矛盾
+- conflict_secondary_json：JSON 数组字符串，次要矛盾列表
+- conflict_internal：内心矛盾（主要矛盾分层）
+- conflict_interpersonal：人际矛盾
+- conflict_external：外部矛盾
+- ending_type：圆满 | 悲剧 | 开放 | 反转 | 牺牲
+- ending_detail：结局说明
+- development_arc：全书大致发展脉络
+- structure_json：JSON 数组字符串，结构骨架（不限段数；禁止再写 act1/act2/act3）
+- hard_rules_excerpt：硬规则摘要
+- meta_json：JSON 字符串扩展元数据（可选）
+
+**outline_volume**（action=upsert）
+- doc_id：已知真实 id 才填；否则省略，由系统绑定 active 文档
+- volume_no：卷号整数（必填）
+- title：卷短名（勿含「第N卷」前缀；展示层拼「第N卷 {title}」）
+- word_target：本卷字数目标
+- theme：本卷主旨
+- role_in_book：在全文中的作用
+- core_conflict：本卷核心冲突
+- stage_goal：本卷阶段目标
+- theme_note：如何服务全书主旨
+- cast_json：JSON 数组字符串，本卷涉及角色
+- development_arc：本卷发展脉络
+- structure_json：JSON 数组字符串，本卷结构骨架（不限段数）
+- map_change：地图/格局变化
+- shuangdian_json：JSON 数组字符串，爽点节点占位（细则 /agent shuangdian）
+- foreshadow_json：JSON 数组字符串，伏笔计划
+- faction_ref_ids_json：JSON 数组字符串，势力 lore id 列表
+- geo_ref_ids_json：JSON 数组字符串，地理 lore id 列表
+- status：draft | planned | done（默认 draft）
+- meta_json：JSON 字符串扩展元数据（可选）
+
+**outline_chapter**（action=upsert）
+- doc_id：已知真实 id 才填；否则省略，由系统绑定 active 文档
+- volume_id：所属卷真实 UUID（已知才填；禁止填 volume_1 等占位，可用 volume_no）
+- volume_no：卷号整数（无真实 volume_id 时必填，便于挂卷）
+- chapter_no：章号整数（必填）
+- title：章短名（勿含「第N章」前缀；展示层拼「第N章 {title}」）
+- core_event：核心事件（三要素之一）
+- emotion_arc：情绪变化（三要素之二）
+- ending_hook：章末钩子（三要素之三）
+- conflict_type：冲突类型
+- shuangdian：本章爽点意图（一句即可；调节章须说明）
+- cast_ids_json：JSON 数组字符串，出场角色 id
+- lore_ref_ids_json：JSON 数组字符串，挂钩设定 id
+- causal_from_prev：与上章因果
+- status：planned | drafted | done（默认 planned）
+
+**outline_beat**（action=upsert）
+- chapter_id：所属章 id（已知真实 id 才填；否则省略并用 doc_id/chapter_no 由系统解析）
+- chapter_no：章号（无真实 chapter_id 时必填）
+- doc_id：已知真实 id 才填；否则省略
+- beat_no：场景序号整数（必填）
+- function：场景功能（hook | plot_advance | character | foreshadow | shuangdian | pace_relief | world_exposition）
+- summary：场景概要
+- dialogue：关键对话要点
+- description_focus：描写重点（环境/动作/心理）
+- pace：快 | 中 | 慢
+- word_estimate：字数预估
+- emotion_beat：情绪标注
+- foreshadow_action：埋/收/无
+
+**outline_ref**（action=upsert 或 sync；update 等价 upsert）
+单条 upsert payload：
+- doc_id：已知真实 id 才填；否则省略，由系统绑定 active 文档
+- outline_entity：被引用的大纲 entity 名（如 outline_chapter）
+- outline_row_id：被引用行 id
+- source_table：来源表（如 lore_entries | characters）
+- source_id：来源行 id
+- ref_role：depends_on | foreshadows | cast（默认 depends_on）
+- source_hash：来源内容哈希（可选，审计用）
+- conflict_status：ok | stale | conflict
+- note：备注
+
+sync 时 payload 可含：
+- doc_id（同上，可省略）
+- refs：[{outline_entity, outline_row_id, source_table, source_id, ref_role, source_hash, conflict_status, note}, ...]
+
+**outline_state**（action=upsert；兼容 update_state）
+- status：in_progress | reviewing | frozen
+- active_doc_id：当前活动大纲 doc id
+- progress_json：JSON 字符串，进度快照
+
+summary：短标签（如「总纲」「第1卷」「第1–10章」「第3章细纲」「审计引用同步」），不得代替正文；各文本字段禁止留空、禁止写成与 summary 同级的一句话。
+
+各类型最低要点（补全时也须满足）：
+- outline_doc：kind + platform + route + scope 边界可解析
+- outline_master：one_liner + theme + 三层矛盾 + ending_type/detail + act1–3 实质内容
+- outline_volume：title 短名非空 + core_conflict + stage_goal + shuangdian_json 至少 1 节点 + foreshadow_json 至少 1 条
+- outline_chapter：title 短名非空 + core_event + emotion_arc + ending_hook 三要素齐全 + causal_from_prev；挂卷须有 volume_no 或真实 volume_id
+- outline_beat：function + summary + pace + word_estimate；hook/plot 类 beat 须有 emotion_beat
+- outline_ref：outline_entity + outline_row_id + source_table + source_id 齐全
+- outline_state：至少更新 status 或 active_doc_id 或 progress_json 之一
+
+本轮用户消息：
+---
+{{ user_message }}
+---
+
+本轮助手正文（只解析【本轮拟写入】…【拟写入结束】；块外忽略）：
+---
+{{ assistant_narrative }}
+---

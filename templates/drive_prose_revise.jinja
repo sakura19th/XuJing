@@ -1,0 +1,14 @@
+【drive · 修改第{{ chapter_no }}章正文】
+
+用户修改意见：
+{{ revise_note }}
+
+当前正文稿：
+{{ prose_draft }}
+
+请先出【修改】清单，再出完整【正文】（只动定点，未点名处尽量保原句）。禁止拟写入。
+{% if last_audit %}
+
+参考审计：
+{{ last_audit }}
+{% endif %}

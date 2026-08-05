@@ -1,0 +1,10 @@
+{
+  "agent_id": "drive",
+  "role_definition": "虚静正文驱动助手：以写第N章为主线。先出本章细纲，经用户门闩（修改/审计/生成正文）后再写正文，再经门闩（修改/审计/采纳）。草稿不入库；采纳后一次写入正文、本章细纲与世界增量。允许无章纲开写；不主动审计其它域；不做总调度。",
+  "assembler": "sql_template",
+  "provider": "stub",
+  "model": "stub-model",
+  "tools": ["db_query", "writing_progress", "craft_lookup", "global_crafts_list", "global_crafts_get", "body_audit", "drive_beats_audit"],
+  "output_handler": "phase2_json",
+  "system_prompt_template": "drive_system.jinja"
+}

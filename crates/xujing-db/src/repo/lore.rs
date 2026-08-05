@@ -1,0 +1,326 @@
+//! 建设定 lore / worldbuild_state / project_goal。
+use super::*;
+
+impl<'a> ProjectRepo<'a> {
+
+    pub fn upsert_lore_entry(
+        &self,
+        project_id: &str,
+        entry_type: &str,
+        title: &str,
+        content: &str,
+        meta_json: &str,
+    ) -> Result<LoreEntry, DbError> {
+        if let Some(existing) = self.find_lore_by_type_title(project_id, entry_type, title)? {
+            self.conn.execute(
+                "UPDATE lore_entries SET content = ?1, meta_json = ?2, updated_at = datetime('now') WHERE id = ?3",
+                rusqlite::params![content, meta_json, existing.id],
+            )?;
+            Ok(LoreEntry {
+                id: existing.id,
+                project_id: project_id.to_string(),
+                entry_type: entry_type.to_string(),
+                title: title.to_string(),
+                content: content.to_string(),
+                meta_json: meta_json.to_string(),
+            })
+        } else {
+            let id = Uuid::new_v4().to_string();
+            self.conn.execute(
+                "INSERT INTO lore_entries (id, project_id, entry_type, title, content, meta_json) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                rusqlite::params![id, project_id, entry_type, title, content, meta_json],
+            )?;
+            Ok(LoreEntry {
+                id,
+                project_id: project_id.to_string(),
+                entry_type: entry_type.to_string(),
+                title: title.to_string(),
+                content: content.to_string(),
+                meta_json: meta_json.to_string(),
+            })
+        }
+    }
+
+
+    pub fn find_lore_by_type_title(
+        &self,
+        project_id: &str,
+        entry_type: &str,
+        title: &str,
+    ) -> Result<Option<LoreEntry>, DbError> {
+        let mut stmt = self.conn.prepare(
+            "SELECT id, project_id, entry_type, title, content, meta_json FROM lore_entries
+             WHERE project_id = ?1 AND entry_type = ?2 AND title = ?3 LIMIT 1",
+        )?;
+        let mut rows = stmt.query_map(rusqlite::params![project_id, entry_type, title], |row| {
+            Ok(LoreEntry {
+                id: row.get(0)?,
+                project_id: row.get(1)?,
+                entry_type: row.get(2)?,
+                title: row.get(3)?,
+                content: row.get(4)?,
+                meta_json: row.get(5)?,
+            })
+        })?;
+        Ok(rows.next().transpose()?)
+    }
+
+
+    pub fn list_lore_entries(
+        &self,
+        project_id: &str,
+        entry_type: Option<&str>,
+        limit: usize,
+    ) -> Result<Vec<LoreEntry>, DbError> {
+        if let Some(t) = entry_type {
+            let mut stmt = self.conn.prepare(
+                "SELECT id, project_id, entry_type, title, content, meta_json FROM lore_entries
+                 WHERE project_id = ?1 AND entry_type = ?2 ORDER BY updated_at DESC LIMIT ?3",
+            )?;
+            let rows = stmt.query_map(rusqlite::params![project_id, t, limit as i64], |row| {
+                Ok(LoreEntry {
+                    id: row.get(0)?,
+                    project_id: row.get(1)?,
+                    entry_type: row.get(2)?,
+                    title: row.get(3)?,
+                    content: row.get(4)?,
+                    meta_json: row.get(5)?,
+                })
+            })?;
+            Ok(rows.filter_map(|r| r.ok()).collect())
+        } else {
+            let mut stmt = self.conn.prepare(
+                "SELECT id, project_id, entry_type, title, content, meta_json FROM lore_entries
+                 WHERE project_id = ?1 ORDER BY updated_at DESC LIMIT ?2",
+            )?;
+            let rows = stmt.query_map(rusqlite::params![project_id, limit as i64], |row| {
+                Ok(LoreEntry {
+                    id: row.get(0)?,
+                    project_id: row.get(1)?,
+                    entry_type: row.get(2)?,
+                    title: row.get(3)?,
+                    content: row.get(4)?,
+                    meta_json: row.get(5)?,
+                })
+            })?;
+            Ok(rows.filter_map(|r| r.ok()).collect())
+        }
+    }
+
+
+    pub fn count_lore_entries(
+        &self,
+        project_id: &str,
+        entry_type: Option<&str>,
+    ) -> Result<usize, DbError> {
+        let n: i64 = if let Some(t) = entry_type {
+            self.conn.query_row(
+                "SELECT COUNT(*) FROM lore_entries WHERE project_id = ?1 AND entry_type = ?2",
+                rusqlite::params![project_id, t],
+                |row| row.get(0),
+            )?
+        } else {
+            self.conn.query_row(
+                "SELECT COUNT(*) FROM lore_entries WHERE project_id = ?1",
+                [project_id],
+                |row| row.get(0),
+            )?
+        };
+        Ok(n as usize)
+    }
+
+
+    pub fn get_worldbuild_state(
+        &self,
+        project_id: &str,
+    ) -> Result<Option<WorldbuildState>, DbError> {
+        let mut stmt = self.conn.prepare(
+            "SELECT project_id, status, progress_json FROM worldbuild_state WHERE project_id = ?1",
+        )?;
+        let mut rows = stmt.query_map([project_id], |row| {
+            Ok(WorldbuildState {
+                project_id: row.get(0)?,
+                status: row.get(1)?,
+                progress_json: row.get(2)?,
+            })
+        })?;
+        Ok(rows.next().transpose()?)
+    }
+
+
+    pub fn upsert_worldbuild_state(&self, state: &WorldbuildState) -> Result<(), DbError> {
+        self.conn.execute(
+            "INSERT INTO worldbuild_state (project_id, status, progress_json, updated_at)
+             VALUES (?1, ?2, ?3, datetime('now'))
+             ON CONFLICT(project_id) DO UPDATE SET
+               status = excluded.status,
+               progress_json = excluded.progress_json,
+               updated_at = datetime('now')",
+            rusqlite::params![state.project_id, state.status, state.progress_json],
+        )?;
+        Ok(())
+    }
+
+
+    /// 项目级 Goal：读最近一次持久化的 ThreadGoal（整体 JSON）；无记录或解析失败返回 None。
+    pub fn get_project_goal(
+        &self,
+        project_id: &str,
+    ) -> Result<Option<ThreadGoal>, DbError> {
+        let row: Option<String> = self
+            .conn
+            .query_row(
+                "SELECT goal_json FROM project_goal WHERE project_id = ?1",
+                [project_id],
+                |r| r.get(0),
+            )
+            .optional()?;
+        let Some(json) = row else { return Ok(None) };
+        if json.trim().is_empty() || json.trim() == "{}" {
+            return Ok(None);
+        }
+        match serde_json::from_str::<ThreadGoal>(&json) {
+            Ok(g) => Ok(Some(g)),
+            Err(_) => Ok(None),
+        }
+    }
+
+
+    /// 项目级 Goal：整体序列化写入（后写覆盖）。
+    pub fn set_project_goal(
+        &self,
+        project_id: &str,
+        goal: &ThreadGoal,
+    ) -> Result<(), DbError> {
+        let json = serde_json::to_string(goal).map_err(|e| DbError::Message(e.to_string()))?;
+        self.conn.execute(
+            "INSERT INTO project_goal (project_id, goal_json, updated_at)
+             VALUES (?1, ?2, datetime('now'))
+             ON CONFLICT(project_id) DO UPDATE SET
+               goal_json = excluded.goal_json,
+               updated_at = datetime('now')",
+            rusqlite::params![project_id, json],
+        )?;
+        Ok(())
+    }
+
+
+    /// 项目级 Goal：清除（/goal clear 时调用）。
+    pub fn clear_project_goal(&self, project_id: &str) -> Result<(), DbError> {
+        self.conn
+            .execute("DELETE FROM project_goal WHERE project_id = ?1", [project_id])?;
+        Ok(())
+    }
+
+
+    /// 建设定写回：只应用 state_changes，不写 outputs。
+    pub fn commit_worldbuild_pending(
+        &self,
+        project_id: &str,
+        pending: &mut PendingWriteback,
+        default_scene_id: Option<&str>,
+    ) -> Result<WritebackResult, WritebackError> {
+        let tx = self
+            .conn
+            .unchecked_transaction()
+            .map_err(|e| WritebackError::Commit(e.to_string()))?;
+
+        let (applied, skipped, warnings) = {
+            let repo = ProjectRepo::new(&tx);
+            let mut applied = 0usize;
+            let mut skipped = 0usize;
+            let mut warnings = Vec::new();
+            for change in &pending.state_changes.changes {
+                if let Err(msg) = worldbuild_body_guard(change) {
+                    skipped += 1;
+                    warnings.push(format!(
+                        "跳过过短 {}/{}: {msg}",
+                        change.entity, change.action
+                    ));
+                    continue;
+                }
+                match repo.apply_one_change(project_id, change, default_scene_id) {
+                    Ok(true) => applied += 1,
+                    Ok(false) => {
+                        skipped += 1;
+                        warnings.push(format!(
+                            "跳过未知动作 {}/{}: {}",
+                            change.entity, change.action, change.summary
+                        ));
+                    }
+                    Err(e) => {
+                        skipped += 1;
+                        let msg = e.to_string();
+                        if msg.contains("与已入库一致") {
+                            warnings.push(format!(
+                                "与已入库一致，跳过 {}/{}: {}",
+                                change.entity, change.action, change.summary
+                            ));
+                        } else {
+                            warnings.push(format!(
+                                "跳过失败 {}/{}: {e}",
+                                change.entity, change.action
+                            ));
+                        }
+                    }
+                }
+            }
+            (applied, skipped, warnings)
+        };
+
+        tx.commit()
+            .map_err(|e| WritebackError::Commit(e.to_string()))?;
+        pending.committed = true;
+
+        Ok(WritebackResult {
+            output_id: String::new(),
+            applied,
+            skipped,
+            warnings,
+        })
+    }
+
+
+    /// 生成 WORLD.md 硬约束摘要（≤ max_bytes）。
+    pub fn render_world_md_summary(
+        &self,
+        project_id: &str,
+        max_bytes: usize,
+    ) -> Result<String, DbError> {
+        let mut out = String::from("# 世界观\n\n");
+        let types = [
+            ("premise", "类型·卖点·主旨"),
+            ("power_system", "力量体系"),
+            ("world_rule", "世界规则"),
+            ("society", "社会与经济"),
+            ("geography", "地理"),
+            ("faction", "势力"),
+            ("conflict_seed", "冲突种子"),
+            ("background", "初始背景"),
+            ("timeline", "大事年表"),
+        ];
+        for (ty, title) in types {
+            let entries = self.list_lore_entries(project_id, Some(ty), 20)?;
+            if entries.is_empty() {
+                continue;
+            }
+            out.push_str(&format!("## {title}\n\n"));
+            for e in entries {
+                out.push_str(&format!("### {}\n\n{}\n\n", e.title, e.content));
+            }
+        }
+        if out.as_bytes().len() > max_bytes {
+            let mut truncated = String::new();
+            for ch in out.chars() {
+                if truncated.as_bytes().len() + ch.len_utf8() > max_bytes.saturating_sub(3) {
+                    break;
+                }
+                truncated.push(ch);
+            }
+            truncated.push('…');
+            return Ok(truncated);
+        }
+        Ok(out)
+    }
+
+}

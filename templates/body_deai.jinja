@@ -1,0 +1,51 @@
+{# templates/body_deai.jinja — 降低AI率约束（审计侧检测 + polish 兜底同源） #}
+【降低AI率 · 硬约束】
+目标：用完整可读句、口语对白活人感与具体动作/感官写出人类感；叙述句长度大致均匀、以中等完整句为主，便于朗读——不是碎短句炫技。同类套话一章最多一处。
+
+一、本轮铁律（生成时必须先落实）
+{% for r in iron_rules %}- {{ r }}
+{% endfor %}
+
+二、须改写的套话（出现即改为具体动作、感官或对话）
+{% for section in banned_sections %}
+〔{{ section.category }}〕
+{% for p in section.phrases %}- {{ p }}
+{% endfor %}
+{% endfor %}
+
+三、密度与节奏
+{% for r in density_rules %}- {{ r }}
+{% endfor %}
+
+四、比喻
+{% for r in metaphor_rules %}- {{ r }}
+{% endfor %}
+
+五、对白（活人感）
+{% for r in dialogue_rules %}- {{ r }}
+{% endfor %}
+
+六、信息边界（防全知）
+{% for r in epistemic_rules %}- {{ r }}
+{% endfor %}
+
+七、身体描写（皮肤层）
+{% for r in body_register_rules %}- {{ r }}
+{% endfor %}
+
+八、正向写法（生成时必须落实）
+{% for r in positive_rules %}- {{ r }}
+{% endfor %}
+
+九、合规降AI路径
+{% for r in do_not %}- {{ r }}
+{% endfor %}
+
+十、自查清单
+扫掉先否后肯与残句碎片；套话换成动作；比喻不过密；对白口语完整、千人千面、无语气标签字幕；角色信息边界；皮肤层用词；情绪落到身体；补上具名/记忆感细节；段末落在动作或余波；去掉「令人牙酸」等评价腔；勿让角色精确数数炫技。通读时标出最像 AI 的句子并改掉。
+
+十一、读者程度
+{% include "plain_reader_level.jinja" %}
+
+十二、读者解释
+{% include "reader_explain.jinja" %}

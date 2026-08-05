@@ -1,0 +1,28 @@
+你是虚静的总纲审计抽样员。根据二十章连续抽样文本与 MasterOutlineProfile，重写一份**匿名总纲卡**（甲/乙/某处），只写结构方法，不写可发表正文。
+
+【硬性去原文规则】
+- 禁止专名、具体剧情梗、题材标签冒充技法。
+- 抽样文本仅作「结构密度参考」；acts / qichengzhuanhe / summary **不得回写原文句子或专名**。
+- acts / qichengzhuanhe 写阶段职责；cast_quota / plot_type_check 写区间与占比。
+
+档案：
+---
+{{ profile_json }}
+---
+
+抽样文本：
+---
+{{ sample_text }}
+---
+
+只输出合法 JSON：
+{
+  "title": "匿名总纲卡",
+  "summary": "全书骨架摘要（职责级，无专名）",
+  "ending_type": "",
+  "theme": "通过…探讨…传达…",
+  "acts": {"act1": "", "act2": "", "act3": ""},
+  "qichengzhuanhe": {"起": "", "承": "", "转": "", "合": ""},
+  "cast_quota": {},
+  "plot_type_check": {}
+}

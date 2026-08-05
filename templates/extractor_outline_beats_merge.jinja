@@ -1,0 +1,32 @@
+你是虚静的细纲技法汇总师。合并为完整 BeatsOutlineProfile。
+
+【硬性去原文规则】
+- 禁止专名、具体剧情梗、题材标签冒充技法。
+- 只保留可复用结构方法：beats 数区间、功能占比、章内起承转合职责、在场上限、pace do/dont。
+- 范例用甲/乙/某处。
+
+【参数型写法（强制）】
+- prompt_block：可注入正文 Agent 的细纲施工约束，禁止题材克隆导语；**250–600 字**，须写清：每章 beats 数、功能占比、章内起承转合职责、在场上限、pace 禁则、与正文衔接（开篇接上章钩子、章末落 ending_hook）、summary 用甲/乙/某处；须含「正文表露浅白、小学生可读」与「新设定/新利害须有读者解释落点」。
+- taboos 须含：禁止专名、禁止复述具体剧情梗、禁止题材标签冒充技法。
+
+分段：
+---
+{{ partials_json }}
+---
+
+只输出合法 JSON（须含齐顶层键）：
+{
+  "one_liner": "",
+  "style_path": "细纲·场景功能型",
+  "beats_per_chapter": {"min": 3, "max": 5, "head_tail_hook": true},
+  "beat_functions": {"plot_advance": "30-40%", "character": "20-30%", "foreshadow": "10-15%", "shuangdian": "15-25%", "pace_relief": "5-10%"},
+  "qichengzhuanhe_in_chapter": {"起": "开场钩子 beat", "承": "加压/信息 beat", "转": "反转或兑现 beat", "合": "章末钩子 beat", "do": [], "dont": []},
+  "fields": {"function": "", "summary": "", "dialogue": "", "description_focus": "", "pace": "快|中|慢", "word_estimate": "", "emotion_beat": "", "foreshadow_action": "埋设|回声|回收|无"},
+  "cast_on_beat": {"max_onstage": 4, "protagonist_absent_ok_when": "信息投放/路人任务", "major_drives_conflict": true, "minor_reacts": true},
+  "callback_on_beat": {"actions": ["埋设", "回声", "回收"], "same_chapter_overload": false, "notes": []},
+  "dialogue_vs_description": {"dialogue_ratio_hint": "", "rules": []},
+  "pace_mix": {"fast": "", "mid": "", "slow": "", "forbid": ["三连慢", "无因果然后串联"]},
+  "do": [], "dont": [], "taboos": ["禁止专名", "禁止复述具体剧情梗", "禁止题材标签冒充技法"],
+  "prompt_block": "每章3–5 beats 对齐功能占比与章内起承转合；在场上限与 pace 禁则见档案；开篇承接上章钩子、章末落 ending_hook；summary/cast 用甲/乙/某处；正文表露浅白、小学生可读；新设定/新利害须有读者解释落点；禁止专名与题材克隆导语。",
+  "examples": []
+}

@@ -1,0 +1,8 @@
+{
+  "enabled": true,
+  "confirm": "unattended",
+  "max_plan_items": 12,
+  "max_verify_rounds": 5,
+  "max_audit_fix_rounds": 2,
+  "note": "实际以项目 xujing.toml 的 [goal] 为准；本文件仅作默认说明。新建 Goal 以斜杠为准：/goal=assist（全部门闩用户确认），/goal-auto=unattended（LLM 代确认并写入 transcript）。confirm 字段仅作旧会话 ThreadGoal 缺字段时的兜底。未写明正文章数时 body_chapter_limit=-1（跟计划）。主模型计划/验收/代确认用 [llm.routing] goal（空=跟随 default）。审计红灯自动修补→再审上限为 max_audit_fix_rounds。审计严格度由主模型按输入意图在计划 JSON 顶层给出 audit_mode：strict=大纲/修订着重审计（零通融），minimal=推进正文最低书写要求（只查致命项，黄灯即放行）；未显式给出时按目标文本关键词兜底。"
+}

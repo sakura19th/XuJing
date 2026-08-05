@@ -1,0 +1,67 @@
+use xujing_core::{PendingWriteback, StateChanges};
+
+/// 工具调用展示摘要（禁止含代码/SQL）。
+#[derive(Debug, Clone)]
+pub struct ToolCallSummary {
+    pub text: String,
+}
+
+pub trait OutputHandler: Send + Sync {
+    fn name(&self) -> &str;
+
+    /// 将阶段2原始文本解析为 pending；失败时保留 raw narrative。
+    fn parse_phase2(
+        &self,
+        narrative: &str,
+        phase2_raw: &str,
+    ) -> Result<PendingWriteback, String>;
+}
+
+/// 首版：阶段2返回 JSON `StateChanges`。
+pub struct Phase2JsonHandler;
+
+impl OutputHandler for Phase2JsonHandler {
+    fn name(&self) -> &str {
+        "phase2_json"
+    }
+
+    fn parse_phase2(
+        &self,
+        narrative: &str,
+        phase2_raw: &str,
+    ) -> Result<PendingWriteback, String> {
+        let trimmed = phase2_raw.trim();
+        // 允许模型包一层 markdown code fence
+        let json_str = extract_json(trimmed);
+        let changes: StateChanges = serde_json::from_str(json_str)
+            .map_err(|e| format!("phase2 parse: {e}; raw retained"))?;
+        Ok(PendingWriteback::new(narrative, changes))
+    }
+}
+
+fn extract_json(s: &str) -> &str {
+    if let Some(start) = s.find('{') {
+        if let Some(end) = s.rfind('}') {
+            return &s[start..=end];
+        }
+    }
+    s
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parse_phase2_json() {
+        let h = Phase2JsonHandler;
+        let pending = h
+            .parse_phase2(
+                "叙事",
+                r#"{"changes":[{"entity":"character","action":"move","summary":"艾伦去酒馆","payload":{}}]}"#,
+            )
+            .unwrap();
+        assert_eq!(pending.state_changes.changes.len(), 1);
+        assert!(!pending.committed);
+    }
+}

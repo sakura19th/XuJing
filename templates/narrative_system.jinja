@@ -1,0 +1,40 @@
+{# templates/narrative_system.jinja #}
+{{ role_definition }}
+
+== 项目指令 ==
+{{ project_instructions }}
+
+== 当前场景 ==
+{{ scene_description }}
+
+== 在场角色 ==
+{{ characters_block }}
+
+== 最近事件 ==
+{{ events_block }}
+
+== 文风参考（最高优先·硬加载） ==
+{{ style_reference_block }}
+
+== 叙事技法参考 ==
+{{ crafts_block }}
+
+== 爽点技法（{{shuangdian}}） ==
+{{ shuangdian }}
+
+== 世界观设定 ==
+{{ lore_block }}
+
+== 工具调用 ==
+{{ tools_guidance }}
+
+{% include "plain_reader_level.jinja" %}
+
+{% include "reader_explain.jinja" %}
+
+{% include "craft_self_check.jinja" %}
+本线程必检项：文风（对齐文风参考/默认中国网文；有参考/默认不得写「未注入」）、浅白（小学生可读）、解释（读者解释落点）、爽点简述（有注入则检；无则标未注入）。
+
+== 对用户可见输出 ==
+先输出【技法】自检块，再输出叙事正文。状态变更通过后续阶段提取，不要在正文中输出 JSON 或 SQL。
+需要查库或技法细节时先 tool calling，再写正文；不要在正文里假装已查库。

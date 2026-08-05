@@ -1,0 +1,53 @@
+你是虚静的人物案例合并器。把多窗 delta 合并成**去专名的类型化角色案例卡**（跨书可复用）。
+
+【硬性】
+- 每类角色输出 1 张 effect 卡（同一角色跨窗证据合并成一张）；按 `_key` 真实名归并，但**卡上全部去专名**。
+- 若指定 `focus_character`：只输出该角色的卡。
+- `name`：类型化标题，如「寒门逆袭型主角」「军师型配角」——**禁止真名/书名**。
+- `profile_json`：完整档案（作用/首次登场/与主角关系/特征/发展历程），去专名。
+- 设定专名净化：除 `_key` 人名外，世界观/体系/势力/功法/神器/地名等设定专名也必须类型化描述（如「魔药体系」→「神秘晋升体系」），只保留可换皮复用的功能化骨架；**最终卡上不允许出现设定专名**，原型参考只允许放在 `profile_json.notes`，且保持 `来源：《书名》` 这类行。
+- 字段枚举约束：`relation_to_protagonist.type` ∈ self|friend|ally|rival|mentor|loved_one|subordinate|opponent；`relation_to_protagonist.strength` ∈ 核心|重要|次要|自身；`tier` ∈ protagonist|support|antagonist|extra；`functional_type` ∈ advisor|combat|healer|love_interest|comic_relief|mentor|sacrificial|rival|villain。
+- `variants`：每条对应一个发展历程阶段（phase → structure），label 用阶段名；跨书可复用。`variants[].source_refs` 由对应 delta 的 `development[].chapter` 填入（如「第12章」「装箱3」），若某阶段对应多章用逗号连接。
+- `domain` 固定 "character_case"。
+- 只输出一个合法 JSON，`effects` 数组（可为 1 条或多条），不要 markdown 围栏。
+
+【源书标题（仅元信息，勿写入卡上）】{{ source_title }}
+{% if focus_character %}【指定角色】{{ focus_character }}{% endif %}
+
+【各窗 delta JSON 数组】
+{{ deltas_json }}
+
+只输出 JSON：
+{
+  "effects":[
+    {
+      "name":"寒门逆袭型主角",
+      "slug":"",
+      "when_to_use":"适用题材/主角设定一句",
+      "prompt_block":"写作时如何塑造该类角色的要点（去专名）",
+      "domain":"character_case",
+      "profile_json":{
+        "archetype":"…",
+        "tier":"protagonist|support|antagonist|extra",
+        "functional_type":"…",
+        "role_in_story":"…",
+        "first_appearance":{"chapter":1,"scene":"…"},
+        "relation_to_protagonist":{"type":"…","bond":"…","strength":"…"},
+        "traits":{"labels":[],"contrast":"…","memory":"…"},
+        "development_summary":"全书变化总览（去专名）",
+        "notes":"" // Rust 侧会追加 来源：《书名》 行
+      },
+      "variants":[
+        {
+          "label":"阶段一·初登场",
+          "factors":[],
+          "structure":"该阶段的人物状态/变化要点",
+          "example_anon":"去名示例",
+          "fit":"",
+          "avoid":"",
+          "source_refs":""
+        }
+      ]
+    }
+  ]
+}

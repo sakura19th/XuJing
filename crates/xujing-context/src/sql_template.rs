@@ -1,0 +1,571 @@
+//! 从 SQLite 装载世界状态并拼装上下文块。
+
+use crate::{
+    apply_token_budget_for, AssembleRequest, AssembledContext, ContextAssembler, ContextError,
+};
+use async_trait::async_trait;
+use rusqlite::Connection;
+use std::path::Path;
+use std::sync::{Arc, Mutex};
+use xujing_core::CraftExtractKind;
+use xujing_db::{craft_body_for_agent, craft_brief, ProjectRepo};
+use xujing_templates::render_style_guidance_block;
+
+pub struct SqlTemplateAssembler {
+    conn: Arc<Mutex<Connection>>,
+}
+
+impl SqlTemplateAssembler {
+    pub fn new(conn: Arc<Mutex<Connection>>) -> Self {
+        Self { conn }
+    }
+}
+
+#[async_trait]
+impl ContextAssembler for SqlTemplateAssembler {
+    fn name(&self) -> &str {
+        "sql_template"
+    }
+
+    async fn assemble(&self, req: AssembleRequest) -> Result<AssembledContext, ContextError> {
+        let conn = self
+            .conn
+            .lock()
+            .map_err(|e| ContextError::Message(format!("db lock: {e}")))?;
+        let repo = ProjectRepo::new(&conn);
+        let project_id = req.project_id.as_str();
+
+        // body / 对照台：按目标章截断世界状态，避免重写第N章时把 N 章及后续更新泄漏给 LLM。
+        let target_chapter_no = req.chapter_no.or_else(|| {
+            if req.agent_id == "body" {
+                repo.ensure_writing_state(project_id)
+                    .ok()
+                    .map(|s| s.current_chapter_no)
+            } else {
+                None
+            }
+        });
+        let as_of_before = match (req.agent_id.as_str(), target_chapter_no) {
+            ("body", Some(n)) if n >= 1 => Some(n),
+            (_, Some(n)) if req.chapter_no.is_some() && n >= 1 => Some(n),
+            _ => None,
+        };
+
+        let scenes = repo
+            .list_scenes(project_id)
+            .map_err(|e| ContextError::Message(e.to_string()))?;
+        let scene_description = if scenes.is_empty() {
+            "（无场景）".into()
+        } else {
+            scenes
+                .iter()
+                .map(|s| format!("- {}：{}", s.name, s.description))
+                .collect::<Vec<_>>()
+                .join("\n")
+        };
+
+        let chars = repo
+            .list_characters_with_state_before(project_id, as_of_before)
+            .map_err(|e| ContextError::Message(e.to_string()))?;
+        let characters_block = if chars.is_empty() {
+            "（无角色）".into()
+        } else {
+            chars
+                .iter()
+                .map(|c| {
+                    let state = if c.current_state.is_empty() {
+                        "状态未知"
+                    } else {
+                        c.current_state.as_str()
+                    };
+                    let rt = if c.character.role_type.is_empty() {
+                        c.character.role.as_str()
+                    } else {
+                        c.character.role_type.as_str()
+                    };
+                    format!(
+                        "- {}（{}）\n  摘要：{}\n  状态：{}",
+                        c.character.name,
+                        rt,
+                        c.character.summary_line(),
+                        state
+                    )
+                })
+                .collect::<Vec<_>>()
+                .join("\n")
+        };
+
+        let rels = repo
+            .list_relationships_before(project_id, as_of_before)
+            .map_err(|e| ContextError::Message(e.to_string()))?;
+        let relationships_block = if rels.is_empty() {
+            "（无关系）".into()
+        } else {
+            rels.iter()
+                .map(|r| {
+                    let label = if r.label.is_empty() {
+                        format!("{}→{} · {}", r.from_character_id, r.to_character_id, r.relation_type)
+                    } else {
+                        r.label.clone()
+                    };
+                    format!(
+                        "- {label}\n  {}: {}",
+                        r.status,
+                        if r.description.is_empty() {
+                            "（无描述）"
+                        } else {
+                            r.description.as_str()
+                        }
+                    )
+                })
+                .collect::<Vec<_>>()
+                .join("\n")
+        };
+
+        let events = repo
+            .list_recent_events_before(project_id, as_of_before, 12)
+            .map_err(|e| ContextError::Message(e.to_string()))?;
+        let events_block = if events.is_empty() {
+            "（无近期事件）".into()
+        } else {
+            events
+                .iter()
+                .map(|e| {
+                    let ts = if e.timestamp.is_empty() {
+                        "—"
+                    } else {
+                        e.timestamp.as_str()
+                    };
+                    format!("- [{ts}] {}", e.description)
+                })
+                .collect::<Vec<_>>()
+                .join("\n")
+        };
+
+        let crafts = repo
+            .list_craft_snippets_for_agent(project_id, &req.agent_id, 8)
+            .map_err(|e| ContextError::Message(e.to_string()))?;
+        let crafts_block = if crafts.is_empty() {
+            "（无技法）".into()
+        } else {
+            crafts
+                .iter()
+                .map(|c| {
+                    format!(
+                        "[{}] {} (v{} · {})：\n{}",
+                        c.craft_type, c.title, c.version, c.source_path, c.content
+                    )
+                })
+                .collect::<Vec<_>>()
+                .join("\n\n")
+        };
+
+        let char_row = repo
+            .latest_craft_row(CraftExtractKind::Character, project_id)
+            .map_err(|e| ContextError::Message(e.to_string()))?;
+        let character_bible = match &char_row {
+            Some(r) => {
+                let body = craft_body_for_agent(
+                    &req.agent_id,
+                    "character",
+                    &r.prompt_block,
+                    &r.profile_json,
+                    &r.one_liner,
+                );
+                if body.trim().is_empty() {
+                    "（未注入：请 /extract run character 从参考小说提取人物塑造技法）".into()
+                } else {
+                    format!("【{}】\n{body}", r.title)
+                }
+            }
+            None => "（未注入：请 /extract run character 从参考小说提取人物塑造技法）".into(),
+        };
+
+        let shuang_row = repo
+            .latest_craft_row(CraftExtractKind::Shuangdian, project_id)
+            .map_err(|e| ContextError::Message(e.to_string()))?;
+        let shuangdian = match &shuang_row {
+            Some(r) => {
+                let body = craft_body_for_agent(
+                    &req.agent_id,
+                    "shuangdian",
+                    &r.prompt_block,
+                    &r.profile_json,
+                    &r.one_liner,
+                );
+                if body.trim().is_empty() {
+                    "（未注入：请 /extract run shuangdian 提取爽点技法，或 /agent shuangdian 设计书内爽点）"
+                        .into()
+                } else {
+                    format!("【{}】\n{body}", r.title)
+                }
+            }
+            None => {
+                "（未注入：请 /extract run shuangdian 提取爽点技法，或 /agent shuangdian 设计书内爽点）"
+                    .into()
+            }
+        };
+
+        let lore = repo
+            .list_lore_entries(project_id, None, 200)
+            .map_err(|e| ContextError::Message(e.to_string()))?;
+        let lore_block = if lore.is_empty() {
+            "（无设定条目）".into()
+        } else {
+            lore.iter()
+                .map(|e| format!("[{}] {}\n{}\n", e.entry_type, e.title, e.content))
+                .collect::<Vec<_>>()
+                .join("\n")
+        };
+
+        // 逆向蓝本不被动注入；用户要求参考蓝本时由 Agent 调 db_query scope=reverse。
+        let reverse_block =
+            "（不注入；参考蓝本请 db_query scope=reverse）".to_string();
+
+        let wb_state = repo
+            .get_worldbuild_state(project_id)
+            .map_err(|e| ContextError::Message(e.to_string()))?;
+        let worldbuild_block = match wb_state {
+            Some(s) => format!("状态：{}；进度：{}", s.status, s.progress_json),
+            None => "（无建设定状态）".into(),
+        };
+
+        let progress = repo
+            .render_outline_progress_block(project_id)
+            .map_err(|e| ContextError::Message(e.to_string()))?;
+        let full = repo
+            .render_outline_full_block(project_id)
+            .map_err(|e| ContextError::Message(e.to_string()))?;
+        let outline_block = format!("{progress}\n---\n{full}");
+
+        let style_row = repo
+            .latest_craft_row(CraftExtractKind::WritingStyle, project_id)
+            .map_err(|e| ContextError::Message(e.to_string()))?;
+        let has_craft_style = style_row
+            .as_ref()
+            .map(|r| {
+                !craft_brief(&r.prompt_block, &r.one_liner).trim().is_empty()
+                    || xujing_db::profile_json_substantial(&r.profile_json)
+            })
+            .unwrap_or(false);
+        let project_root = repo
+            .get_project(project_id)
+            .ok()
+            .map(|p| p.root_path)
+            .filter(|s| !s.trim().is_empty());
+        let style_reference_block = render_style_guidance_block(
+            project_root.as_deref().map(Path::new),
+            has_craft_style,
+            // polish 保留抗AI兜底，其余生成侧文风优先级为 参考 > 技法
+            req.agent_id == "polish",
+        );
+
+        // optional_slots 四个槽一律简述，避免与专用槽在 character/shuangdian/body 线程重复塞完整 Profile。
+        // body 生成侧 crafts / shuangdian 亦为 prompt_block 简述；完整 Profile 仅 body_audit 注入。
+        let style_slot = match &style_row {
+            Some(r) => {
+                let brief = craft_brief(&r.prompt_block, &r.one_liner);
+                if brief.trim().is_empty() {
+                    "style_profile：默认中国网文（库内技法空，见文风参考块）".to_string()
+                } else {
+                    format!(
+                        "style_profile：已注入（摘要·技法为辅，冲突听 style_reference）\n【{}】\n{brief}",
+                        r.title
+                    )
+                }
+            }
+            None => "style_profile：默认中国网文（无库内技法，见文风参考块）".to_string(),
+        };
+        let shuang_slot = match &shuang_row {
+            Some(r) => {
+                let brief = craft_brief(&r.prompt_block, &r.one_liner);
+                if brief.trim().is_empty() {
+                    "shuangdian_plan：未注入".to_string()
+                } else {
+                    format!("shuangdian_plan：已注入（摘要）\n【{}】\n{brief}", r.title)
+                }
+            }
+            None => "shuangdian_plan：未注入".to_string(),
+        };
+        let foreshadow_slot = "foreshadow_plan：未注入";
+        let char_slot = match &char_row {
+            Some(r) => {
+                let brief = craft_brief(&r.prompt_block, &r.one_liner);
+                if brief.trim().is_empty() {
+                    "character_bible：未注入".to_string()
+                } else {
+                    format!("character_bible：已注入（摘要）\n【{}】\n{brief}", r.title)
+                }
+            }
+            None => "character_bible：未注入".to_string(),
+        };
+        let optional_slots_block = format!(
+            "{style_slot}\n{shuang_slot}\n{char_slot}\n{foreshadow_slot}\n（可选槽仅为 prompt 摘要；完整 Profile 只在对应 Agent 专用槽 / crafts_block 归属注入。）"
+        );
+
+        let writing_block = if req.agent_id == "polish" {
+            repo.render_polish_writing_block(project_id)
+                .map_err(|e| ContextError::Message(e.to_string()))?
+        } else if let Some(ch) = req.chapter_no {
+            repo.render_writing_progress_block_at(project_id, ch)
+                .map_err(|e| ContextError::Message(e.to_string()))?
+        } else {
+            repo.render_writing_progress_block(project_id)
+                .map_err(|e| ContextError::Message(e.to_string()))?
+        };
+        let mut current_chapter_block = if req.agent_id == "polish" {
+            repo.render_polish_chapter_block(project_id)
+                .map_err(|e| ContextError::Message(e.to_string()))?
+        } else if let Some(ch) = req.chapter_no {
+            repo.render_current_chapter_block_at(project_id, ch)
+                .map_err(|e| ContextError::Message(e.to_string()))?
+        } else {
+            repo.render_current_chapter_block(project_id)
+                .map_err(|e| ContextError::Message(e.to_string()))?
+        };
+        if req.agent_id == "drive"
+            && (current_chapter_block.contains("未找到")
+                || current_chapter_block.contains("无 active")
+                || current_chapter_block.contains("尚无大纲"))
+        {
+            current_chapter_block = format!(
+                "{current_chapter_block}\n（drive：允许无章纲开写——按用户 brief 与库状态直接出本章细纲/正文；采纳时自动建最小章纲 stub。）"
+            );
+        }
+        let prev_n = req.prev_chapters.clamp(1, 50);
+        let prev_chapters_block = if let Some(ch) = req.chapter_no {
+            repo.render_prev_chapters_block_at(project_id, ch, prev_n)
+                .map_err(|e| ContextError::Message(e.to_string()))?
+        } else {
+            repo.render_prev_chapters_block(project_id, prev_n)
+                .map_err(|e| ContextError::Message(e.to_string()))?
+        };
+        let world_delta_block = if req.inject_full_world_delta {
+            match as_of_before {
+                Some(ch) => repo
+                    .render_world_delta_block_before(project_id, ch)
+                    .map_err(|e| ContextError::Message(e.to_string()))?,
+                None => repo
+                    .render_world_delta_block(project_id)
+                    .map_err(|e| ContextError::Message(e.to_string()))?,
+            }
+        } else {
+            "（世界增量注入已关闭；见 xujing.toml [writing] inject_full_world_delta）".into()
+        };
+
+        let maintain_scan_block = if req.agent_id == "maintain" || req.agent_id == "editor" {
+            repo.render_maintain_scan_block(project_id, xujing_db::DEFAULT_SHORT_LORE_CHARS)
+                .map_err(|e| ContextError::Message(e.to_string()))?
+        } else {
+            String::new()
+        };
+
+        let body_mode = req.agent_id == "body" || req.agent_id == "drive";
+        let polish_mode = req.agent_id == "polish";
+        let none_slot = "（本线程不注入）";
+        let mut ctx = AssembledContext {
+            system_prompt: "你是虚静的叙事引擎：陶钧文思，贵在虚静。只依据所给世界状态与技法推进叙事。".into(),
+            scene_description: if polish_mode {
+                none_slot.into()
+            } else {
+                scene_description
+            },
+            characters_block: if polish_mode {
+                none_slot.into()
+            } else {
+                characters_block
+            },
+            events_block: if polish_mode {
+                none_slot.into()
+            } else {
+                events_block
+            },
+            crafts_block,
+            style_reference_block,
+            lore_block: if polish_mode {
+                none_slot.into()
+            } else {
+                lore_block
+            },
+            reverse_block: if polish_mode {
+                none_slot.into()
+            } else {
+                reverse_block
+            },
+            worldbuild_block: if polish_mode {
+                none_slot.into()
+            } else {
+                worldbuild_block
+            },
+            outline_block: if polish_mode {
+                none_slot.into()
+            } else {
+                outline_block
+            },
+            optional_slots_block: if polish_mode {
+                none_slot.into()
+            } else {
+                optional_slots_block
+            },
+            writing_block,
+            current_chapter_block,
+            prev_chapters_block: if polish_mode {
+                none_slot.into()
+            } else {
+                prev_chapters_block
+            },
+            world_delta_block: if polish_mode {
+                none_slot.into()
+            } else {
+                world_delta_block
+            },
+            maintain_scan_block,
+            relationships_block: if polish_mode {
+                none_slot.into()
+            } else {
+                relationships_block
+            },
+            character_bible: if polish_mode {
+                none_slot.into()
+            } else {
+                character_bible
+            },
+            shuangdian: if polish_mode {
+                none_slot.into()
+            } else {
+                shuangdian
+            },
+            schema_card: xujing_db::schema_card_for_agent(&req.agent_id),
+            project_instructions: if polish_mode {
+                String::new()
+            } else {
+                req.project_instructions.clone()
+            },
+            truncated: false,
+            trimmed_note: String::new(),
+        };
+        apply_token_budget_for(&mut ctx, req.budget_tokens(), body_mode);
+        Ok(ctx)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tempfile::tempdir;
+    use xujing_db::{open_db, ProjectRepo};
+
+    #[tokio::test]
+    async fn sql_assembler_loads_scene_and_character() {
+        let dir = tempdir().unwrap();
+        let path = dir.path().join("w.db");
+        let conn = open_db(&path).unwrap();
+        let repo = ProjectRepo::new(&conn);
+        let p = repo
+            .create_project("试", dir.path().to_str().unwrap())
+            .unwrap();
+        repo.insert_scene(&p.id, "开场", "破晓的酒馆").unwrap();
+        repo.insert_character(&p.id, "艾伦", "主角", "剑客")
+            .unwrap();
+        drop(repo);
+
+        let assembler = SqlTemplateAssembler::new(Arc::new(Mutex::new(conn)));
+        let ctx = assembler
+            .assemble(AssembleRequest {
+                project_instructions: "保持平静".into(),
+                project_id: p.id,
+                window_tokens: 128_000,
+                budget_ratio: 0.55,
+                prev_chapters: 10,
+                inject_full_world_delta: true,
+                agent_id: "narrative".into(),
+                chapter_no: None,
+            })
+            .await
+            .unwrap();
+        assert!(ctx.scene_description.contains("破晓的酒馆"));
+        assert!(ctx.characters_block.contains("艾伦"));
+        assert!(!ctx.scene_description.contains("stub"));
+        assert!(
+            ctx.style_reference_block.contains("中国网文")
+                || ctx.style_reference_block.contains("文风"),
+            "无技法时应注入默认文风参考块: {}",
+            ctx.style_reference_block
+        );
+    }
+
+    #[tokio::test]
+    async fn style_reference_file_loaded_into_block() {
+        let dir = tempdir().unwrap();
+        std::fs::write(
+            dir.path().join("style_reference.txt"),
+            "冷峻金属雨夜，短句落锤。",
+        )
+        .unwrap();
+        let path = dir.path().join("w.db");
+        let conn = open_db(&path).unwrap();
+        let repo = ProjectRepo::new(&conn);
+        let p = repo
+            .create_project("试", dir.path().to_str().unwrap())
+            .unwrap();
+        drop(repo);
+
+        let assembler = SqlTemplateAssembler::new(Arc::new(Mutex::new(conn)));
+        let ctx = assembler
+            .assemble(AssembleRequest {
+                project_instructions: String::new(),
+                project_id: p.id,
+                window_tokens: 128_000,
+                budget_ratio: 0.55,
+                prev_chapters: 10,
+                inject_full_world_delta: true,
+                agent_id: "body".into(),
+                chapter_no: None,
+            })
+            .await
+            .unwrap();
+        assert!(
+            ctx.style_reference_block.contains("冷峻金属雨夜"),
+            "应硬加载 style_reference.txt: {}",
+            ctx.style_reference_block
+        );
+    }
+
+    #[tokio::test]
+    async fn polish_assembler_strips_world_context() {
+        let dir = tempdir().unwrap();
+        let path = dir.path().join("w.db");
+        let conn = open_db(&path).unwrap();
+        let repo = ProjectRepo::new(&conn);
+        let p = repo
+            .create_project("试", dir.path().to_str().unwrap())
+            .unwrap();
+        repo.insert_scene(&p.id, "开场", "破晓的酒馆").unwrap();
+        repo.insert_character(&p.id, "艾伦", "主角", "剑客")
+            .unwrap();
+        drop(repo);
+
+        let assembler = SqlTemplateAssembler::new(Arc::new(Mutex::new(conn)));
+        let ctx = assembler
+            .assemble(AssembleRequest {
+                project_instructions: "保持平静".into(),
+                project_id: p.id,
+                window_tokens: 128_000,
+                budget_ratio: 0.55,
+                prev_chapters: 10,
+                inject_full_world_delta: true,
+                agent_id: "polish".into(),
+                chapter_no: None,
+            })
+            .await
+            .unwrap();
+        assert_eq!(ctx.scene_description, "（本线程不注入）");
+        assert_eq!(ctx.characters_block, "（本线程不注入）");
+        assert_eq!(ctx.outline_block, "（本线程不注入）");
+        assert_eq!(ctx.world_delta_block, "（本线程不注入）");
+        assert_eq!(ctx.lore_block, "（本线程不注入）");
+        assert!(ctx.project_instructions.is_empty());
+        assert!(ctx.schema_card.contains("chapter_body"));
+        assert!(!ctx.schema_card.contains("character_state"));
+    }
+}

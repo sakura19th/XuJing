@@ -1,0 +1,62 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/xujing-cli",
+    "crates/xujing-core",
+    "crates/xujing-agent",
+    "crates/xujing-context",
+    "crates/xujing-craft",
+    "crates/xujing-db",
+    "crates/xujing-llm",
+    "crates/xujing-templates",
+    "crates/xujing-commands",
+    "crates/xujing-web",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+authors = ["虚静"]
+repository = "https://github.com/xujing/xujing"
+
+[workspace.dependencies]
+xujing-cli = { path = "crates/xujing-cli" }
+xujing-core = { path = "crates/xujing-core" }
+xujing-agent = { path = "crates/xujing-agent" }
+xujing-context = { path = "crates/xujing-context" }
+xujing-craft = { path = "crates/xujing-craft" }
+xujing-db = { path = "crates/xujing-db" }
+xujing-llm = { path = "crates/xujing-llm" }
+xujing-templates = { path = "crates/xujing-templates" }
+xujing-commands = { path = "crates/xujing-commands" }
+xujing-web = { path = "crates/xujing-web" }
+
+aes-gcm = "0.10"
+anyhow = "1"
+argon2 = "0.5"
+async-trait = "0.1"
+base64 = "0.22"
+clap = { version = "4", features = ["derive"] }
+crossterm = "0.28"
+dirs = "5"
+encoding_rs = "0.8"
+futures = "0.3"
+rand = "0.8"
+minijinja = { version = "2", features = ["json"] }
+ratatui = { version = "0.29", features = ["unstable-rendered-line-info"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "stream", "socks"] }
+rusqlite = { version = "0.32", features = ["bundled"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time", "fs", "io-util"] }
+toml = "0.8"
+toml_edit = "0.22"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+uuid = { version = "1", features = ["v4"] }
+tempfile = "3"
+unicode-width = "0.2"
+pulldown-cmark = "0.12"
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }

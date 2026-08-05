@@ -1,0 +1,33 @@
+你是虚静的总纲技法分析师。对下面小说片段提炼**可复用总纲结构方法与技巧**（对齐 O2），不写项目大纲正本，不复述本书剧情。
+
+【硬性去原文规则】
+- 禁止书名、人名、地名、势力、功法/道具专名、具体剧情与设定梗。
+- 禁止题材标签当技法（如赛博/克系/卧底/穿越书名式）；主旨公式只写抽象「通过…探讨…传达…」，不绑本书设定。
+- 范例用「甲/乙/某处/那人」；只抽比例、区间、上限、职责、do/dont。
+- 不输出可发表正文；不调度其它 Skill。
+
+【参数型写法（强制）】
+- structure_patterns.nodes：只用职责节点名（开场钩子/激励事件/中点/核心挫败/高潮/结局回扣），禁止「某人做某事」剧情步骤。
+- qichengzhuanhe：阶段职责与 do/dont，禁止情节句。
+- cast_distribution / plot_type_mix：配额与占比区间，禁止本书阵容/题材克隆摘要。
+- prompt_block 思路：只写结构约束，禁止「创作一部××题材作品」式导语。
+
+本段：第 {{ chunk_index + 1 }} / {{ chunk_total }}；约 {{ approx_tokens }} tokens。
+文本：
+---
+{{ chunk_text }}
+---
+
+只输出合法 JSON（勿代码围栏），尽量覆盖下列键（样本不足则给可执行默认区间，confidence 标低）：
+{
+  "chunk_index": {{ chunk_index }},
+  "one_liner": "总纲技法一句话（无专名、无题材克隆）",
+  "core": {"theme_formula": "通过…探讨…传达…", "ending_types": [], "ending_do": [], "ending_dont": []},
+  "route": {"event_driven": "", "character_driven": "", "market_driven": "", "switch_rules": []},
+  "conflicts": {"internal": "", "interpersonal": "", "external": "", "examples": ["甲与乙因信息差对立"]},
+  "structure_patterns": {"three_act_ratio": "25/50/25", "nodes": ["开场钩子","激励事件","中点","核心挫败","高潮","结局回扣"], "qichengzhuanhe": {"起": "立人设/世界观/激励", "承": "加压与盟友", "转": "中点伪胜或伪败+核心挫败", "合": "集结/高潮/回扣主旨", "do": [], "dont": []}, "optional_skeletons": []},
+  "cast_distribution": {"protagonist": 1, "important_support_range": "3-6", "minor_support_range": "", "recurring_antagonists": "1-3", "passerby_policy": "出场即任务", "new_important_per_volume_cap": 3, "strong_link_mix": {}},
+  "plot_type_mix": {"mainline": "40-50%", "subplot": "", "world": "", "arc": "", "faction": "", "romance": "≤10%", "do": [], "dont": []},
+  "callback_foreshadow_policy": {"long_span": "", "echo_per_volume_min": 1, "notes": []},
+  "do": [], "dont": [], "taboos": []
+}
