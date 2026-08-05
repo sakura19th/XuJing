@@ -18,6 +18,12 @@
 /extractor/*.txt
 /extractor/*.md
 !/extractor/README.txt
+/.cursor/
+/.specstory/
+/ai-fiction-engine-prd/
+_install_build.log
+.cursorindexingignore
+待深化项.md
 
 # OS
 Thumbs.db
