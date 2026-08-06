@@ -13,6 +13,7 @@ mod registry;
 mod reverse;
 mod shuangdian_case;
 mod strategy;
+mod volume_outline;
 mod worldview;
 mod writing_style;
 
@@ -54,6 +55,7 @@ pub use strategy::{
     emit_progress, stream_collect, CraftTypeDef, EvolutionError, EvolutionInput, EvolutionStrategy,
     ExtractProgress, ExtractUnitMode, NoopEvolution, StageLlm,
 };
+pub use volume_outline::VolumeOutlineExtractor;
 pub use worldview::WorldviewExtractor;
 pub use writing_style::{
     audit_report_summary, audit_report_summary_for, default_craft_types, list_extractor_novels,

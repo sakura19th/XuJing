@@ -81,6 +81,8 @@ pub struct RunParams {
     pub character_case_extractor: Arc<xujing_craft::CharacterCaseExtractor>,
     /// 爽点技法提取器（去专名爽点卡，写入全局库）。
     pub shuangdian_gc_extractor: Arc<xujing_craft::ShuangdianGcExtractor>,
+    /// 卷纲技法提取器（去专名卷结构卡，写入全局库）。
+    pub volume_outline_extractor: Arc<xujing_craft::VolumeOutlineExtractor>,
     /// 自定义技法提取器。
     pub custom_extractor: Arc<CustomCraftExtractor>,
     pub outline_master: Arc<OutlineCraftExtractor>,

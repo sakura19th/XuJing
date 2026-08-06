@@ -770,7 +770,7 @@ fn suggest_gc(
         let items = filter_static(
             &[
                 ("run", "提取并写入全局库"),
-                ("resume", "断点续跑（pe/co/wv/cc/sd）"),
+                ("resume", "断点续跑（pe/co/wv/cc/sd/vo）"),
                 ("runs", "列出全局提取记录"),
             ],
             &p,
@@ -826,6 +826,8 @@ fn suggest_gc(
                                 ("sd", "爽点技法"),
                                 ("sdc", "爽点别名"),
                                 ("shuangdian_case", "爽点技法"),
+                                ("vo", "卷纲技法"),
+                                ("volume_outline", "卷纲技法"),
                             ],
                             &p,
                             true,
@@ -880,6 +882,7 @@ fn suggest_gc(
                             || it.insert.starts_with("wv_")
                             || it.insert.starts_with("cc_")
                             || it.insert.starts_with("sdc_")
+                            || it.insert.starts_with("vo_")
                     })
                     .collect();
                 let (rs, re) = if tokens.len() >= 3 {
@@ -1050,6 +1053,8 @@ mod tests {
         assert!(labels.contains(&"sd"), "got {labels:?}");
         assert!(labels.contains(&"sdc"), "got {labels:?}");
         assert!(labels.contains(&"shuangdian_case"), "got {labels:?}");
+        assert!(labels.contains(&"vo"), "got {labels:?}");
+        assert!(labels.contains(&"volume_outline"), "got {labels:?}");
     }
 
     #[test]

@@ -17,7 +17,7 @@
 
 - 产品：CLI 优先的 AI 交互式小说引擎。
 - 世界状态 **SSOT** = 项目 `world.db`（`.xujing/world.db`）。
-- **全局技法库** = 本机 `~/.xujing/global_crafts.db`（跨项目；不进 world.db）：`paragraph_effect` / `chapter_outline` / `worldview` / `character_case` / `shuangdian`。
+- **全局技法库** = 本机 `~/.xujing/global_crafts.db`（跨项目；不进 world.db）：`paragraph_effect` / `chapter_outline` / `worldview` / `character_case` / `shuangdian` / `volume_outline`。
 - Web：浏览 + **空闲时**白名单表编辑；CLI 持锁时只读。全局技法库可独立浏览/编辑/提取（不依赖 ProjectLock）。
 - 「叙事技法（Craft）」≠ Codex Skills；勿混名。
 
@@ -89,8 +89,8 @@
 | | `/extract` | `/gc` / `/global-crafts` |
 |--|------------|--------------------------|
 | 写哪 | 项目 `world.db`（crafts_* / reverse_*） | 本机 `global_crafts.db` |
-| kind / domain | `writing_style`（默认）、`outline_master`/`vc`/`beats`、`character`、`shuangdian`、`custom` | `pe`/`co`/`wv`/`cc`/`sd` |
-| 拒绝 | pe/co/wv/cc/sd → 请改 `/gc` | — |
+| kind / domain | `writing_style`（默认）、`outline_master`/`vc`/`beats`、`character`、`shuangdian`、`custom` | `pe`/`co`/`wv`/`cc`/`sd`/`vo` |
+| 拒绝 | pe/co/wv/cc/sd/vo → 请改 `/gc` | — |
 | reverse | 人手；既有 kind → `reverse_runs`/`reverse_payloads`（只读蓝本）；`custom` → `reverse_custom`；**不**写世界表 | — |
 | resume | 无参只选**项目**最新未完成；全局 run 自动分流 `/gc` | 无参只选**全局**最新未完成 |
 | 消费 | `craft_lookup` / 归属槽注入 | `global_crafts_list` / `global_crafts_get` |
@@ -230,6 +230,7 @@ xujing llm-check --project ./my-novel
 
 | 日期 | 变更 |
 |------|------|
+| 2026-08-06 | **`/gc vo` 卷纲全局技法**：domain=volume_outline 六类卡；仿 shuangdian 管线（装箱/切窗/pool 增量归并/分批同族并卡 6-10 张）；profile 采情绪模块卡字段；同步卷纲相关提示词（outline_system/shuangdian_system/goal_nudge_outline/extractor_outline_volume_chapter） |
 | 2026-08-05 | **精简 agent.md**：否决项+不变量+权威源指针；§8 历史流水迁至 `docs/agent-changelog.md`；补 ≥800 热点指针 |
 | 2026-08-04 | 大文件硬顶 1500 + TUI/Goal 再拆；Goal 审计全文落盘 |
 | 2026-08-04 | 大文件按逻辑拆分（repo/tui/routes/craft/goal…）；workspace 测试全绿 |

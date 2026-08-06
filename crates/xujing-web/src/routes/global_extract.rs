@@ -28,7 +28,7 @@ pub(super) struct GlobalExtractStartBody {
     chapters: Option<String>,
     #[serde(default)]
     chunks: Option<String>,
-    /// paragraph_effect | chapter_outline | worldview | character_case（默认 paragraph_effect）
+    /// paragraph_effect | chapter_outline | worldview | character_case | shuangdian | volume_outline（默认 paragraph_effect）
     #[serde(default)]
     kind: Option<String>,
     /// 人物案例聚焦角色（可选）。
@@ -157,10 +157,11 @@ pub(super) async fn api_global_extract_start(
         "shuangdian_case" | "sdc" | "sd" | "爽点" | "爽点技法" => {
             (DOMAIN_SHUANGDIAN, "爽点技法")
         }
+        "volume_outline" | "vo" | "卷纲" | "卷纲技法" => (DOMAIN_VOLUME_OUTLINE, "卷纲技法"),
         other => {
             return Err(err_json(
                 StatusCode::BAD_REQUEST,
-                format!("不支持的 extract kind：{other}（paragraph_effect|chapter_outline|worldview|character_case|shuangdian）"),
+                format!("不支持的 extract kind：{other}（paragraph_effect|chapter_outline|worldview|character_case|shuangdian|volume_outline）"),
             ));
         }
     };
@@ -213,7 +214,8 @@ pub(super) async fn api_global_extract_start(
         let co = ChapterOutlineExtractor::new(provider.clone());
         let wv = WorldviewExtractor::new(provider.clone());
         let cc = CharacterCaseExtractor::new(provider.clone());
-        let sdc = ShuangdianGcExtractor::new(provider);
+        let sdc = ShuangdianGcExtractor::new(provider.clone());
+        let vo = VolumeOutlineExtractor::new(provider);
         let input = EvolutionInput {
             path: Some(path_str.clone()),
             project_id,
@@ -244,6 +246,7 @@ pub(super) async fn api_global_extract_start(
             DOMAIN_WORLDVIEW => wv.run_full(input).await,
             DOMAIN_CHARACTER_CASE => cc.run_full(input).await,
             DOMAIN_SHUANGDIAN => sdc.run_full(input).await,
+            DOMAIN_VOLUME_OUTLINE => vo.run_full(input).await,
             _ => pe.run_full(input).await,
         };
 

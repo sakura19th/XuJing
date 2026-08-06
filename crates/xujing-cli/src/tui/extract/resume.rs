@@ -307,7 +307,7 @@ pub(crate) fn start_gc_resume(
         match latest_incomplete_run_where(&params.project_root, is_global_extract_run) {
             Ok(Some(p)) => p,
             Ok(None) => {
-                lines.push(err("没有可续跑的全局技法提取记录（pe/co/wv/cc/sd 均为 done 或为空）。用 /gc runs 查看。"));
+                lines.push(err("没有可续跑的全局技法提取记录（pe/co/wv/cc/sd/vo 均为 done 或为空）。用 /gc runs 查看。"));
                 return;
             }
             Err(e) => {
@@ -378,6 +378,7 @@ pub(crate) fn start_global_kind_resume(
         CraftExtractKind::Worldview => xujing_db::DOMAIN_WORLDVIEW,
         CraftExtractKind::CharacterCase => xujing_db::DOMAIN_CHARACTER_CASE,
         CraftExtractKind::ShuangdianCase => xujing_db::DOMAIN_SHUANGDIAN,
+        CraftExtractKind::VolumeOutline => xujing_db::DOMAIN_VOLUME_OUTLINE,
         _ => xujing_db::DOMAIN_PARAGRAPH_EFFECT,
     };
     let cancel = Arc::new(AtomicBool::new(false));
@@ -402,6 +403,7 @@ pub(crate) fn start_global_kind_resume(
     let wv = params.worldview_extractor.clone();
     let cc = params.character_case_extractor.clone();
     let sdc = params.shuangdian_gc_extractor.clone();
+    let vo = params.volume_outline_extractor.clone();
 
     let catalog = match open_global_crafts_db() {
         Ok(conn) => {
@@ -465,6 +467,9 @@ pub(crate) fn start_global_kind_resume(
             }
             CraftExtractKind::ShuangdianCase => {
                 sdc.resume_run(input, run_dir).await.map_err(|e| e.to_string())
+            }
+            CraftExtractKind::VolumeOutline => {
+                vo.resume_run(input, run_dir).await.map_err(|e| e.to_string())
             }
             _ => pe.resume_run(input, run_dir).await.map_err(|e| e.to_string()),
         };

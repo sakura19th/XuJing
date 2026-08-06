@@ -15,7 +15,7 @@ pub(crate) fn list_gc_summary(params: &RunParams) -> Result<String, String> {
             "  --chapter 按章；--chunk 按 token 装箱（chunk_tokens≈{}）；有 = 再限范围；--character 只聚焦单角色",
             params.extractor_chunk_tokens
         ),
-        "  /gc runs · /gc resume [run_id]（pe/co/wv/cc/sd 断点续跑）".into(),
+        "  /gc runs · /gc resume [run_id]（pe/co/wv/cc/sd/vo 断点续跑）".into(),
         String::new(),
         format!("参考目录：{}", extractor_root.display()),
     ];
@@ -38,11 +38,13 @@ pub(crate) fn is_global_extract_run(r: &xujing_craft::ExtractRunInfo) -> bool {
         || id.starts_with("wv_")
         || id.starts_with("cc_")
         || id.starts_with("sdc_")
+        || id.starts_with("vo_")
         || id.contains("paragraph_effect")
         || id.contains("chapter_outline")
         || id.contains("worldview")
         || id.contains("character_case")
         || id.contains("shuangdian_case")
+        || id.contains("volume_outline")
 }
 
 pub(crate) fn list_gc_runs_summary(params: &RunParams) -> Result<String, String> {
@@ -50,7 +52,7 @@ pub(crate) fn list_gc_runs_summary(params: &RunParams) -> Result<String, String>
     let runs: Vec<_> = runs.into_iter().filter(is_global_extract_run).collect();
     if runs.is_empty() {
         return Ok(
-            "尚无全局技法提取记录。先 /gc run pe|co|wv|cc|sd <文件>。".into(),
+            "尚无全局技法提取记录。先 /gc run pe|co|wv|cc|sd|vo <文件>。".into(),
         );
     }
     let mut lines = vec!["全局技法提取记录（新→旧）：".to_string()];
@@ -61,7 +63,7 @@ pub(crate) fn list_gc_runs_summary(params: &RunParams) -> Result<String, String>
             .unwrap_or(&r.source_path);
         lines.push(format!("  - {}  [{}]  {}", r.id, r.stage.as_str(), src));
     }
-    lines.push("续跑：/gc resume [run_id]（pe / co / wv / cc / sd）".into());
+    lines.push("续跑：/gc resume [run_id]（pe / co / wv / cc / sd / vo）".into());
     Ok(lines.join("\n"))
 }
 
@@ -82,7 +84,7 @@ pub(crate) fn list_extractor_runs_summary(params: &RunParams) -> Result<String, 
         lines.push(format!("  - {}  [{}]  {}", r.id, r.stage.as_str(), src));
     }
     lines.push(
-        "续跑：/extract resume [run_id]  · 退回：/extract back <stage> [run_id]\n全局技法 run（pe_/co_/wv_/cc_/sdc_）请用 /gc runs|/gc resume".into(),
+        "续跑：/extract resume [run_id]  · 退回：/extract back <stage> [run_id]\n全局技法 run（pe_/co_/wv_/cc_/sdc_/vo_）请用 /gc runs|/gc resume".into(),
     );
     Ok(lines.join("\n"))
 }

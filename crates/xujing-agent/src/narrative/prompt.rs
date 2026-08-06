@@ -22,7 +22,7 @@ pub(super) fn tools_guidance_block(config: &AgentConfig) -> String {
             }
             "craft_lookup" => "- craft_lookup：查询**项目**叙事技法库（world.db 的 crafts_*；按关键词/类型检索）。",
             "global_crafts_list" => {
-                "- global_crafts_list：列出本机全局技法库目录（~/.xujing/global_crafts.db；仅名称/摘要）。domain 可选：paragraph_effect（段效，默认）、chapter_outline（章纲）、worldview（世界观）、character_case（人物案例）、shuangdian（爽点）。**本机全局技法五类 = 首要写作参考**，生成前优先调用。**强制**：首次 list 禁止传 q，须 `limit=100` 拉满目录；从返回 items 里挑短名单。禁止用带 q 的 list 代替翻目录。q 仅当目录已见且用户明确要求按关键词收窄时才可用。"
+                "- global_crafts_list：列出本机全局技法库目录（~/.xujing/global_crafts.db；仅名称/摘要）。domain 可选：paragraph_effect（段效，默认）、chapter_outline（章纲）、worldview（世界观）、character_case（人物案例）、shuangdian（爽点）、volume_outline（卷纲）。**本机全局技法六类 = 首要写作参考**，生成前优先调用。**强制**：首次 list 禁止传 q，须 `limit=100` 拉满目录；从返回 items 里挑短名单。禁止用带 q 的 list 代替翻目录。q 仅当目录已见且用户明确要求按关键词收窄时才可用。"
             }
             "global_crafts_get" => {
                 "- global_crafts_get：按 ids/names 读完整效果卡与 variants（含 structure）；单次合计 1～5 条。须先完成无 q 的全目录 list，再从目录点名 get；禁止未 list 就猜名 get。每场景选定 1 个 structure；下一场景可继续从已见目录点名 get。禁止整章只套一张卡；禁止照搬专名；库空可跳过。"

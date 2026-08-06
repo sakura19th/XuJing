@@ -67,7 +67,7 @@ pub(crate) async fn handle_slash_extract_gc(
         }
         let Some(run_args) = rest.strip_prefix("run__") else {
             lines.push(err(
-                "用法：/gc | /gc run [pe|co|wv|cc|sd] [文件] [--chapter[=N|A-B]|--chunk[=N|A-B]] | /gc runs | /gc resume [run]\n--chapter 按章；--chunk 按 [extractor].chunk_tokens 装箱；有 = 再读范围。别名 /global-crafts",
+                "用法：/gc | /gc run [pe|co|wv|cc|sd|vo] [文件] [--chapter[=N|A-B]|--chunk[=N|A-B]] | /gc runs | /gc resume [run]\n--chapter 按章；--chunk 按 [extractor].chunk_tokens 装箱；有 = 再读范围。别名 /global-crafts",
             ));
             return true;
         };
@@ -181,7 +181,7 @@ pub(crate) async fn handle_slash_extract_gc(
         }
         let Some(run_args) = rest.strip_prefix("run__") else {
             lines.push(err(
-                "用法：/extract | /extract run [kind] [文件] [--chunks=N|A-B] [--chapters=N|A-B] [--brief \"…\"] | /extract reverse [kind] [文件] [--chunks=N|A-B] [--chapters=N|A-B] [--brief \"…\"] | /extract runs | /extract resume [run] | /extract back <stage> [run]\nrun kind：writing_style(默认) | outline_master|master | outline_volume_chapter|vc | outline_beats|beats | character|char | shuangdian|sd | custom|adhoc|自由|自定义\n全局技法请用 /gc run pe|co|wv|cc|sd（写入 ~/.xujing/global_crafts.db）\nreverse kind：同项目 kind（默认 writing_style）；custom 须 --brief；outline_volume_chapter 逆向只写卷纲\n--chunks / --chapters：N 或 A-B / A..B / A-；--brief：自定义意图（可选别名 --custom=…）",
+                "用法：/extract | /extract run [kind] [文件] [--chunks=N|A-B] [--chapters=N|A-B] [--brief \"…\"] | /extract reverse [kind] [文件] [--chunks=N|A-B] [--chapters=N|A-B] [--brief \"…\"] | /extract runs | /extract resume [run] | /extract back <stage> [run]\nrun kind：writing_style(默认) | outline_master|master | outline_volume_chapter|vc | outline_beats|beats | character|char | shuangdian|sd | custom|adhoc|自由|自定义\n全局技法请用 /gc run pe|co|wv|cc|sd|vo（写入 ~/.xujing/global_crafts.db）\nreverse kind：同项目 kind（默认 writing_style）；custom 须 --brief；outline_volume_chapter 逆向只写卷纲\n--chunks / --chapters：N 或 A-B / A..B / A-；--brief：自定义意图（可选别名 --custom=…）",
             ));
             return true;
         };
@@ -224,6 +224,7 @@ pub(crate) async fn handle_slash_extract_gc(
                         CraftExtractKind::Worldview => "wv",
                         CraftExtractKind::CharacterCase => "cc",
                         CraftExtractKind::ShuangdianCase => "sd",
+                        CraftExtractKind::VolumeOutline => "vo",
                         _ => "pe",
                     };
                     lines.push(err(format!(
@@ -248,6 +249,7 @@ pub(crate) async fn handle_slash_extract_gc(
                 CraftExtractKind::Worldview => "wv",
                 CraftExtractKind::CharacterCase => "cc",
                 CraftExtractKind::ShuangdianCase => "sd",
+                CraftExtractKind::VolumeOutline => "vo",
                 _ => "pe",
             };
             lines.push(err(format!(

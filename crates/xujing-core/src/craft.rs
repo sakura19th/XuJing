@@ -25,6 +25,8 @@ pub enum CraftExtractKind {
     CharacterCase,
     /// 爽点技法（按类型归并的去专名爽点卡）→ 全局库 domain=shuangdian
     ShuangdianCase,
+    /// 卷纲技法（卷结构/节奏/冲突/铺垫钩子等）→ 全局库 domain=volume_outline
+    VolumeOutline,
 }
 
 impl CraftExtractKind {
@@ -42,6 +44,7 @@ impl CraftExtractKind {
             Self::Worldview => "worldview",
             Self::CharacterCase => "character_case",
             Self::ShuangdianCase => "shuangdian_case",
+            Self::VolumeOutline => "volume_outline",
         }
     }
 
@@ -59,6 +62,7 @@ impl CraftExtractKind {
             Self::Worldview => "世界观",
             Self::CharacterCase => "人物案例",
             Self::ShuangdianCase => "爽点技法",
+            Self::VolumeOutline => "卷纲技法",
         }
     }
 
@@ -72,7 +76,12 @@ impl CraftExtractKind {
             Self::Shuangdian => "crafts_shuangdian",
             Self::Custom => "crafts_custom",
             // 全局库，无项目表
-            Self::ParagraphEffect | Self::ChapterOutline | Self::Worldview | Self::CharacterCase | Self::ShuangdianCase => {
+            Self::ParagraphEffect
+            | Self::ChapterOutline
+            | Self::Worldview
+            | Self::CharacterCase
+            | Self::ShuangdianCase
+            | Self::VolumeOutline => {
                 ""
             }
         }
@@ -87,6 +96,7 @@ impl CraftExtractKind {
                 | Self::Worldview
                 | Self::CharacterCase
                 | Self::ShuangdianCase
+                | Self::VolumeOutline
         )
     }
 
@@ -99,6 +109,7 @@ impl CraftExtractKind {
                 | Self::Worldview
                 | Self::CharacterCase
                 | Self::ShuangdianCase
+                | Self::VolumeOutline
         )
     }
 
@@ -116,6 +127,7 @@ impl CraftExtractKind {
             Self::Worldview => "extractor_worldview",
             Self::CharacterCase => "extractor_character_case",
             Self::ShuangdianCase => "extractor_shuangdian_case",
+            Self::VolumeOutline => "extractor_volume_outline",
         }
     }
 
@@ -135,15 +147,16 @@ impl CraftExtractKind {
             "worldview" | "wv" | "世界观" => Some(Self::Worldview),
             "character_case" | "cc" | "角色案例" | "人物案例" => Some(Self::CharacterCase),
             "shuangdian_case" | "sdc" | "爽点技法" => Some(Self::ShuangdianCase),
+            "volume_outline" | "vo" | "卷纲" | "卷纲技法" => Some(Self::VolumeOutline),
             _ => None,
         }
     }
 
-    /// 人物/爽点等「纯技法档案」：去专名只严排 Profile，确认摘要不展示抽样原作。
+    /// 人物/爽点/卷纲等「纯技法档案」：去专名只严排 Profile，确认摘要不展示抽样原作。
     pub fn is_pure_technique_profile(self) -> bool {
         matches!(
             self,
-            Self::Character | Self::Shuangdian | Self::ShuangdianCase
+            Self::Character | Self::Shuangdian | Self::ShuangdianCase | Self::VolumeOutline
         )
     }
 }
@@ -353,6 +366,14 @@ assert_eq!(
             CraftExtractKind::parse("爽点技法"),
             Some(CraftExtractKind::ShuangdianCase)
         );
+        assert_eq!(
+            CraftExtractKind::parse("vo"),
+            Some(CraftExtractKind::VolumeOutline)
+        );
+        assert_eq!(
+            CraftExtractKind::parse("卷纲"),
+            Some(CraftExtractKind::VolumeOutline)
+        );
         assert!(!CraftExtractKind::ParagraphEffect.writes_project_craft());
         assert!(CraftExtractKind::ChapterOutline.writes_global_craft());
         assert!(CraftExtractKind::Worldview.writes_global_craft());
@@ -361,6 +382,9 @@ assert_eq!(
         assert!(CraftExtractKind::ShuangdianCase.writes_global_craft());
         assert!(!CraftExtractKind::ShuangdianCase.writes_project_craft());
         assert!(CraftExtractKind::ShuangdianCase.is_pure_technique_profile());
+        assert!(CraftExtractKind::VolumeOutline.writes_global_craft());
+        assert!(!CraftExtractKind::VolumeOutline.writes_project_craft());
+        assert!(CraftExtractKind::VolumeOutline.is_pure_technique_profile());
         assert!(CraftExtractKind::Shuangdian.writes_project_craft());
         assert!(!CraftExtractKind::WritingStyle.writes_global_craft());
     }

@@ -46,7 +46,7 @@ use xujing_core::{
     CollaborationRegistry, Evaluator, JsonlSessionStore, NoopCollaborationHub, NoopEvaluator,
     ProjectLock, SessionStore, WorldSnapshotStore,
 };
-use xujing_craft::{CustomCraftExtractor, EvolutionRegistry, NoopEvolution, OutlineCraftExtractor, ParagraphEffectExtractor, ChapterOutlineExtractor, WorldviewExtractor, CharacterCaseExtractor, ShuangdianGcExtractor, WorldReverseExtractor, WritingStyleExtractor};
+use xujing_craft::{CustomCraftExtractor, EvolutionRegistry, NoopEvolution, OutlineCraftExtractor, ParagraphEffectExtractor, ChapterOutlineExtractor, WorldviewExtractor, CharacterCaseExtractor, ShuangdianGcExtractor, VolumeOutlineExtractor, WorldReverseExtractor, WritingStyleExtractor};
 use xujing_core::CraftExtractKind;
 use xujing_db::{open_db, ProjectRepo};
 use xujing_llm::{ChatMessage, LlmRequest};
@@ -656,6 +656,7 @@ async fn finish_run(
     let worldview_extractor = Arc::new(WorldviewExtractor::new(provider.clone()));
     let character_case_extractor = Arc::new(CharacterCaseExtractor::new(provider.clone()));
     let shuangdian_gc_extractor = Arc::new(ShuangdianGcExtractor::new(provider.clone()));
+    let volume_outline_extractor = Arc::new(VolumeOutlineExtractor::new(provider.clone()));
     let custom_extractor = Arc::new(CustomCraftExtractor::new(provider.clone()));
     let outline_master = Arc::new(OutlineCraftExtractor::new(
         CraftExtractKind::OutlineMaster,
@@ -686,6 +687,7 @@ async fn finish_run(
     evolution.register(worldview_extractor.clone());
     evolution.register(character_case_extractor.clone());
     evolution.register(shuangdian_gc_extractor.clone());
+    evolution.register(volume_outline_extractor.clone());
     evolution.register(custom_extractor.clone());
     evolution.register(outline_master.clone());
     evolution.register(outline_volume_chapter.clone());
@@ -812,6 +814,7 @@ async fn finish_run(
         worldview_extractor,
         character_case_extractor,
         shuangdian_gc_extractor,
+        volume_outline_extractor,
         custom_extractor,
         outline_master,
         outline_volume_chapter,

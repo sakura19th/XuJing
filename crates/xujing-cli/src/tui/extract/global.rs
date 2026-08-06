@@ -33,6 +33,7 @@ pub(crate) fn start_global_domain_extract(
         CraftExtractKind::Worldview => xujing_db::DOMAIN_WORLDVIEW,
         CraftExtractKind::CharacterCase => xujing_db::DOMAIN_CHARACTER_CASE,
         CraftExtractKind::ShuangdianCase => xujing_db::DOMAIN_SHUANGDIAN,
+        CraftExtractKind::VolumeOutline => xujing_db::DOMAIN_VOLUME_OUTLINE,
         _ => xujing_db::DOMAIN_PARAGRAPH_EFFECT,
     };
     let catalog = match open_global_crafts_db() {
@@ -73,6 +74,7 @@ pub(crate) fn start_global_domain_extract(
     let wv = params.worldview_extractor.clone();
     let cc = params.character_case_extractor.clone();
     let sdc = params.shuangdian_gc_extractor.clone();
+    let vo = params.volume_outline_extractor.clone();
 
     tokio::spawn(async move {
         let forward = tokio::spawn(async move {
@@ -113,6 +115,9 @@ pub(crate) fn start_global_domain_extract(
             }
             CraftExtractKind::ShuangdianCase => {
                 sdc.run_full(input).await.map_err(|e| e.to_string())
+            }
+            CraftExtractKind::VolumeOutline => {
+                vo.run_full(input).await.map_err(|e| e.to_string())
             }
             _ => pe.run_full(input).await.map_err(|e| e.to_string()),
         };
@@ -256,7 +261,7 @@ pub(crate) fn parse_gc_run_args(
         let kind = parse_gc_kind(first).unwrap();
         if !kind.writes_global_craft() {
             return Err(format!(
-                "「{}」是项目技法，请用 /extract run；/gc 仅支持 pe|co|wv|cc|sd",
+                "「{}」是项目技法，请用 /extract run；/gc 仅支持 pe|co|wv|cc|sd|vo",
                 kind.label()
             ));
         }

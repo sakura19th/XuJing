@@ -15,6 +15,7 @@ pub const DOMAIN_CHAPTER_OUTLINE: &str = "chapter_outline";
 pub const DOMAIN_WORLDVIEW: &str = "worldview";
 pub const DOMAIN_CHARACTER_CASE: &str = "character_case";
 pub const DOMAIN_SHUANGDIAN: &str = "shuangdian";
+pub const DOMAIN_VOLUME_OUTLINE: &str = "volume_outline";
 
 /// 提取合并阶段注入的「已有目录」全量上限；覆盖整库而非仅最近一批。
 pub const GLOBAL_CATALOG_FULL_LIMIT: usize = 5000;
@@ -26,6 +27,7 @@ pub const KNOWN_GLOBAL_CRAFT_DOMAINS: &[&str] = &[
     DOMAIN_WORLDVIEW,
     DOMAIN_CHARACTER_CASE,
     DOMAIN_SHUANGDIAN,
+    DOMAIN_VOLUME_OUTLINE,
 ];
 
 pub fn is_known_global_craft_domain(domain: &str) -> bool {

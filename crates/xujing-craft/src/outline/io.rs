@@ -259,6 +259,8 @@ pub fn resolve_extract_kind_from_run(run_dir: &Path) -> CraftExtractKind {
         CraftExtractKind::CharacterCase
     } else if name.starts_with("sdc_") || name.contains("shuangdian_case") {
         CraftExtractKind::ShuangdianCase
+    } else if name.starts_with("vo_") || name.contains("volume_outline") {
+        CraftExtractKind::VolumeOutline
     } else if name.contains("outline_master") {
         CraftExtractKind::OutlineMaster
     } else if name.contains("outline_volume_chapter") {

@@ -476,6 +476,16 @@ mod extract_strip_tests {
         assert_eq!(f6, "修仙.txt");
         assert_eq!(u6, ExtractUnitMode::Chapter);
         assert_eq!(focus6.as_deref(), Some("王五"));
+
+        // 卷纲技法别名 vo / 卷纲
+        let (k7, f7, u7, _, _, _) = parse_gc_run_args("vo 遮天.txt --chunk").unwrap();
+        assert_eq!(k7, CraftExtractKind::VolumeOutline);
+        assert_eq!(f7, "遮天.txt");
+        assert_eq!(u7, ExtractUnitMode::TokenChunk);
+
+        let (k8, f8, _, _, _, _) = parse_gc_run_args("卷纲 遮天.txt").unwrap();
+        assert_eq!(k8, CraftExtractKind::VolumeOutline);
+        assert_eq!(f8, "遮天.txt");
     }
 }
 

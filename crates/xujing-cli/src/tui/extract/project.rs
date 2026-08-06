@@ -424,7 +424,8 @@ pub(crate) fn outline_extractor_for(params: &RunParams, kind: CraftExtractKind) 
         | CraftExtractKind::ChapterOutline
         | CraftExtractKind::Worldview
         | CraftExtractKind::CharacterCase
-        | CraftExtractKind::ShuangdianCase => {
+        | CraftExtractKind::ShuangdianCase
+        | CraftExtractKind::VolumeOutline => {
             unreachable!("writing_style/custom/global crafts 不应调用 outline_extractor_for")
         }
     }

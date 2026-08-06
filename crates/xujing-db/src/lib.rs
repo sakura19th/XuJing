@@ -55,8 +55,8 @@ pub use global_crafts::{
     GcMergePatch, GcMergeStats, GcParagraphInput, GcVariantInput, GcVariantPatch, GcVariantRow,
     GlobalCommitStats, GlobalCraftsExport, GlobalCraftsRepo, PendingGlobalEffectsUpdate,
     DOMAIN_CHARACTER_CASE, DOMAIN_CHAPTER_OUTLINE, DOMAIN_PARAGRAPH_EFFECT, DOMAIN_SHUANGDIAN,
-    DOMAIN_WORLDVIEW, EXPORT_FORMAT, GLOBAL_CATALOG_FULL_LIMIT, GLOBAL_CRAFTS_DB_NAME,
-    KNOWN_GLOBAL_CRAFT_DOMAINS,
+    DOMAIN_VOLUME_OUTLINE, DOMAIN_WORLDVIEW, EXPORT_FORMAT, GLOBAL_CATALOG_FULL_LIMIT,
+    GLOBAL_CRAFTS_DB_NAME, KNOWN_GLOBAL_CRAFT_DOMAINS,
 };
 pub use migrate::migrate;
 pub use open::open_db;

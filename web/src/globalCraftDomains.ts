@@ -3,7 +3,8 @@ export type GlobalCraftDomain =
   | "chapter_outline"
   | "worldview"
   | "character_case"
-  | "shuangdian";
+  | "shuangdian"
+  | "volume_outline";
 
 export const GLOBAL_CRAFT_ENTRIES: {
   domain: GlobalCraftDomain;
@@ -34,6 +35,11 @@ export const GLOBAL_CRAFT_ENTRIES: {
     domain: "shuangdian",
     label: "爽点技法",
     hint: "按类型归并的去专名爽点卡；variants 为同型不同实现。CLI：/gc run sd",
+  },
+  {
+    domain: "volume_outline",
+    label: "卷纲技法",
+    hint: "卷结构/节奏/冲突组织/铺垫兑现的去专名卷结构卡；同族并卡 6-10 张。CLI：/gc run vo",
   },
 ];
 

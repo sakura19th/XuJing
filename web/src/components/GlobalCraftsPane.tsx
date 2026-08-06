@@ -591,7 +591,7 @@ export function GlobalCraftsPane({ domain, selectedId, onSelect }: Props) {
             ))}
             {list.length === 0 && (
               <li className="muted">
-                {`暂无效果卡。上方选书提取，或 CLI：/gc run ${domain === "paragraph_effect" ? "pe" : domain === "chapter_outline" ? "co" : domain === "character_case" ? "cc" : domain === "shuangdian" ? "sd" : "wv"} …`}
+                {`暂无效果卡。上方选书提取，或 CLI：/gc run ${domain === "paragraph_effect" ? "pe" : domain === "chapter_outline" ? "co" : domain === "character_case" ? "cc" : domain === "shuangdian" ? "sd" : domain === "volume_outline" ? "vo" : "wv"} …`}
 
               </li>
             )}
@@ -639,7 +639,8 @@ export function GlobalCraftsPane({ domain, selectedId, onSelect }: Props) {
                   )}
                   {(domain === "worldview" ||
                     domain === "character_case" ||
-                    domain === "shuangdian") &&
+                    domain === "shuangdian" ||
+                    domain === "volume_outline") &&
                     detail.profile_json && (
                       <details open>
                         <summary>
@@ -647,7 +648,9 @@ export function GlobalCraftsPane({ domain, selectedId, onSelect }: Props) {
                             ? "角色档案（profile_json）"
                             : domain === "shuangdian"
                               ? "爽点参数（profile_json）"
-                              : "结构化设定（profile_json）"}
+                              : domain === "volume_outline"
+                                ? "卷结构卡（profile_json）"
+                                : "结构化设定（profile_json）"}
                         </summary>
                         <pre className="prompt-block">
                           {(() => {
