@@ -47,6 +47,7 @@ pub(crate) fn sync_goal_runtime_into_meta(params: &mut RunParams) {
         delivery_fail_hint: params.goal_delivery_fail_hint.clone(),
         audit_invalid_rounds: params.goal_audit_invalid_rounds.clone(),
         suppress_nudge_done: params.goal_suppress_nudge_done,
+        audit_fix_stalled: params.goal_audit_fix_stalled,
     };
 }
 
@@ -88,6 +89,7 @@ pub(crate) fn restore_goal_runtime_from_meta(params: &mut RunParams) {
     params.goal_delivery_fail_hint = rt.delivery_fail_hint;
     params.goal_audit_invalid_rounds = rt.audit_invalid_rounds;
     params.goal_suppress_nudge_done = rt.suppress_nudge_done;
+    params.goal_audit_fix_stalled = rt.audit_fix_stalled;
 }
 
 pub(crate) fn clear_all_goal_runtime_params(params: &mut RunParams) {
@@ -115,6 +117,7 @@ pub(crate) fn clear_all_goal_runtime_params(params: &mut RunParams) {
     params.goal_last_audit_report.clear();
     params.goal_last_audit_yellow_hints = None;
     params.goal_last_commit_evidence.clear();
+    params.goal_audit_fix_stalled = false;
     clear_goal_runtime_counters(params);
 }
 
@@ -232,8 +235,14 @@ pub(crate) fn extract_chapter_body_from_write_blocks(narrative: &str) -> Option<
                 let indent = raw.len() - raw.trim_start().len();
                 if indent == 0 {
                     if let Some((k, _)) = split_key_value(raw) {
-                        if matches!(k, "status" | "word_count" | "audit_json" | "writing_card_json")
-                        {
+                        if matches!(
+                            k,
+                            "entity"
+                                | "status"
+                                | "word_count"
+                                | "audit_json"
+                                | "writing_card_json"
+                        ) {
                             break;
                         }
                     }
@@ -274,7 +283,7 @@ pub(crate) fn goal_delivery_iron_violations(narrative: &str) -> Option<String> {
     for v in report.violations.iter().take(8) {
         lines.push(format!("- [{}] {}", v.kind, v.excerpt));
     }
-    lines.push("改正方向：先否后肯改陈述句；短独段并入前后句；比喻全章至多1处。".to_string());
+    lines.push("改正方向：先否后肯改陈述句；短独段并入前后句；比喻五段内至多一处。".to_string());
     Some(lines.join("\n"))
 }
 
@@ -508,6 +517,7 @@ pub(crate) fn reset_goal_continue_quotas(params: &mut RunParams) {
         &mut params.goal_delivery_fail_hint,
         &mut params.goal_audit_invalid_rounds,
         &mut params.goal_suppress_nudge_done,
+        &mut params.goal_audit_fix_stalled,
         params.session_meta.goal.as_mut(),
     );
 }
@@ -518,6 +528,7 @@ pub(crate) fn reset_goal_continue_quotas_inner(
     delivery_fail_hint: &mut Option<String>,
     audit_invalid_rounds: &mut Vec<(String, u32)>,
     suppress_nudge_done: &mut bool,
+    audit_fix_stalled: &mut bool,
     goal: Option<&mut ThreadGoal>,
 ) {
     audit_fix_rounds.clear();
@@ -525,6 +536,7 @@ pub(crate) fn reset_goal_continue_quotas_inner(
     *delivery_fail_hint = None;
     audit_invalid_rounds.clear();
     *suppress_nudge_done = false;
+    *audit_fix_stalled = false;
     if let Some(g) = goal {
         for item in g.items.iter_mut() {
             if item.status.is_open() {

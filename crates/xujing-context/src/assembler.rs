@@ -105,6 +105,8 @@ pub struct AssembleRequest {
     /// 若有：写作进度/本章章纲/前文/世界状态按此章号取（不改 writing_state）。对照台用；body 未设时跟 writing_state。
     /// 世界增量只含 `source_chapter_no < chapter_no`，避免后续章更新泄漏。
     pub chapter_no: Option<i64>,
+    /// 大纲注入模式：true 时仅注入 文档头+总纲+卷纲+当前章（含细纲）近端块（正文生成收敛体积）。
+    pub outline_near: bool,
 }
 
 impl Default for AssembleRequest {
@@ -118,6 +120,7 @@ impl Default for AssembleRequest {
             inject_full_world_delta: true,
             agent_id: "narrative".into(),
             chapter_no: None,
+            outline_near: false,
         }
     }
 }

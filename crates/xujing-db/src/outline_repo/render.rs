@@ -51,6 +51,26 @@ impl<'a> ProjectRepo<'a> {
         Ok(out)
     }
 
+    /// 正文生成近端大纲：仅渲染 文档头+总纲+卷纲 + focus 章（含细纲）+ 设定引用冲突，
+    /// 不渲染其它章纲/细纲（收敛正文上下文体积）。
+    pub fn render_outline_full_block_near(
+        &self,
+        project_id: &str,
+        focus_chapters: &[i64],
+    ) -> Result<String, DbError> {
+        let Some(doc_id) = self.resolve_active_outline_doc_id(project_id)? else {
+            return Ok("（尚无大纲文档）".into());
+        };
+        let Some(doc) = self.get_outline_doc(&doc_id)? else {
+            return Ok("（活跃大纲文档缺失）".into());
+        };
+        let mut out = String::new();
+        out.push_str(&self.render_outline_doc_head(&doc)?);
+        out.push_str(&self.render_outline_focus_chapters_block(&doc_id, focus_chapters)?);
+        out.push_str(&self.render_outline_refs_block(&doc_id)?);
+        Ok(out)
+    }
+
     /// 渲染文档头 + 总纲 + 卷纲。
     pub(super) fn render_outline_doc_head(&self, doc: &OutlineDoc) -> Result<String, DbError> {
         let mut out = String::new();
@@ -151,6 +171,54 @@ impl<'a> ProjectRepo<'a> {
         };
         let mut out = String::from("## 章纲\n");
         for c in focused.into_iter().chain(rest) {
+            out.push_str(&format!(
+                "- {} | 事件：{} | 情绪：{} | 钩子：{} | 冲突：{} | 爽点：{} | 因果：{} | 状态：{}\n",
+                format_chapter_heading(c.chapter_no, &c.title),
+                c.core_event,
+                c.emotion_arc,
+                c.ending_hook,
+                c.conflict_type,
+                c.shuangdian,
+                c.causal_from_prev,
+                c.status
+            ));
+            let beats = self.list_outline_beats(&c.id)?;
+            for b in beats {
+                out.push_str(&format!(
+                    "  · 节{} [{}] {} | 对话：{} | 描写：{} | 节奏：{} | 字数：{}\n",
+                    b.beat_no,
+                    b.function,
+                    b.summary,
+                    b.dialogue,
+                    b.description_focus,
+                    b.pace,
+                    b.word_estimate
+                ));
+            }
+        }
+        out.push('\n');
+        Ok(out)
+    }
+
+    /// 仅渲染 focus 章（含细纲）；用于正文生成近端大纲，不渲染其它章。
+    pub(super) fn render_outline_focus_chapters_block(
+        &self,
+        doc_id: &str,
+        focus: &[i64],
+    ) -> Result<String, DbError> {
+        let chapters = self.list_outline_chapters(doc_id)?;
+        if chapters.is_empty() {
+            return Ok("## 本章章纲\n（尚未写入）\n\n".into());
+        }
+        let focused: Vec<_> = chapters
+            .into_iter()
+            .filter(|c| focus.contains(&c.chapter_no))
+            .collect();
+        if focused.is_empty() {
+            return Ok("## 本章章纲\n（未找到目标章；可写开篇或补章纲）\n\n".into());
+        }
+        let mut out = String::from("## 本章章纲\n");
+        for c in focused {
             out.push_str(&format!(
                 "- {} | 事件：{} | 情绪：{} | 钩子：{} | 冲突：{} | 爽点：{} | 因果：{} | 状态：{}\n",
                 format_chapter_heading(c.chapter_no, &c.title),

@@ -952,4 +952,76 @@ mod tests {
         let detail = repo.get_chapter_revision(&list3[0].id).unwrap().unwrap();
         assert_eq!(detail.body, body1);
     }
+
+    #[test]
+    fn event_scene_id_by_name_resolves_to_uuid() {
+        let dir = tempdir().unwrap();
+        let path = dir.path().join("ev.db");
+        let conn = open_db(&path).unwrap();
+        let repo = ProjectRepo::new(&conn);
+        let p = repo.create_project("试", dir.path().to_str().unwrap()).unwrap();
+        let scene_id = Uuid::new_v4().to_string();
+        conn.execute(
+            "INSERT INTO scenes (id, project_id, name, description) VALUES (?1,?2,?3,?4)",
+            rusqlite::params![scene_id, p.id, "废弃疗养院", "D级副本"],
+        )
+        .unwrap();
+
+        // 模型把中文场景名直接填在 scene_id 里：必须按名解析为 UUID，
+        // 禁止把「废弃疗养院」当 FK 写入导致整条 event 失败。
+        let mut pending = PendingWriteback::new(
+            "ok".to_string(),
+            StateChanges {
+                changes: vec![StateChange {
+                    entity: "event".into(),
+                    action: "append".into(),
+                    summary: "首拉进入废弃疗养院".into(),
+                    payload: serde_json::json!({
+                        "scene_id": "废弃疗养院",
+                        "description": "苏晚第一次被拉进轮回盘，落在D级废弃疗养院副本入口。",
+                        "timestamp": "第1章",
+                    }),
+                }],
+                warnings: Vec::new(),
+            },
+        );
+        let r = repo.commit_pending(&p.id, &mut pending, None).unwrap();
+        assert_eq!(r.applied, 1, "event 不应因 scene 名解析失败而跳过");
+        assert!(r.warnings.is_empty(), "warnings: {:?}", r.warnings);
+        let stored: String = conn
+            .query_row(
+                "SELECT scene_id FROM events WHERE project_id=?1",
+                [&p.id],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(stored, scene_id, "event.scene_id 应解析为真实 scene UUID");
+
+        // 找不到名字时：落空而非写中文名
+        let mut pending2 = PendingWriteback::new(
+            "ok".to_string(),
+            StateChanges {
+                changes: vec![StateChange {
+                    entity: "event".into(),
+                    action: "append".into(),
+                    summary: "无名地点".into(),
+                    payload: serde_json::json!({
+                        "scene_id": "不存在的场景",
+                        "description": "发生在未登记地点。",
+                    }),
+                }],
+                warnings: Vec::new(),
+            },
+        );
+        let r2 = repo.commit_pending(&p.id, &mut pending2, None).unwrap();
+        assert_eq!(r2.applied, 1);
+        let null_cnt: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM events WHERE project_id=?1 AND scene_id IS NULL",
+                [&p.id],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(null_cnt, 1);
+    }
 }

@@ -19,6 +19,8 @@ pub enum DriveStage {
     ReviseProse,
     AuditProse,
     WaitingModifyProse,
+    /// 手动 /drive 重写已有正文章：等待确认
+    WaitingRewriteConfirm,
     /// 采纳后要求模型输出拟写入
     Accepting,
     Done,
@@ -36,6 +38,7 @@ impl DriveStage {
             Self::ReviseProse => "revise_prose",
             Self::AuditProse => "audit_prose",
             Self::WaitingModifyProse => "waiting_modify_prose",
+            Self::WaitingRewriteConfirm => "waiting_rewrite_confirm",
             Self::Accepting => "accepting",
             Self::Done => "done",
         }
@@ -52,6 +55,97 @@ impl DriveStage {
     pub fn allows_writeback(self) -> bool {
         matches!(self, Self::Accepting)
     }
+
+    /// 本阶段允许暴露给模型的工具名（与 agent tools 求交）。
+    /// 正文 gen/revise：仅 db_query（查设定核对硬锁，禁技法选型）；采纳：空列表。
+    pub fn allowed_tools(self) -> &'static [&'static str] {
+        match self {
+            Self::Idle
+            | Self::Done
+            | Self::WaitingModifyBeats
+            | Self::WaitingModifyProse
+            | Self::WaitingRewriteConfirm => &[],
+            Self::GenBeats => &[
+                "global_crafts_list",
+                "global_crafts_get",
+                "craft_lookup",
+                "db_query",
+                "writing_progress",
+            ],
+            // 细纲改稿轮禁技法选型：只保留查库核对
+            Self::ReviseBeats => &["db_query"],
+            Self::AuditBeats => &["drive_beats_audit", "db_query"],
+            Self::GenProse | Self::ReviseProse => &["db_query"],
+            Self::AuditProse => &["body_audit"],
+            Self::Accepting => &[],
+        }
+    }
+
+    /// 细纲阶段（可调全局技法）。
+    pub fn is_beats_work(self) -> bool {
+        matches!(
+            self,
+            Self::GenBeats | Self::ReviseBeats | Self::AuditBeats | Self::WaitingModifyBeats
+        )
+    }
+
+    /// 正文阶段（禁止技法 tool）。
+    pub fn is_prose_work(self) -> bool {
+        matches!(
+            self,
+            Self::GenProse | Self::ReviseProse | Self::AuditProse | Self::WaitingModifyProse
+        )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn prose_gen_only_db_query() {
+        let t = DriveStage::GenProse.allowed_tools();
+        assert_eq!(t, &["db_query"]);
+        assert!(!t.iter().any(|n| n.contains("global_crafts")));
+        let r = DriveStage::ReviseProse.allowed_tools();
+        assert_eq!(r, &["db_query"]);
+        assert!(!r.iter().any(|n| n.contains("global_crafts")));
+    }
+
+    #[test]
+    fn beats_gen_allows_global_crafts() {
+        let t = DriveStage::GenBeats.allowed_tools();
+        assert!(t.contains(&"global_crafts_list"));
+        assert!(t.contains(&"global_crafts_get"));
+        assert!(!t.contains(&"body_audit"));
+        assert!(!t.contains(&"drive_beats_audit"));
+    }
+
+    #[test]
+    fn audit_stages_only_audit_tools() {
+        assert_eq!(
+            DriveStage::AuditBeats.allowed_tools(),
+            &["drive_beats_audit", "db_query"]
+        );
+        assert_eq!(DriveStage::AuditProse.allowed_tools(), &["body_audit"]);
+    }
+
+    #[test]
+    fn revise_beats_no_global_crafts() {
+        let t = DriveStage::ReviseBeats.allowed_tools();
+        assert_eq!(t, &["db_query"]);
+        assert!(!t.contains(&"global_crafts_list"));
+        assert!(!t.contains(&"global_crafts_get"));
+        assert!(!t.contains(&"craft_lookup"));
+    }
+
+    #[test]
+    fn start_zeros_audit_fix_counters() {
+        let rt = DriveRuntime::start(3, "写第三章");
+        assert_eq!(rt.beats_audit_fix_count, 0);
+        assert_eq!(rt.prose_audit_fix_count, 0);
+        assert_eq!(DRIVE_MAX_AUDIT_FIX_ROUNDS, 2);
+    }
 }
 
 /// 会话级 Drive 草稿与阶段（写入 SessionMeta；/resume 可续）。
@@ -67,12 +161,24 @@ pub struct DriveRuntime {
     pub beats_draft: String,
     #[serde(default)]
     pub prose_draft: String,
+    /// 本章锁字/专名清单（从细纲 lock_terms 块抽取；正文/改稿 prompt 注入对照）。
+    #[serde(default)]
+    pub lock_terms: Vec<String>,
     #[serde(default)]
     pub last_audit: String,
     /// Goal 计划项 id（人手 /drive 时为空）。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub goal_item_id: Option<String>,
+    /// 细纲：审计红/黄后自动改稿次数（防死循环；上限见编排层）。
+    #[serde(default)]
+    pub beats_audit_fix_count: u32,
+    /// 正文：审计红/黄后自动改稿次数。
+    #[serde(default)]
+    pub prose_audit_fix_count: u32,
 }
+
+/// Drive 审计后自动改稿上限（每域；达上限后开门闩）。
+pub const DRIVE_MAX_AUDIT_FIX_ROUNDS: u32 = 2;
 
 impl DriveRuntime {
     pub fn is_active(&self) -> bool {
@@ -86,8 +192,11 @@ impl DriveRuntime {
             brief: brief.into(),
             beats_draft: String::new(),
             prose_draft: String::new(),
+            lock_terms: Vec::new(),
             last_audit: String::new(),
             goal_item_id: None,
+            beats_audit_fix_count: 0,
+            prose_audit_fix_count: 0,
         }
     }
 

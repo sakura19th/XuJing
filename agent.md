@@ -52,7 +52,8 @@
 | 大纲标题 | 卷/章人眼「第N卷/章 {短名}」；`title` 存短名 |
 | Tool Loop | 流式+续轮；有正文定稿禁扔掉重问；写库仍 Phase2 |
 | LLM | `stub` / `openai_compatible`；profiles 在 `~/.xujing/llm.toml`；Key：环境变量 → profile `api_key` →（可选）`credentials.enc`；无 key 报错不静默 stub；示例见 [`config/llm.toml.example`](config/llm.toml.example) |
-| `/model` | 只切 **default** profile；routing 钉死的用途不受影响 |
+| `/model` | 只切 **default** profile；routing 钉死的用途不受影响；`drive_prose` 空时先跟 `drive` 再 default |
+| `drive_prose` | Drive **正文 gen/revise（含按审计改稿）** 专用 routing；细纲 gen/改/审计编排与采纳用 `drive`；嵌套 audit 用 `body_audit`/`drive_beats_audit` |
 | Schema | 迁移权威见 [`crates/xujing-db/src/migrate.rs`](crates/xujing-db/src/migrate.rs)（当前至 v16，含 reverse 蓝本、章节修订、`plot_enrichment` 等） |
 | 预留 stub | `AiAutoExtractAssembler`、`NoopMcpBridge`、`NoopCollaborationHub`、`NoopEvaluator` |
 
@@ -63,8 +64,8 @@
 | narrative | `db_query` `craft_lookup` `generate_earth_names` `get_goal` `update_goal` |
 | worldbuild | `db_query` `worldbuild_progress` `worldbuild_audit` `generate_earth_names` `global_crafts_list` `global_crafts_get` |
 | outline | `db_query` `outline_progress` `outline_audit` `generate_earth_names` `global_crafts_list` `global_crafts_get` |
-| body | `db_query` `writing_progress` `craft_lookup` `global_crafts_list` `global_crafts_get` `body_audit`（**无** goal 工具） |
-| drive | 同 body + `drive_beats_audit` |
+| body | `db_query` `writing_progress` `craft_lookup` `global_crafts_list` `global_crafts_get` `body_audit`（**无** goal 工具；自由写） |
+| drive | 配置同 body + `drive_beats_audit`；**运行时按 `DriveStage.allowed_tools` 求交**：细纲 gen=`global_crafts_*`+lookup+query+progress；细纲 revise=仅 `db_query`（**禁技法选型**）；细纲 audit=`drive_beats_audit`(+query)；**正文 gen/revise=仅 `db_query`（查设定核对硬锁，禁技法选型）**；正文 audit=`body_audit`；采纳=空。**审计与改稿分轮**：审计只出建议；改稿另轮（正文用 `drive_prose`） |
 | maintain | `db_query` `maintain_audit` |
 | character | `db_query` `craft_lookup` `generate_earth_names` `global_crafts_list` `global_crafts_get` |
 | shuangdian | `db_query` `craft_lookup` `global_crafts_list` `global_crafts_get` |
@@ -77,9 +78,10 @@
 - 流程：`planning`（主模型 checklist）→ `executing`（派发域 Agent）→ 全勾后 `verifying` → complete / 重计划。**每次设目标新建 Goal**（清计划/运行时，不清世界库）。
 - **派发隔离**：域 Agent 无总目标、空 transcript；指令仅本项 title/brief/章号。`get_goal`/`update_goal` **仅 narrative**。
 - **打勾**：动作发生后 Goal LLM 对照项标题判断；黄灯可完成；禁仅凭绿灯/已有正文秒勾；not_done+retry ≤2；审计红灯/无总评硬覆盖 `done=false`。
-- **正文写项**：同轮不审计；写出即拟写入。`body.audit` **按章**就绪（`body_audited_chapters` + 按章 lights）。
+- **写章默认 `drive.chapter`**（`/write <章号>` 同）：细纲 gen→AuditBeats（**只建议**）→红则改细纲（≤2）→非红 GenProse（`drive_prose`）→AuditProse（**只建议**）→红则改正文（`drive_prose`，≤2）→采纳。fallback 与 `goal_plan` 对齐：每章只排 `drive.chapter`（闭环已含审+采纳），**不再强制** `body.audit`。`body.set_chapter` 仅用户明确自由写。`body.audit` **按章**就绪。
 - **交付门闩**：拟写入未闭合/空响应/无拟写入/铁律自检失败，同项最多重试 2 次后暂停。
-- **审计红灯闭环**：ForceAudit 须文末 `总评：红灯|黄灯|绿灯`；红灯 → 域 Agent 修补写库 → 再 ForceAudit（`max_audit_fix_rounds`，默认 2）。`audit_mode`：`minimal` 只修致命红；`strict` 红+黄同修。修补轮定点改句、禁整章换皮。Unattended 修补写回直接入库再复审。用尽仍红默认暂停；`auto_accept_audit_exhaust` 或 Unattended+仅文风红可采纳。
+- **审计红灯闭环**：ForceAudit 须文末 `总评：红灯|黄灯|绿灯`；红灯 → 域 Agent 修补写库 → 再 ForceAudit（`max_audit_fix_rounds`，默认 2）。`audit_mode`：`minimal` 只修致命红；`strict` 红+黄同修。修补轮定点改句、禁整章换皮；**须跨 entity 一致性**（同规则多实体引用用 `db_query` 逐一同步）。修补摘录保【矛盾定点】/清单红项/总评。**同一红项跨轮重复（签名重叠）判 stalled 直接转用户介入，不再空转**。Unattended 修补写回直接入库再复审。用尽仍红默认暂停；`auto_accept_audit_exhaust` 或 Unattended+仅文风红可采纳。**修补写库 title/name 沿用原条目原名，禁「（审计修补版）」等后缀**（upsert 按 entry_type+title/name 精确匹配，后缀会新建双源条目）；**数值/公式改动须与全库其它引用处常量自洽**（如校准后灵觉 1→5 需 4 属性点=40 积分，非 1 属性点）。
+- **Drive 审计闭环**：细纲/正文审计后编排层优先取审计 tool 完整输出（含标准 `总评：` 行）作灯色依据，模型复述作回退；nudge 强制复述保留总评行。`DRIVE_MAX_AUDIT_FIX_ROUNDS`（默认 2）内**仅红灯**自动改稿；**黄灯（含无人值守）不强制改稿**，直接进采纳门闩；无人值守时门闩由 LLM 代确认（与 Goal 一致）。正文修补轮用尽后：**仅文风类红灯（`ai_smell`/`style_taboo`）且无人值守 → 默认采纳**，避免「改不完的 AI 味」死循环；灯色解析失败保守视为未通过，绝不误放行。**采纳写正文**：编排层从会话【正文】草稿确定性拆出纯正文（`split_prose_draft`）注入 `chapter_body`，不依赖模型抄写整章；`body: |` 多行解析按 literal 处理，正文内 `title:`/`---` 不截断 body。**交付门闩**：拟写入含 `chapter_body` 但写库失败（过短/解析空/缺 outline_chapter_id）→ 禁止 `DriveStage::Done`、禁止「已采纳入库」，计入 Goal 交付失败（≤2 后暂停）。**event/character_state 场景引用**：`scene_id` 为中文名或 `scene_name` 时按名查 `scenes` 解析为 UUID，找不到落空（不写中文名当 FK 导致整条失败）。**锁字保真**：细纲 `lock_terms:` 块抽锁字清单注入正文/改稿 prompt；`body_audit` 传 `beats_ref` 以细纲原文核对锁字原字兑现，近义改写红灯。**结构门闩**：细纲须含【细纲】块+编号 beats+`ending_hook` 行，gen/revise 输出无效直接另开改稿轮（计 fix_count），审计非红但结构无效也强制改稿。**幂等**：已写章无人值守自动跳过（planner 置 Done 不重派）；手动 `/drive` 对已有正文弹重写确认。
 - **修订/仿写**：须 nudge∧commit 才就绪；禁交付线/已有正文秒勾；重写计划禁先审旧稿。Goal **不**排 extract/reverse。
 - maintain delete/merge **不**经 Goal。落盘：`ThreadGoal` + `runtime` 进 SessionMeta；`/resume` 恢复编排、**不覆盖 world.db**。
 - 配置：`[goal]`；模板 `goal_*.jinja`；细节在 `xujing-agent/src/goal/` + `xujing-core/src/goal.rs`。
@@ -95,17 +97,18 @@
 | resume | 无参只选**项目**最新未完成；全局 run 自动分流 `/gc` | 无参只选**全局**最新未完成 |
 | 消费 | `craft_lookup` / 归属槽注入 | `global_crafts_list` / `global_crafts_get` |
 
-切分：`--chapters` / `--chunks`（范围 N 或 A-B）；`/gc` 另有 `--chapter`/`--chunk` 互斥；`[extractor].window_tokens`（0=不切窗）。UTF-8 失败回退 GBK。细则：`xujing-craft` + `templates/extractor_*`。
+切分：`--chapters` / `--chunks`（范围 N 或 A-B）；`/gc` 另有 `--chapter`/`--chunk` 互斥；`[extractor].window_tokens`（0=不切窗）。UTF-8 失败回退 GBK。细则：`xujing-craft` + `templates/extractor_*`。`/gc wv|cc` 全书 LLM 合并失败时用累积 `worldview_pool`/`character_case_pool` 确定性入库（不写空壳卡；cc 含专名待人工去专名，TUI/Web 收尾提示降级警告）。
 
 ### 写作与技法优先级
 
 1. 项目根 `style_reference.txt`（硬加载·最高）
-2. 全局技法五类（生成侧优先 list→get 选型；本章首次 list **禁 `q`**、`limit=100`）
+2. 全局技法六类（生成侧优先 list→get 选型；本章首次 list **禁 `q`**、`limit=200`；get 单次可点名 1～8 张卡对照选型，返回含各卡 `profile_json` 结构化参考，仅作结构/节奏参考，禁止照搬专名或原文）
 3. 项目 `crafts_*`（辅助）
 4. 内置中国网文默认（`config/default_cn_web_novel_style.txt`）
 
 - **抗 AI**：body/drive **不**注入完整 `body_deai`；靠 `body_audit` + B4/Goal 定点修；polish 保留兜底。规则：`config/body_deai_rules.json` + `templates/body_deai.jinja`。
 - 浅白 / 读者解释：`plain_reader_level.jinja` / `reader_explain.jinja`（独立硬约束）。
+- 创意发挥：创作型 Agent（body/drive/narrative/outline/worldbuild/character/shuangdian）注入 `creative_flare.jinja`——优先不寻常、反套路；不得破坏硬锁与可读性。
 - 技法自检：消费技法 Agent 可见旁白须以 `【技法】…【技法结束】` 开头（`craft_self_check.jinja`）。
 - 归属 Agent 注入完整 `profile_json`；跨线程仅 `prompt_block`。逆向蓝本**不**被动注入，按需 `db_query scope=reverse`。
 - **拟写入**：仅完整 `【本轮拟写入】…【拟写入结束】` 产生 pending；字段名须字母/`_` 开头。
@@ -116,15 +119,15 @@
 |------|------|
 | worldbuild | 开书 8 必做维；简卡；清单见 `worldbuild_checklist.json` |
 | outline | 方向级纲领；O5 审计**仅用户主动**；不审未发生后续洞 |
-| body | 正文主导；B2 title+正文 → audit → 拟写入；Goal 写项跳过同轮 audit |
-| drive | 细纲门闩→正文门闩→采纳；草稿在 SessionMeta |
+| body | 自由正文/跳过细纲；B2 title+正文 → audit → 拟写入；**非**默认写章 |
+| drive | **默认写章**：细纲→审细纲(只建议)→[红则改细纲]→非红写正文(`drive_prose`)→审正文(只建议)→[红则改正文]→采纳；草稿 SessionMeta |
 | polish | 抗AI > style_ref > 技法；默认真微调；可结构大改；仅 `chapter_body` |
 | character | 完整卡+关系；worldbuild 仅 L1 简卡 |
 | shuangdian | 卷/章爽点节点 S0–S4 |
 | maintain | 体检+audit+update/delete/merge；删前快照 |
 | editor | 手动审定→草案→汇总卡片→统一拟写入；≠ Goal |
 
-审计 tool：`*_audit` 嵌套 LLM；`strict`（零通融+自拟五维）/ `minimal`（仅致命红）；文末强制总评灯色。直调：`/write|outline|worldbuild|maintain|editor audit`。
+审计 tool：`*_audit` 嵌套 LLM；`strict`（零通融+清单 severity=red 唯一红源；自拟五维降权为附加观察，红仅作黄灯建议；证据从红）/ `minimal`（仅致命红）；文末强制总评灯色。直调：`/write|outline|worldbuild|maintain|editor audit`。
 
 ### Slash 索引
 
@@ -132,7 +135,7 @@
 /help /status /mode
 /sessions /resume [id前缀] /fork [turn] /rewind /compact
 /agent [main|worldbuild|outline|body|drive|maintain|character|shuangdian|editor|polish|lore]
-/skip /worldbuild /outline [audit] /write [章号|audit] /drive /maintain [audit] /editor [audit]
+/skip /worldbuild /outline [audit] /write [<章号>=Drive闭环|status|audit] /drive /maintain [audit] /editor [audit]
 /goal|/goal-auto [<目标>|pause|resume|clear|status]
 /extract [run|reverse|resume|back|runs]  /gc|/global-crafts [run|resume|runs]
 /craft /usage /scene /character /model /history /save
@@ -152,7 +155,7 @@ xujing init | run | serve [--port 7878] | unlock | secrets set|clear | llm-check
 项目/.xujing/{world.db,cli.lock,sessions/,snapshots/,compare_runs/,extractor_runs/}
 项目/{extractor/,style_reference.txt}
 ~/.xujing/{llm.toml,global_crafts.db,credentials.enc,AGENTS.md}
-仓库/{config/*_agent.json,templates/,web/}
+仓库/{config/*_agent.json,templates/,web/,typecho/XujingCompare/}
 ```
 
 Web API 权威：[`crates/xujing-web/src/routes/`](crates/xujing-web/src/routes/)。全局技法提取与 CLI `/gc` 同语义。模型对照台：独立横评、不写 chapters、快照在 `.xujing/compare_runs/`。
@@ -230,7 +233,18 @@ xujing llm-check --project ./my-novel
 
 | 日期 | 变更 |
 |------|------|
+| 2026-08-09 | **模型对照 Typecho 展示插件**：Web「导出 JSON」+ `typecho/XujingCompare` 短代码展示；system+user、index 序、真实 model、单列紧凑、字号/明暗；**读者投票** 0.0–10.0（主显示均分，Cookie+IP 限频，`data/votes/`；**HMAC 日滚 token** 防伪，不用 Typecho protect/goBack）；展开长文 **JS fixed 吸顶条**（对齐默认头）；后台导入/增量合并/清投票；钩子 `'\Widget\Base\Contents'::contentEx`；需 Typecho 1.2+/1.3.x |
+| 2026-08-09 | **正文上下文瘦身**：body/drive 正文生成的世界观设定从全量 200 条收敛为「本章章纲 `lore_refs` 引用条目；无引用为全库标题清单 + db_query 提示」；大纲正文阶段近端化（文档头+总纲+卷纲+当前章，`render_outline_full_block_near`）；Drive 正文 gen/revise 白名单放回仅 `db_query`（禁技法选型）；Drive 目标章号取 `current_chapter_no`，世界增量自此真正按章截断到开写前 |
+| 2026-08-09 | **Drive 采纳空转全修**：①`body: \|` 多行 literal 解析，正文内 `title:`/`---` 不再截断 body（根因「正文过短」）；②Drive 采纳由编排层 `split_prose_draft` 从【正文】草稿确定性注入 `chapter_body`；③`chapter_body` 写库失败禁止 `DriveStage::Done`/「已采纳入库」，计入 Goal 交付失败（≤2 后暂停）；④event/character_state 的 `scene_id` 中文名/`scene_name` 按名解析为 UUID，找不到落空，禁中文名当 FK；⑤无人值守黄灯不强制改稿（仅红灯自动改稿）；⑥fallback 每章只排 `drive.chapter` 去强制 `body.audit` |
+| 2026-08-09 | **Drive 五类问题修复**：①锁字契约（细纲 `lock_terms:` 块→运行时抽 `DriveRuntime.lock_terms`→正文/改稿 prompt 注入）；②`body_audit` 增 `beats_ref` 以细纲原文核锁字近义改写红灯；③已写章幂等（planner 跳过已提交章；手动 `/drive` 弹重写确认）；④细纲结构门闩（`validate_beats_draft`：缺【细纲】/编号 beats/`ending_hook` 判无效开改稿轮，审计非红但结构无效也强制改稿）；⑤`ReviseBeats` allowed_tools 收敛为仅 `db_query`（禁技法选型） |
+| 2026-08-08 | **Drive 审计闭环死循环修复**：审计轮 `last_audit` 优先取审计 tool 完整输出（含标准总评行）作灯色依据、复述回退；审计 nudge 强制复述保留总评行；drive 门闩无人值守走 LLM 代确认；正文修补轮用尽后仅文风红灯+无人值守默认采纳；`drive_*_audit_ok` 解析失败保守 false 不再误放行 |
+| 2026-08-08 | **审计自拟五维降权**：strict 档【自拟五维】改为附加观察（红项仅黄灯建议，不拉红总评）；红判只由清单 severity=red 决定；「疑点从红」改「证据从红」；body/worldbuild/outline/maintain/editor 五模板同步 |
+| 2026-08-08 | **审计修补循环收敛**：修补 prompt 增跨 entity 一致性+收敛自检；修补摘录保【矛盾定点】/清单红项/总评（替换 1800 字截断）；`db_query` 多关键词分词 OR 匹配；红灯签名跨轮重叠判 stalled 转用户介入（`/goal resume` 清除） |
+| 2026-08-08 | **审计修补防双源漂移+数值自洽**：修补写库 title/name 沿用原名、禁「（审计修补版）」后缀（upsert 按 entry_type+title/name 精确匹配，后缀新建双源条目）；数值/公式/区间改动须与全库引用处常量自洽；engine.rs 增防回归断言 |
 | 2026-08-06 | **`/gc vo` 卷纲全局技法**：domain=volume_outline 六类卡；仿 shuangdian 管线（装箱/切窗/pool 增量归并/分批同族并卡 6-10 张）；profile 采情绪模块卡字段；同步卷纲相关提示词（outline_system/shuangdian_system/goal_nudge_outline/extractor_outline_volume_chapter） |
+| 2026-08-05 | **Drive 默认写章**：`/write`/Goal 默认 `drive.chapter`；`DriveStage.allowed_tools` 运行时求交（正文无 tool）；细纲 gen 后默认审计、非红才正文；技法仅细纲阶段 |
+| 2026-08-05 | **细纲逆向保真 + 正文硬锁分层**：reverse outline_beats 扩 hard_rules/causal_chain/terms/tone_channels；技法 `information_fidelity`；body/drive「设定硬锁/情节软参考」；body_audit 增 outline_fidelity；对照台 free/body 保真一句 |
+| 2026-08-05 | **抗AI审计修复**：章首/章末腔归 ai_smell（免误阻断文风红采纳）；灯色解析去裸「红灯」、截断总评、取最后总评；比喻铁律对齐五段窗口；polish 读项目 deai |
 | 2026-08-05 | **精简 agent.md**：否决项+不变量+权威源指针；§8 历史流水迁至 `docs/agent-changelog.md`；补 ≥800 热点指针 |
 | 2026-08-04 | 大文件硬顶 1500 + TUI/Goal 再拆；Goal 审计全文落盘 |
 | 2026-08-04 | 大文件按逻辑拆分（repo/tui/routes/craft/goal…）；workspace 测试全绿 |

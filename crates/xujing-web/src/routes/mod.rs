@@ -32,7 +32,7 @@ use xujing_db::{
     EDITABLE_TABLES, GLOBAL_CATALOG_FULL_LIMIT,
 };
 use xujing_craft::{
-    default_templates_engine, list_extractor_novels,
+    default_templates_engine, has_fallback_degraded, list_extractor_novels,
     propose_effects_merge, ChapterOutlineExtractor, CharacterCaseExtractor, EvolutionInput,
     ExtractProgress, ExtractSlice, ParagraphEffectExtractor, ShuangdianGcExtractor, StageLlm,
     VolumeOutlineExtractor, WorldviewExtractor,

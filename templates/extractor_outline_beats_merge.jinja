@@ -2,12 +2,13 @@
 
 【硬性去原文规则】
 - 禁止专名、具体剧情梗、题材标签冒充技法。
-- 只保留可复用结构方法：beats 数区间、功能占比、章内起承转合职责、在场上限、pace do/dont。
+- 只保留可复用结构方法：beats 数区间、功能占比、章内起承转合职责、在场上限、pace do/dont、信息保真方法。
 - 范例用甲/乙/某处。
 
 【参数型写法（强制）】
-- prompt_block：可注入正文 Agent 的细纲施工约束，禁止题材克隆导语；**250–600 字**，须写清：每章 beats 数、功能占比、章内起承转合职责、在场上限、pace 禁则、与正文衔接（开篇接上章钩子、章末落 ending_hook）、summary 用甲/乙/某处；须含「正文表露浅白、小学生可读」与「新设定/新利害须有读者解释落点」。
-- taboos 须含：禁止专名、禁止复述具体剧情梗、禁止题材标签冒充技法。
+- prompt_block：可注入正文 Agent 的细纲施工约束，禁止题材克隆导语；**250–600 字**，须写清：每章 beats 数、功能占比、章内起承转合职责、在场上限、pace 禁则、与正文衔接（开篇接上章钩子、章末落 ending_hook）、summary 用甲/乙/某处；须含「正文表露浅白、小学生可读」与「新设定/新利害须有读者解释落点」；**须含设定保真段**：细纲内新出现的规则与数值（频率、消耗、恢复、概率）须原值交付，缺省处保留占位不可自造；每处死亡/失败/转折须有前置伏笔因，禁止无因强度碾压；系统文本与主角吐槽分轨展开，系统文本可阴阳怪气但规则表述须准确。
+- taboos 须含：禁止专名、禁止复述具体剧情梗、禁止题材标签冒充技法、禁止 AI 自造数值、禁止抹平因果链。
+- information_fidelity 顶层必填（四键不可空）。
 
 分段：
 ---
@@ -21,12 +22,18 @@
   "beats_per_chapter": {"min": 3, "max": 5, "head_tail_hook": true},
   "beat_functions": {"plot_advance": "30-40%", "character": "20-30%", "foreshadow": "10-15%", "shuangdian": "15-25%", "pace_relief": "5-10%"},
   "qichengzhuanhe_in_chapter": {"起": "开场钩子 beat", "承": "加压/信息 beat", "转": "反转或兑现 beat", "合": "章末钩子 beat", "do": [], "dont": []},
-  "fields": {"function": "", "summary": "", "dialogue": "", "description_focus": "", "pace": "快|中|慢", "word_estimate": "", "emotion_beat": "", "foreshadow_action": "埋设|回声|回收|无"},
+  "fields": {"function": "", "summary": "", "dialogue": "", "description_focus": "", "pace": "快|中|慢", "word_estimate": "", "emotion_beat": "", "foreshadow_action": "埋设|回声|回收|无", "cause": "进入本拍的前提因，无则空"},
   "cast_on_beat": {"max_onstage": 4, "protagonist_absent_ok_when": "信息投放/路人任务", "major_drives_conflict": true, "minor_reacts": true},
   "callback_on_beat": {"actions": ["埋设", "回声", "回收"], "same_chapter_overload": false, "notes": []},
   "dialogue_vs_description": {"dialogue_ratio_hint": "", "rules": []},
   "pace_mix": {"fast": "", "mid": "", "slow": "", "forbid": ["三连慢", "无因果然后串联"]},
-  "do": [], "dont": [], "taboos": ["禁止专名", "禁止复述具体剧情梗", "禁止题材标签冒充技法"],
-  "prompt_block": "每章3–5 beats 对齐功能占比与章内起承转合；在场上限与 pace 禁则见档案；开篇承接上章钩子、章末落 ending_hook；summary/cast 用甲/乙/某处；正文表露浅白、小学生可读；新设定/新利害须有读者解释落点；禁止专名与题材克隆导语。",
+  "information_fidelity": {
+    "hard_rules": "beat 内新规则/数值原值进 summary",
+    "unwritten_value_rule": "缺省处占位标注，禁止自造",
+    "causal_required": "死亡/失败/反转须有前置因",
+    "tone_dual": "系统文本与主角吐槽分轨"
+  },
+  "do": [], "dont": [], "taboos": ["禁止专名", "禁止复述具体剧情梗", "禁止题材标签冒充技法", "禁止 AI 自造数值", "禁止抹平因果链"],
+  "prompt_block": "每章3–5 beats 对齐功能占比与章内起承转合；在场上限与 pace 禁则见档案；开篇承接上章钩子、章末落 ending_hook（具体可感知对象）；summary/cast 用甲/乙/某处；正文表露浅白、小学生可读；新设定/新利害须有读者解释落点。设定保真：细纲内新出现的规则与数值（频率、消耗、恢复、概率）须原值交付，缺省处保留占位不可自造；每处死亡/失败/转折须有前置伏笔因，禁止无因强度碾压；系统文本与主角吐槽分轨展开。禁止专名与题材克隆导语。",
   "examples": []
 }

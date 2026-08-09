@@ -164,6 +164,18 @@ mod audit_report_red_tests {
     }
 
     #[test]
+    fn last_summary_wins_over_mid_noise() {
+        // 文中噪声「总评：红灯」+ 文末「总评：绿灯」→ 取最后一条
+        let r = "摘录讨论：总评：红灯 是旧说法\n总评：绿灯\n";
+        assert!(!audit_report_is_red(r));
+        assert!(audit_report_is_green(r));
+        assert!(matches!(
+            audit_report_light(r),
+            Some(AuditLight::Green)
+        ));
+    }
+
+    #[test]
     fn no_formal_footer_is_none() {
         assert!(audit_report_light("灯：🟢\nAI味红灯项很多").is_none());
         assert!(audit_report_light("### [x] 绿灯\n依据：…").is_none());
@@ -520,6 +532,7 @@ mod goal_resume_quota_tests {
         let mut hint = Some("交付失败".into());
         let mut invalid = vec![("4".into(), 2u32)];
         let mut suppress = true;
+        let mut stalled = true;
         let mut goal = ThreadGoal::new_active("测 resume 配额", 0, GoalConfirm::Unattended);
         goal.status = GoalStatus::Paused;
         goal.phase = GoalPhase::Executing;
@@ -534,6 +547,7 @@ mod goal_resume_quota_tests {
             &mut hint,
             &mut invalid,
             &mut suppress,
+            &mut stalled,
             Some(&mut goal),
         );
 
@@ -542,6 +556,7 @@ mod goal_resume_quota_tests {
         assert!(hint.is_none());
         assert!(invalid.is_empty());
         assert!(!suppress);
+        assert!(!stalled);
         assert_eq!(goal.items[0].judge_rounds, 2, "已完成项裁判轮次不动");
         assert_eq!(goal.items[1].judge_rounds, 0, "未完成项裁判轮次清零");
         assert_eq!(goal.verify_rounds, 0);
@@ -554,6 +569,7 @@ mod goal_resume_quota_tests {
         let mut hint = None;
         let mut invalid = Vec::new();
         let mut suppress = false;
+        let mut stalled = true;
         let mut goal = ThreadGoal::new_active("验收上限", 0, GoalConfirm::Unattended);
         goal.phase = GoalPhase::Verifying;
         goal.verify_rounds = 5;
@@ -564,9 +580,11 @@ mod goal_resume_quota_tests {
             &mut hint,
             &mut invalid,
             &mut suppress,
+            &mut stalled,
             Some(&mut goal),
         );
         assert_eq!(goal.verify_rounds, 0);
+        assert!(!stalled, "resume 应清除修补未收敛旗");
 
         goal.phase = GoalPhase::Executing;
         goal.verify_rounds = 3;
@@ -576,6 +594,7 @@ mod goal_resume_quota_tests {
             &mut hint,
             &mut invalid,
             &mut suppress,
+            &mut stalled,
             Some(&mut goal),
         );
         assert_eq!(goal.verify_rounds, 3, "非 verifying 不清验收轮次");
@@ -815,7 +834,7 @@ mod goal_delivery_iron_tests {
 
 #[cfg(test)]
 mod audit_red_style_only_tests {
-    use super::audit_red_is_style_only;
+    use super::{audit_red_is_style_only, body_ai_smell_red};
 
     #[test]
     fn all_style_red_is_style_only() {
@@ -861,9 +880,123 @@ mod audit_red_style_only_tests {
     #[test]
     fn style_only_mid_utf8_boundary_no_panic() {
         // 旧实现 tail_from+600 按字节截断，中文填充使 end 落在「奏」中间会 panic。
-        // 「红灯」放在前缀内（相对 tail_from 的偏移 < 600），truncation 只伤填充区。
+        // 「灯色：红」放在前缀内（相对 tail_from 的偏移 < 600），truncation 只伤填充区。
         let pad = "奏".repeat(250);
-        let report = format!("- [ai_smell] 红灯\n{pad}\n总评：红灯");
+        let report = format!("- [ai_smell] 灯色：红\n{pad}\n总评：红灯");
         assert!(audit_red_is_style_only(&report));
+    }
+
+    #[test]
+    fn last_item_yellow_does_not_swallow_footer_red() {
+        // 末项黄 + 文末总评红：不得因吞入「总评：红灯」误判 style_only / ai_smell 红
+        let report = "\
+- [ai_smell] 灯色：黄
+  判定：局部可改。
+- [reader_explain] 灯色：绿
+总评：红灯";
+        assert!(!body_ai_smell_red(report));
+        assert!(!audit_red_is_style_only(report));
+    }
+
+    #[test]
+    fn no_force_red_phrase_not_ai_smell_red() {
+        let report = "\
+- [ai_smell] AI味/降AI率检测 · 灯色：黄
+  判定：minimal 档不强制红灯，列出可改项即可。
+总评：黄灯";
+        assert!(!body_ai_smell_red(report));
+    }
+
+    #[test]
+    fn continuity_fact_red_blocks_style_only() {
+        let report = "\
+- [chapter_continuity] 灯色：红
+  证据：上章 ending_hook 未回应
+- [ai_smell] 灯色：绿
+总评：红灯";
+        assert!(!audit_red_is_style_only(report));
+    }
+
+    #[test]
+    fn ai_smell_chapter_open_red_is_style_only() {
+        let report = "\
+- [chapter_continuity] 灯色：绿
+- [ai_smell] 灯色：红
+  证据：章首裸时间「第二天。」
+总评：红灯";
+        assert!(audit_red_is_style_only(report));
+        assert!(body_ai_smell_red(report));
+    }
+}
+
+#[cfg(test)]
+mod drive_audit_gate_tests {
+    use super::{audit_report_from_tool_summaries, drive_beats_audit_ok, drive_prose_audit_ok};
+    use xujing_agent::ToolCallSummary;
+
+    fn summary(text: &str) -> ToolCallSummary {
+        ToolCallSummary {
+            text: text.to_string(),
+        }
+    }
+
+    #[test]
+    fn audit_ok_green_and_yellow_pass() {
+        let green = "【审计】\n总评：绿灯\n【审计结束】";
+        let yellow = "【审计】\n总评：黄灯\n【审计结束】";
+        assert!(drive_beats_audit_ok(green));
+        assert!(drive_prose_audit_ok(green));
+        assert!(drive_beats_audit_ok(yellow));
+        assert!(drive_prose_audit_ok(yellow));
+    }
+
+    #[test]
+    fn audit_ok_red_fails() {
+        let red = "【审计】\n总评：红灯\n红灯类别：文风类\n【审计结束】";
+        assert!(!drive_beats_audit_ok(red));
+        assert!(!drive_prose_audit_ok(red));
+    }
+
+    #[test]
+    fn audit_ok_empty_or_unparsed_is_conservative_false() {
+        // 无标准总评行（如仅「总判：红灯」的模型复述）→ 解析 None → 保守 false，不再误放行
+        let recap = "【审计】\n总判：红灯，红灯类别为文风类；主线未断。\n本轮不输出新正文。";
+        let raw = "【审计】\n红灯类别：文风类\n【审计结束】";
+        assert!(!drive_beats_audit_ok(""));
+        assert!(!drive_prose_audit_ok(""));
+        assert!(!drive_beats_audit_ok(recap));
+        assert!(!drive_prose_audit_ok(recap));
+        assert!(!drive_beats_audit_ok(raw));
+        assert!(!drive_prose_audit_ok(raw));
+    }
+
+    #[test]
+    fn tool_summary_prefers_full_report_with_total_line() {
+        let tool = "【审计】\n第 1 章审计\n- [ai_smell] 灯色：红\n总评：红灯\n【审计结束】";
+        let recaps = vec![
+            summary("【审计】\n总判：红灯，红灯类别为文风类。"),
+            summary(tool),
+            summary("某无关工具输出"),
+        ];
+        assert_eq!(
+            audit_report_from_tool_summaries(&recaps),
+            Some(tool.to_string())
+        );
+    }
+
+    #[test]
+    fn tool_summary_falls_back_to_any_audit_block() {
+        let tool = "【审计】\n第 1 章审计\n红灯类别：文风类\n【审计结束】";
+        let recaps = vec![summary(tool)];
+        assert_eq!(
+            audit_report_from_tool_summaries(&recaps),
+            Some(tool.to_string())
+        );
+    }
+
+    #[test]
+    fn tool_summary_none_when_no_audit_block() {
+        let recaps = vec![summary("无工具调用结果")];
+        assert_eq!(audit_report_from_tool_summaries(&recaps), None);
     }
 }

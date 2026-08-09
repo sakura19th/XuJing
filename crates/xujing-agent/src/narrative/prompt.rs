@@ -22,10 +22,10 @@ pub(super) fn tools_guidance_block(config: &AgentConfig) -> String {
             }
             "craft_lookup" => "- craft_lookup：查询**项目**叙事技法库（world.db 的 crafts_*；按关键词/类型检索）。",
             "global_crafts_list" => {
-                "- global_crafts_list：列出本机全局技法库目录（~/.xujing/global_crafts.db；仅名称/摘要）。domain 可选：paragraph_effect（段效，默认）、chapter_outline（章纲）、worldview（世界观）、character_case（人物案例）、shuangdian（爽点）、volume_outline（卷纲）。**本机全局技法六类 = 首要写作参考**，生成前优先调用。**强制**：首次 list 禁止传 q，须 `limit=100` 拉满目录；从返回 items 里挑短名单。禁止用带 q 的 list 代替翻目录。q 仅当目录已见且用户明确要求按关键词收窄时才可用。"
+                "- global_crafts_list：列出本机全局技法库目录（~/.xujing/global_crafts.db；仅名称/摘要）。domain 可选：paragraph_effect（段效，默认）、chapter_outline（章纲）、worldview（世界观）、character_case（人物案例）、shuangdian（爽点）、volume_outline（卷纲）。**本机全局技法六类 = 首要写作参考**，生成前优先调用。**强制**：首次 list 禁止传 q，须 `limit=200` 拉满目录；从返回 items 里挑短名单。禁止用带 q 的 list 代替翻目录。q 仅当目录已见且用户明确要求按关键词收窄时才可用。"
             }
             "global_crafts_get" => {
-                "- global_crafts_get：按 ids/names 读完整效果卡与 variants（含 structure）；单次合计 1～5 条。须先完成无 q 的全目录 list，再从目录点名 get；禁止未 list 就猜名 get。每场景选定 1 个 structure；下一场景可继续从已见目录点名 get。禁止整章只套一张卡；禁止照搬专名；库空可跳过。"
+                "- global_crafts_get：按 ids/names 读完整效果卡与 variants（含 structure），并返回各卡 profile 结构化参考（世界观骨架/角色池/爽点参数/卷结构卡等）。单次合计 1～8 条；一次可多读几张类似卡（同族/同类型）对照选型，上限内尽量给全。须先完成无 q 的全目录 list，再从目录点名 get；禁止未 list 就猜名 get。每场景选定 1 个 structure；下一场景可继续从已见目录点名 get。profile 仅作结构/节奏参考，禁止照抄专名或原文；库空可跳过。"
             }
             "generate_earth_names" => {
                 "- generate_earth_names：生成本地地球人名。locale=zh_CN|en_US|ja_JP|ko_KR|fr_FR|de_DE|ru_RU|es_ES；gender=any|male|female；count=1..=20；exclude=已有名数组。外语先出原文再音译中文；拟写入 name 用返回的 zh，原文可写 aliases。凡地球/现实语种人名必须先调本工具；架空/异界名勿调。"
@@ -43,10 +43,10 @@ pub(super) fn tools_guidance_block(config: &AgentConfig) -> String {
                 "- polish_chapter：润色专用。action=get（默认）按 chapter_no 从库取该章已入库正文全文（缺省章号=当前指针）；action=set_current 切换写作指针到第 N 章并返回该章正文。不返回世界观。"
             }
             "body_audit" => {
-                "- body_audit：对本章正文做审计（嵌套审计器返回【审计】报告）。drive 线程由门闩触发；普通 /write：写完【正文】后必须调用。Goal 编排写项（指令含【编排派发 · 正文】）：**禁止**调用。chapter_text 传本轮正文。"
+                "- body_audit：对本章正文做审计（嵌套审计器返回【审计】报告）。drive：门闩审计轮只调本工具出建议，**禁止同轮改正文**（改稿由编排层下一轮交给 drive_prose）。普通 /write：写完【正文】后必须调用。Goal 编排写项（指令含【编排派发 · 正文】）：**禁止**调用。chapter_text 传本轮正文。"
             }
             "drive_beats_audit" => {
-                "- drive_beats_audit：对本章细纲稿做窄审计（只审细纲 vs 库；禁止因后续章洞红灯）。须传 beats_text；可选 chapter_no。"
+                "- drive_beats_audit：对本章细纲稿做窄审计（只审细纲 vs 库；禁止因后续章洞红灯）。须传 beats_text；可选 chapter_no。审计轮只出建议，**禁止同轮输出新细纲**（改稿由编排层下一轮启动）。"
             }
             "outline_audit" => {
                 "- outline_audit：对当前大纲做一致性审计（返回【审计】报告）；**仅用户主动要求**（/outline audit 或「审计大纲」）时调用；勿因交付线自动审计，勿因尚未开写的后续章洞拦冻结。"
@@ -122,12 +122,20 @@ pub(super) fn body_near_nudge(agent_id: &str, history: &[ChatMessage], user_inpu
     }
 }
 
-pub(super) fn build_system_prompt(ctx: &AssembledContext, config: &AgentConfig) -> String {
-    render_system_prompt(ctx, config)
+pub(super) fn build_system_prompt(
+    ctx: &AssembledContext,
+    config: &AgentConfig,
+    project_root: Option<&std::path::Path>,
+) -> String {
+    render_system_prompt(ctx, config, project_root)
 }
 
 /// 渲染 Agent system（jinja 或回退）。对照台等薄路径可复用。
-pub fn render_system_prompt(ctx: &AssembledContext, config: &AgentConfig) -> String {
+pub fn render_system_prompt(
+    ctx: &AssembledContext,
+    config: &AgentConfig,
+    project_root: Option<&std::path::Path>,
+) -> String {
     let instr = if ctx.project_instructions.is_empty() {
         "（无）"
     } else {
@@ -136,7 +144,7 @@ pub fn render_system_prompt(ctx: &AssembledContext, config: &AgentConfig) -> Str
     let tools_guidance = tools_guidance_block(config);
     // 仅 polish 保留完整 body_deai 兜底；body/drive 生成侧已不再注入抗AI硬约束。
     let deai_block = if config.agent_id == "polish" {
-        xujing_templates::render_deai_block(None)
+        xujing_templates::render_deai_block(project_root)
     } else {
         String::new()
     };
@@ -232,7 +240,8 @@ pub fn render_system_prompt(ctx: &AssembledContext, config: &AgentConfig) -> Str
              == 文风参考（最高优先） ==\n{style}\n\n\
              == 技法 ==\n{crafts}\n\n\
              == 工具调用 ==\n{tools}\n\n\
-             == 输出要求 ==\n正文主导，纲领只定方向；按阶段输出写作卡/正文/审计/拟写入块。\
+             == 输出要求 ==\n正文主导；情节方向可发挥，设定硬锁（专名/规则数值/因果/伏笔）须原值，缺省禁止自造；\
+按阶段输出写作卡/正文/审计/拟写入块。\
 写作卡与【正文】均须含短名 title（勿写「第N章」前缀）；\
 【正文】格式为 title 行 + --- + 正文；按 style_reference 与技法写，抗AI由 body_audit 检测把关；\
 chapter_body 拟写入 title 必填且与 B2 一致；确认入库前禁止自称已写入；\
@@ -262,7 +271,8 @@ chapter_body 拟写入 title 必填且与 B2 一致；确认入库前禁止自�
              == 技法 ==\n{crafts}\n\n\
              == 工具调用 ==\n{tools}\n\n\
              == 输出要求 ==\ndrive 闭环：按本轮指令出细纲或正文稿；未采纳禁拟写入；\
-允许无章纲开写；只服务本章；采纳轮才输出【本轮拟写入】（chapter_body+世界增量）。",
+允许无章纲开写；只服务本章；情节可发挥、设定硬锁须原值（数值/专名/因果，缺省不自造）；\
+采纳轮才输出【本轮拟写入】（chapter_body+世界增量）。",
             role = config.role_definition,
             instr = instr,
             writing = ctx.writing_block,

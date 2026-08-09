@@ -1101,11 +1101,27 @@ pub fn global_effects_confirm_summary(pending: &PendingGlobalEffectsUpdate) -> S
     )
 }
 
+/// 兜底降级卡稳定标记：wv/cc 全书 LLM 合并失败兜底卡的 notes 均含此子串。
+pub const FALLBACK_DEGRADED_MARKER: &str = "全书 LLM 合并失败";
+
+/// 检测效果卡列表是否含 LLM 合并失败降级卡（profile_json 或 variants 任一命中标记）。
+pub fn has_fallback_degraded(effects: &[GcEffectInput]) -> bool {
+    effects.iter().any(|e| {
+        e.profile_json.contains(FALLBACK_DEGRADED_MARKER)
+            || e.variants.iter().any(|v| {
+                v.structure.contains(FALLBACK_DEGRADED_MARKER)
+                    || v.example_anon.contains(FALLBACK_DEGRADED_MARKER)
+                    || v.fit.contains(FALLBACK_DEGRADED_MARKER)
+                    || v.avoid.contains(FALLBACK_DEGRADED_MARKER)
+            })
+    })
+}
+
 pub fn global_effects_auto_commit_summary(
     full: &ParagraphEffectExtractResult,
 ) -> String {
     let a = &full.auto_commit;
-    format!(
+    let mut msg = format!(
         "段落效果完成 · {} 章 · {} 段 · 已按章自动写入 ~/.xujing/global_crafts.db\n本轮入库：{} 章 · 效果 upsert {} · variants 新增 {} / 更新 {}\n来源：{}",
         full.chapters_analyzed,
         full.paragraphs_analyzed,
@@ -1114,7 +1130,11 @@ pub fn global_effects_auto_commit_summary(
         a.variants_inserted,
         a.variants_updated,
         full.pending.source_path
-    )
+    );
+    if has_fallback_degraded(&full.pending.effects) {
+        msg.push_str("\n警告：存在 LLM 合并失败降级卡，已用累积数据确定性入库（可能含专名），建议人工整理或重跑合并。");
+    }
+    msg
 }
 
 #[cfg(test)]

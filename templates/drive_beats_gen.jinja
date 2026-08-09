@@ -3,8 +3,13 @@
 用户要求：
 {{ brief }}
 
-请只输出本章细纲稿（【技法】可选 +【细纲】…【细纲结束】）。
+请只输出本章细纲稿（【技法】+【细纲】…【细纲结束】）。
+- **先技法后细纲（强制）**：对本轮可用的 global_crafts，先对 paragraph_effect / chapter_outline / character_case / shuangdian 各做一次无 q 的 list（limit=200），再 get 选定；worldview 按需。禁止未 list 猜名 get。
 - 允许无章纲：按 brief 与库状态自拟本章方向与 beats。
 - 禁止拟写入；禁止写正文；禁止审计其它域/后续章。
-- title 用短名（勿含「第N章」）；beats 3～8 条，含章末 ending_hook。
+- title 用短名（勿含「第N章」）；beats 3～8 条，含章末 ending_hook（**具体可感知对象**，禁抽象收束句）。
 - 表露浅白；新设定/新利害写清读者解释落点；专名与既有库一致。
+- **设定保真**：新规则写清精确数值，或显式写「未知」；禁止为可写性编造数值/频率。
+- 转折/失败/死亡类 beat 须写前置因（beats 行「因:…」或 causal_notes）。
+- 有系统文本 vs 内心吐槽时写 tone_hint；有硬规则时写 hard_rules；细纲须可直接当正文施工单。
+- **lock_terms（锁字清单）**：另起 `lock_terms:` 块逐行列出本章**必须原字兑现**的专名/规则短语（如「勿应声」「灵源值 30/30」「规则之眼」），正文禁止近义改写；无则写 `lock_terms:` 空块。

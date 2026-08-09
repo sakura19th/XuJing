@@ -37,7 +37,7 @@ mod tests {
             ..Default::default()
         };
         let cfg = AgentConfig::default();
-        let prompt = build_system_prompt(&ctx, &cfg);
+        let prompt = build_system_prompt(&ctx, &cfg, None);
         assert!(prompt.contains("酒馆") || prompt.contains("硬约束"));
         assert!(prompt.contains("艾伦") || prompt.contains("技法"));
         assert!(
@@ -74,7 +74,7 @@ mod tests {
         cfg.agent_id = "worldbuild".into();
         cfg.system_prompt_template = "worldbuild_system.jinja".into();
         cfg.tools = vec!["db_query".into(), "worldbuild_progress".into()];
-        let prompt = build_system_prompt(&ctx, &cfg);
+        let prompt = build_system_prompt(&ctx, &cfg, None);
         assert!(prompt.contains("【本轮拟写入】"));
         assert!(prompt.contains("【拟写入结束】"));
         assert!(
@@ -109,7 +109,7 @@ mod tests {
         cfg.agent_id = "body".into();
         cfg.system_prompt_template = "body_system.jinja".into();
         cfg.tools = vec!["db_query".into(), "body_audit".into()];
-        let prompt = build_system_prompt(&ctx, &cfg);
+        let prompt = build_system_prompt(&ctx, &cfg, None);
         assert!(
             prompt.contains("简易抗AI") || prompt.contains("仿佛"),
             "body system must inject simple anti-AI self check"
@@ -284,6 +284,7 @@ mod tests {
                     inject_full_world_delta: true,
                     agent_id: "narrative".into(),
                     chapter_no: None,
+                    outline_near: false,
                 },
                 Arc::new(StubAssembler),
                 Arc::new(StubProvider::new()),
@@ -296,6 +297,8 @@ mod tests {
                 |p| phases.push(p),
                 |_| {},
                 |_| async { None },
+                None,
+                None,
             )
             .await
             .expect("turn");
@@ -338,6 +341,7 @@ mod tests {
                     inject_full_world_delta: true,
                     agent_id: "narrative".into(),
                     chapter_no: None,
+                    outline_near: false,
                 },
                 Arc::new(StubAssembler),
                 Arc::new(StubProvider::new()),
@@ -348,6 +352,8 @@ mod tests {
                 |_| {},
                 |_| {},
                 |_| async { None },
+                None,
+                None,
             )
             .await
             .expect("turn");
@@ -407,6 +413,7 @@ mod tests {
                     inject_full_world_delta: true,
                     agent_id: "narrative".into(),
                     chapter_no: None,
+                    outline_near: false,
                 },
                 Arc::new(StubAssembler),
                 provider.clone(),
@@ -421,6 +428,8 @@ mod tests {
                 },
                 |_| {},
                 |_| async { None },
+                None,
+                None,
             )
             .await
             .expect("turn");
@@ -429,5 +438,82 @@ mod tests {
         assert!(!result.narrative.is_empty());
         assert!(result.pending.state_changes.changes.is_empty());
         assert_eq!(provider.complete_calls.load(Ordering::SeqCst), 0);
+    }
+
+    /// sampling_override 覆盖本轮 model，不改 AgentConfig 常驻值。
+    #[tokio::test]
+    async fn sampling_override_uses_model_without_mutating_config() {
+        use async_trait::async_trait;
+        use std::sync::Mutex;
+        use xujing_llm::{LlmCompleteResult, LlmError, LlmRequest, LlmStream};
+
+        struct CaptureModelProvider {
+            last_model: Mutex<String>,
+            inner: StubProvider,
+        }
+
+        #[async_trait]
+        impl LlmProvider for CaptureModelProvider {
+            fn name(&self) -> &str {
+                "capture"
+            }
+            async fn complete(&self, request: LlmRequest) -> Result<LlmCompleteResult, LlmError> {
+                *self.last_model.lock().unwrap() = request.model.clone();
+                self.inner.complete(request).await
+            }
+            async fn stream(&self, request: LlmRequest) -> Result<LlmStream, LlmError> {
+                *self.last_model.lock().unwrap() = request.model.clone();
+                self.inner.stream(request).await
+            }
+        }
+
+        let provider = Arc::new(CaptureModelProvider {
+            last_model: Mutex::new(String::new()),
+            inner: StubProvider::new(),
+        });
+        let mut cfg = AgentConfig::default();
+        cfg.model = "agent-default-model".into();
+        cfg.tools.clear();
+        let agent = NarrativeAgent::new(cfg);
+        let tools = ToolRegistry::new();
+        let ov = TurnSampling {
+            model: "drive-prose-model".into(),
+            temperature: Some(0.2),
+            extra_body: None,
+        };
+        let _ = agent
+            .run_turn(
+                "写一段",
+                &[],
+                AssembleRequest {
+                    project_instructions: String::new(),
+                    project_id: "p1".into(),
+                    window_tokens: 128_000,
+                    budget_ratio: 0.55,
+                    prev_chapters: 10,
+                    inject_full_world_delta: true,
+                    agent_id: "drive".into(),
+                    chapter_no: None,
+                    outline_near: false,
+                },
+                Arc::new(StubAssembler),
+                provider.clone(),
+                &tools,
+                8,
+                None,
+                |_| {},
+                |_| {},
+                |_| {},
+                |_| async { None },
+                Some(&[]),
+                Some(&ov),
+            )
+            .await
+            .expect("turn");
+        assert_eq!(
+            provider.last_model.lock().unwrap().as_str(),
+            "drive-prose-model"
+        );
+        assert_eq!(agent.config().model, "agent-default-model");
     }
 }

@@ -4,9 +4,18 @@ use super::*;
 
 impl NarrativeAgent {
     pub fn new(config: AgentConfig) -> Self {
+        Self::with_project_root(config, std::path::PathBuf::new())
+    }
+
+    pub fn with_project_root(config: AgentConfig, project_root: std::path::PathBuf) -> Self {
         Self {
             config: std::sync::Mutex::new(config),
+            project_root,
         }
+    }
+
+    pub fn project_root(&self) -> &std::path::Path {
+        &self.project_root
     }
 
     pub fn config(&self) -> AgentConfig {
@@ -38,6 +47,8 @@ impl NarrativeAgent {
     /// `on_phase` 在进入阶段时回调。
     /// `on_user_input`：处理 `request_user_input` 弹出卡片；返回 None 表示取消。
     /// `max_tool_rounds`：Tool Loop 上限（1..=32）。
+    /// `tool_allowlist`：若提供，与 `cfg.tools` 求交后再 `specs_for`（Drive 阶段白名单）。
+    /// `sampling_override`：本轮覆盖 model/temperature/extra_body（如 Drive 正文用 `drive_prose`）。
     pub async fn run_turn<F, P, Ts, U, UFut>(
         &self,
         user_input: &str,
@@ -52,6 +63,8 @@ impl NarrativeAgent {
         mut on_phase: P,
         mut on_tool_summary: Ts,
         on_user_input: U,
+        tool_allowlist: Option<&[String]>,
+        sampling_override: Option<&TurnSampling>,
     ) -> Result<NarrativeTurnResult, String>
     where
         F: FnMut(&str),
@@ -60,7 +73,14 @@ impl NarrativeAgent {
         U: FnMut(crate::UserInputRequest) -> UFut,
         UFut: std::future::Future<Output = Option<crate::UserInputResponse>> + Send,
     {
-        let cfg = self.config();
+        let mut cfg = self.config();
+        if let Some(ov) = sampling_override {
+            if !ov.model.trim().is_empty() {
+                cfg.model = ov.model.clone();
+            }
+            cfg.temperature = ov.temperature;
+            cfg.extra_body = ov.extra_body.clone();
+        }
         let ctx = assembler
             .assemble(assemble_req)
             .await
@@ -68,7 +88,7 @@ impl NarrativeAgent {
         let context_truncated = ctx.truncated;
         let context_note = ctx.trimmed_note.clone();
 
-        let system = build_system_prompt(&ctx, &cfg);
+        let system = build_system_prompt(&ctx, &cfg, Some(self.project_root.as_path()));
         let near_nudge = body_near_nudge(&cfg.agent_id, history, user_input);
         let history_chars: usize = history.iter().map(|m| m.content.chars().count()).sum();
         let nudge_chars = near_nudge.as_ref().map(|s| s.chars().count()).unwrap_or(0);
@@ -79,7 +99,17 @@ impl NarrativeAgent {
             / 4) as u32;
         let messages = build_turn_messages(&system, history, user_input, near_nudge.as_deref());
 
-        let tool_specs = tools.specs_for(&cfg.tools);
+        let effective_tools: Vec<String> = match tool_allowlist {
+            Some(allow) if allow.is_empty() => Vec::new(),
+            Some(allow) => cfg
+                .tools
+                .iter()
+                .filter(|t| allow.iter().any(|a| a == *t))
+                .cloned()
+                .collect(),
+            None => cfg.tools.clone(),
+        };
+        let tool_specs = tools.specs_for(&effective_tools);
         let mut tool_summaries = Vec::new();
 
         if !tool_specs.is_empty() {

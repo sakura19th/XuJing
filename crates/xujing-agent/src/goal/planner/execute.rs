@@ -26,7 +26,7 @@ pub fn execute_item(goal: &ThreadGoal, item: &GoalPlanItem, snap: &DomainSnapsho
                     chapter_no: None,
                     mode: snap.effective_audit_mode().to_string(),
                 }
-            } else if snap.worldbuild_audit_red && snap.audit_can_fix(&id) {
+            } else if snap.worldbuild_audit_red && snap.audit_can_fix(&id) && !snap.audit_fix_stalled {
                 PlanStep::SwitchAndNudge {
                     thread: "worldbuild".into(),
                     domain: NudgeDomain::Worldbuild,
@@ -73,7 +73,7 @@ pub fn execute_item(goal: &ThreadGoal, item: &GoalPlanItem, snap: &DomainSnapsho
                     chapter_no: None,
                     mode: snap.effective_audit_mode().to_string(),
                 }
-            } else if snap.outline_audit_red && snap.audit_can_fix(&id) {
+            } else if snap.outline_audit_red && snap.audit_can_fix(&id) && !snap.audit_fix_stalled {
                 PlanStep::SwitchAndNudge {
                     thread: "outline".into(),
                     domain: NudgeDomain::Outline,
@@ -106,9 +106,20 @@ pub fn execute_item(goal: &ThreadGoal, item: &GoalPlanItem, snap: &DomainSnapsho
             let ch = item
                 .chapter_no
                 .unwrap_or_else(|| snap.current_chapter_no.max(1));
-            PlanStep::SetChapterAndDriveNudge {
-                chapter_no: ch,
-                item_id: id,
+            // 幂等守卫：该章已有正文且用户未要求改稿/强执行 → 直接标记完成，阻断重派重复生成
+            if snap.chapter_has_body(ch)
+                && !goal_wants_revision(goal, item)
+                && !snap.force_reexec(&item.id)
+            {
+                PlanStep::MarkItemDone {
+                    id,
+                    evidence: format!("第{ch}章已有正文，跳过"),
+                }
+            } else {
+                PlanStep::SetChapterAndDriveNudge {
+                    chapter_no: ch,
+                    item_id: id,
+                }
             }
         }
         CapabilityId::BodyAudit => {

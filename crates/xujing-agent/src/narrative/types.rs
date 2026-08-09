@@ -22,8 +22,17 @@ pub struct NarrativeTurnResult {
     pub completion_tokens_est: u32,
 }
 
+/// 单轮采样覆盖（不改 AgentConfig 常驻值；用于 Drive 正文 `drive_prose` 等）。
+#[derive(Debug, Clone, Default)]
+pub struct TurnSampling {
+    pub model: String,
+    pub temperature: Option<f64>,
+    pub extra_body: Option<serde_json::Value>,
+}
+
 pub struct NarrativeAgent {
     pub(super) config: std::sync::Mutex<AgentConfig>,
+    pub(super) project_root: std::path::PathBuf,
 }
 
 pub(super) fn is_cancelled(cancel: &Option<Arc<AtomicBool>>) -> bool {

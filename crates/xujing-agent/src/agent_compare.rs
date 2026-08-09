@@ -168,6 +168,7 @@ fn compare_mode_override(agent_id: &str, chapter_no: Option<u32>) -> String {
             "【模型对照模式】\n\
              本轮为多模型横评生成，**无工具**、**不拟写入**、**不审计**。\n\
              请严格按上文 body 上下文写{chap}。\n\
+             情节可发挥；细纲规则数值/专名/因果须原值，未写明处禁止自造。\n\
              输出格式：短名 title 一行，单独一行 ---，然后正文。\n\
              不要输出【技法】【审计】【本轮拟写入】【修改】等块；不要解释、不要元评论。"
         ),
@@ -182,6 +183,7 @@ fn compare_mode_override(agent_id: &str, chapter_no: Option<u32>) -> String {
             "【模型对照模式】\n\
              本轮为多模型横评 Drive，**无工具**、**不拟写入**、**不审计**。\n\
              请为{chap}输出细纲稿（【细纲】…【细纲结束】）或按任务说明输出。\n\
+             新规则写清数值或标未知；转折写前置因；ending_hook 具体对象；禁止编造数值。\n\
              不要输出【本轮拟写入】；不要解释。"
         ),
         "outline" => "【模型对照模式】\n本轮为多模型横评，**无工具**、**不拟写入**、**不审计**。\n请按大纲域惯例输出纲领草案（总纲/卷纲/章纲相关），直接写可读文本。\n不要输出【本轮拟写入】【审计】；不要工具调用；不要解释。".into(),
@@ -212,7 +214,7 @@ fn render_body_user(chapter_no: u32, extra: &str) -> String {
     });
     base.unwrap_or_else(|| {
         let mut s = format!(
-            "请写第{chapter_no}章正文。正文主导：章纲/细纲只作方向参考。\n\
+            "请写第{chapter_no}章正文。正文主导：情节方向可发挥；细纲规则数值/专名/因果须原值，未写明处禁止自造。\n\
              输出：短名 title 一行，---，然后正文。不要工具、拟写入或审计。"
         );
         if !extra.trim().is_empty() {
@@ -300,6 +302,7 @@ pub async fn build_agent_compare_prompt(
         inject_full_world_delta: cfg.writing.inject_full_world_delta,
         agent_id: agent_id.into(),
         chapter_no: chapter_no.map(i64::from),
+        outline_near: false,
     };
 
     let assembler = SqlTemplateAssembler::new(conn);
@@ -308,10 +311,10 @@ pub async fn build_agent_compare_prompt(
         .await
         .map_err(|e| AgentCompareError::Message(e.to_string()))?;
 
-    let mut system = render_system_prompt(&ctx, &agent_cfg);
+    let mut system = render_system_prompt(&ctx, &agent_cfg, Some(project_root));
     // polish 保留完整抗AI兜底；body/drive 生成侧只注入「按参考写、抗AI由审计把关」的写作提示。
     if agent_id == "polish" {
-        let iron = xujing_templates::render_deai_iron_nudge(None);
+        let iron = xujing_templates::render_deai_iron_nudge(Some(project_root));
         if !iron.trim().is_empty() {
             system.push_str("\n\n");
             system.push_str(&iron);

@@ -119,8 +119,8 @@ pub const CAPABILITY_CATALOG: &[CapabilityMeta] = &[
     CapabilityMeta {
         id: CapabilityId::BodySetChapter,
         kind: CapabilityKind::Thread,
-        description: "设置写作章号并切入 body",
-        entry_hint: "/write <章号>",
+        description: "设置写作章号并切入 body（自由写/跳过细纲；非默认写章）",
+        entry_hint: "/agent body 后指定章号",
     },
     CapabilityMeta {
         id: CapabilityId::BodyAudit,
@@ -131,14 +131,14 @@ pub const CAPABILITY_CATALOG: &[CapabilityMeta] = &[
     CapabilityMeta {
         id: CapabilityId::DriveChapter,
         kind: CapabilityKind::Thread,
-        description: "Drive 闭环写章（细纲门闩→正文门闩→采纳写库）",
-        entry_hint: "/drive <章号>",
+        description: "默认写章：细纲+技法→审细纲→db_query正文→审正文→采纳",
+        entry_hint: "/write <章号>",
     },
     CapabilityMeta {
         id: CapabilityId::WritingProgress,
         kind: CapabilityKind::Progress,
         description: "写作进度",
-        entry_hint: "/write",
+        entry_hint: "/write status",
     },
     CapabilityMeta {
         id: CapabilityId::MaintainScan,

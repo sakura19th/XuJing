@@ -179,9 +179,14 @@ impl LlmSection {
     }
 
     /// 解析用途对应的 profile 名（空路由 → default）。
+    /// `drive_prose` 特殊：空时先跟 `drive`，再跟 default（便于只钉正文模型）。
     pub fn resolve_profile_name(&self, purpose: &str) -> &str {
         match self.routing.get(purpose) {
             Some(name) if !name.trim().is_empty() => name.trim(),
+            _ if purpose == "drive_prose" => match self.routing.get("drive") {
+                Some(name) if !name.trim().is_empty() => name.trim(),
+                _ => self.default.as_str(),
+            },
             _ => self.default.as_str(),
         }
     }

@@ -170,6 +170,9 @@ pub struct RunParams {
     pub goal_audit_invalid_rounds: Vec<(String, u32)>,
     /// 本回合结束勿把 active item 记入 nudge_completed（交付失败）。
     pub goal_suppress_nudge_done: bool,
+    /// 红灯修补未收敛：同一红项跨轮重复出现（本轮签名与上轮重叠），
+    /// 置位后不再自动空转修补，直接转用户介入。
+    pub goal_audit_fix_stalled: bool,
 }
 
 /// Editor 轻派修阶段：草案 → 汇总问答 → 最终稿/入库建议 → 写库。
@@ -243,26 +246,53 @@ pub(crate) enum UserInputPurpose {
     DriveBeatsGate,
     /// Drive 正文门闩：修改 | 审计 | 采纳
     DriveProseGate,
+    /// 手动 /drive 重写已有正文章：确认重写 | 取消
+    DriveRewriteConfirm,
 }
 
 pub(crate) fn routing_follows_default(params: &RunParams, purpose: &str) -> bool {
-    params
-        .llm_routing
-        .get(purpose)
-        .map(|s| s.trim().is_empty())
-        .unwrap_or(true)
+    let empty = |k: &str| {
+        params
+            .llm_routing
+            .get(k)
+            .map(|s| s.trim().is_empty())
+            .unwrap_or(true)
+    };
+    // drive_prose 空时跟 drive；仅当 drive 也空才跟 /model 的 default
+    if purpose == "drive_prose" {
+        return empty("drive_prose") && empty("drive");
+    }
+    empty(purpose)
 }
 
-pub(crate) fn stage_llm_from_params(params: &RunParams, purpose: &str) -> StageLlm {
-    let name = params
+/// 用途 → profile 名；`drive_prose` 空时先跟 `drive` 再 default。
+pub(crate) fn resolve_routing_profile_name(params: &RunParams, purpose: &str) -> String {
+    let direct = params
         .llm_routing
         .get(purpose)
         .map(|s| s.trim())
-        .filter(|s| !s.is_empty())
-        .unwrap_or(params.llm_default.as_str());
+        .filter(|s| !s.is_empty());
+    if let Some(n) = direct {
+        return n.to_string();
+    }
+    if purpose == "drive_prose" {
+        if let Some(n) = params
+            .llm_routing
+            .get("drive")
+            .map(|s| s.trim())
+            .filter(|s| !s.is_empty())
+        {
+            return n.to_string();
+        }
+    }
+    params.llm_default.clone()
+}
+
+pub(crate) fn stage_llm_from_params(params: &RunParams, purpose: &str) -> StageLlm {
+    let name = resolve_routing_profile_name(params, purpose);
     let profile = params
         .llm_profiles
-        .get(name)
+        .get(&name)
         .or_else(|| params.llm_profiles.get(&params.active_profile));
     match profile {
         Some(p) => StageLlm {
@@ -271,6 +301,63 @@ pub(crate) fn stage_llm_from_params(params: &RunParams, purpose: &str) -> StageL
             extra_body: p.extra_body_json(),
         },
         None => StageLlm::model_only(params.status.model.clone()),
+    }
+}
+
+pub(crate) fn turn_sampling_from_params(params: &RunParams, purpose: &str) -> TurnSampling {
+    let s = stage_llm_from_params(params, purpose);
+    TurnSampling {
+        model: s.model,
+        temperature: s.temperature,
+        extra_body: s.extra_body,
+    }
+}
+
+/// Drive 正文 gen/revise 用 `drive_prose` provider；其余用线程默认。
+pub(crate) fn resolve_thread_provider(
+    params: &RunParams,
+) -> (
+    Arc<dyn xujing_llm::LlmProvider>,
+    Option<TurnSampling>,
+) {
+    let use_drive_prose = params.status.agent_thread == "drive"
+        && params
+            .session_meta
+            .drive
+            .as_ref()
+            .map(|d| matches!(d.stage, DriveStage::GenProse | DriveStage::ReviseProse))
+            .unwrap_or(false);
+    if use_drive_prose {
+        let provider = params
+            .thread_providers
+            .get("drive_prose")
+            .cloned()
+            .or_else(|| params.thread_providers.get("drive").cloned())
+            .unwrap_or_else(|| params.provider.clone());
+        let sampling = turn_sampling_from_params(params, "drive_prose");
+        (provider, Some(sampling))
+    } else {
+        let provider = params
+            .thread_providers
+            .get(&params.status.agent_thread)
+            .cloned()
+            .unwrap_or_else(|| params.provider.clone());
+        (provider, None)
+    }
+}
+
+/// 大纲注入是否走「近端」模式（正文生成收敛体积）：
+/// body 恒 true；drive 仅正文/采纳阶段 true（细纲阶段保留全量大纲供设计 beats）。
+pub(crate) fn outline_near_for_thread(params: &RunParams) -> bool {
+    match params.status.agent_thread.as_str() {
+        "body" => true,
+        "drive" => params
+            .session_meta
+            .drive
+            .as_ref()
+            .map(|d| d.stage.is_prose_work() || d.stage.allows_writeback())
+            .unwrap_or(false),
+        _ => false,
     }
 }
 

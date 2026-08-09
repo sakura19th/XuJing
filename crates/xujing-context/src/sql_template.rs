@@ -8,7 +8,7 @@ use rusqlite::Connection;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 use xujing_core::CraftExtractKind;
-use xujing_db::{craft_body_for_agent, craft_brief, ProjectRepo};
+use xujing_db::{craft_body_for_agent, craft_brief, LoreEntry, ProjectRepo};
 use xujing_templates::render_style_guidance_block;
 
 pub struct SqlTemplateAssembler {
@@ -34,10 +34,9 @@ impl ContextAssembler for SqlTemplateAssembler {
             .map_err(|e| ContextError::Message(format!("db lock: {e}")))?;
         let repo = ProjectRepo::new(&conn);
         let project_id = req.project_id.as_str();
-
-        // body / 对照台：按目标章截断世界状态，避免重写第N章时把 N 章及后续更新泄漏给 LLM。
+        // body/drive / 对照台：按目标章截断世界状态，避免重写第N章时把 N 章及后续更新泄漏给 LLM。
         let target_chapter_no = req.chapter_no.or_else(|| {
-            if req.agent_id == "body" {
+            if req.agent_id == "body" || req.agent_id == "drive" {
                 repo.ensure_writing_state(project_id)
                     .ok()
                     .map(|s| s.current_chapter_no)
@@ -46,7 +45,7 @@ impl ContextAssembler for SqlTemplateAssembler {
             }
         });
         let as_of_before = match (req.agent_id.as_str(), target_chapter_no) {
-            ("body", Some(n)) if n >= 1 => Some(n),
+            ("body" | "drive", Some(n)) if n >= 1 => Some(n),
             (_, Some(n)) if req.chapter_no.is_some() && n >= 1 => Some(n),
             _ => None,
         };
@@ -209,7 +208,37 @@ impl ContextAssembler for SqlTemplateAssembler {
         let lore = repo
             .list_lore_entries(project_id, None, 200)
             .map_err(|e| ContextError::Message(e.to_string()))?;
-        let lore_block = if lore.is_empty() {
+        // 正文生成（body/drive）：仅注入本章章纲 lore_refs 挂钩的条目内容；
+        // 无引用/无章纲时注入全库条目标题清单 + db_query 提示（收敛上下文体积）。
+        let lore_block = if req.agent_id == "body" || req.agent_id == "drive" {
+            let ref_ids = resolve_chapter_lore_ref_ids(&repo, project_id, target_chapter_no);
+            let referenced: Vec<LoreEntry> = match &ref_ids {
+                Some(ids) if !ids.is_empty() => {
+                    let id_refs: Vec<&str> = ids.iter().map(|s| s.as_str()).collect();
+                    repo.list_lore_entries_by_ids(project_id, &id_refs)
+                        .map_err(|e| ContextError::Message(e.to_string()))?
+                }
+                _ => Vec::new(),
+            };
+            if referenced.is_empty() {
+                let mut out =
+                    String::from("（正文阶段仅注入条目标题清单；设定详情请 db_query scope=lore）\n");
+                if lore.is_empty() {
+                    out.push_str("（无设定条目）\n");
+                } else {
+                    for e in &lore {
+                        out.push_str(&format!("[{}] {}\n", e.entry_type, e.title));
+                    }
+                }
+                out
+            } else {
+                referenced
+                    .iter()
+                    .map(|e| format!("[{}] {}\n{}\n", e.entry_type, e.title, e.content))
+                    .collect::<Vec<_>>()
+                    .join("\n")
+            }
+        } else if lore.is_empty() {
             "（无设定条目）".into()
         } else {
             lore.iter()
@@ -233,10 +262,23 @@ impl ContextAssembler for SqlTemplateAssembler {
         let progress = repo
             .render_outline_progress_block(project_id)
             .map_err(|e| ContextError::Message(e.to_string()))?;
-        let full = repo
-            .render_outline_full_block(project_id)
-            .map_err(|e| ContextError::Message(e.to_string()))?;
-        let outline_block = format!("{progress}\n---\n{full}");
+        // 正文生成近端模式：只注入 文档头+总纲+卷纲+当前章（含细纲），收敛大纲体积。
+        let outline_block = if req.outline_near {
+            let near = match target_chapter_no {
+                Some(n) if n >= 1 => repo
+                    .render_outline_full_block_near(project_id, &[n])
+                    .map_err(|e| ContextError::Message(e.to_string()))?,
+                _ => repo
+                    .render_outline_full_block(project_id)
+                    .map_err(|e| ContextError::Message(e.to_string()))?,
+            };
+            format!("{progress}\n---\n{near}")
+        } else {
+            let full = repo
+                .render_outline_full_block(project_id)
+                .map_err(|e| ContextError::Message(e.to_string()))?;
+            format!("{progress}\n---\n{full}")
+        };
 
         let style_row = repo
             .latest_craft_row(CraftExtractKind::WritingStyle, project_id)
@@ -449,6 +491,41 @@ impl ContextAssembler for SqlTemplateAssembler {
     }
 }
 
+/// 解析目标章章纲的 `lore_ref_ids_json`；无章纲/无引用/解析失败返回 None。
+/// 活跃文档 id：优先 writing_state.active_doc_id，再回退 outline_state.active_doc_id（与 render_current_chapter_block 一致）。
+fn resolve_chapter_lore_ref_ids(
+    repo: &ProjectRepo<'_>,
+    project_id: &str,
+    chapter_no: Option<i64>,
+) -> Option<Vec<String>> {
+    let chapter_no = chapter_no?;
+    if chapter_no < 1 {
+        return None;
+    }
+    let doc_id = repo
+        .ensure_writing_state(project_id)
+        .ok()
+        .map(|s| s.active_doc_id.clone())
+        .flatten()
+        .or_else(|| {
+            repo.get_outline_state(project_id)
+                .ok()
+                .flatten()
+                .and_then(|s| s.active_doc_id)
+        })?;
+    let ch = repo
+        .find_outline_chapter_by_no(&doc_id, chapter_no)
+        .ok()
+        .flatten()?;
+    let raw = ch.lore_ref_ids_json.trim();
+    if raw.is_empty() || raw == "[]" {
+        return None;
+    }
+    serde_json::from_str::<Vec<String>>(raw)
+        .ok()
+        .filter(|v| !v.is_empty())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -480,6 +557,7 @@ mod tests {
                 inject_full_world_delta: true,
                 agent_id: "narrative".into(),
                 chapter_no: None,
+                outline_near: false,
             })
             .await
             .unwrap();
@@ -521,6 +599,7 @@ mod tests {
                 inject_full_world_delta: true,
                 agent_id: "body".into(),
                 chapter_no: None,
+                outline_near: false,
             })
             .await
             .unwrap();
@@ -556,6 +635,7 @@ mod tests {
                 inject_full_world_delta: true,
                 agent_id: "polish".into(),
                 chapter_no: None,
+                outline_near: false,
             })
             .await
             .unwrap();
@@ -567,5 +647,175 @@ mod tests {
         assert!(ctx.project_instructions.is_empty());
         assert!(ctx.schema_card.contains("chapter_body"));
         assert!(!ctx.schema_card.contains("character_state"));
+    }
+
+    /// body：章纲 lore_refs 有引用时，世界观设定只注入引用条目内容。
+    #[tokio::test]
+    async fn body_lore_injects_only_chapter_refs() {
+        let dir = tempdir().unwrap();
+        let path = dir.path().join("w.db");
+        let conn = open_db(&path).unwrap();
+        let repo = ProjectRepo::new(&conn);
+        let p = repo
+            .create_project("试", dir.path().to_str().unwrap())
+            .unwrap();
+        let a = repo
+            .upsert_lore_entry(&p.id, "power_system", "灵气", "灵气浓度决定修行上限。", "{}")
+            .unwrap();
+        repo.upsert_lore_entry(&p.id, "world_rule", "禁空令", "城内禁止飞行。", "{}")
+            .unwrap();
+        let doc_id = repo
+            .upsert_outline_doc(
+                &p.id,
+                &serde_json::json!({ "title": "doc", "kind": "full" }),
+            )
+            .unwrap();
+        repo.set_writing_chapter(&p.id, 1, None, Some(&doc_id))
+            .unwrap();
+        repo.upsert_outline_chapter(
+            &doc_id,
+            &serde_json::json!({
+                "chapter_no": 1,
+                "core_event": "第一章事件",
+                "lore_ref_ids": format!(r#"["{}"]"#, a.id),
+            }),
+        )
+        .unwrap();
+        drop(repo);
+
+        let assembler = SqlTemplateAssembler::new(Arc::new(Mutex::new(conn)));
+        let ctx = assembler
+            .assemble(AssembleRequest {
+                project_instructions: String::new(),
+                project_id: p.id,
+                window_tokens: 128_000,
+                budget_ratio: 0.55,
+                prev_chapters: 10,
+                inject_full_world_delta: true,
+                agent_id: "body".into(),
+                chapter_no: None,
+                outline_near: false,
+            })
+            .await
+            .unwrap();
+        assert!(ctx.lore_block.contains("灵气浓度决定修行上限"));
+        assert!(!ctx.lore_block.contains("禁空令"), "未引用条目不应注入: {}", ctx.lore_block);
+    }
+
+    /// body：章纲无引用时，世界观设定注入全库条目标题清单（不含 content）。
+    #[tokio::test]
+    async fn body_lore_falls_back_to_title_list() {
+        let dir = tempdir().unwrap();
+        let path = dir.path().join("w.db");
+        let conn = open_db(&path).unwrap();
+        let repo = ProjectRepo::new(&conn);
+        let p = repo
+            .create_project("试", dir.path().to_str().unwrap())
+            .unwrap();
+        repo.upsert_lore_entry(&p.id, "power_system", "灵气", "灵气浓度决定修行上限。", "{}")
+            .unwrap();
+        repo.upsert_lore_entry(&p.id, "world_rule", "禁空令", "城内禁止飞行。", "{}")
+            .unwrap();
+        let doc_id = repo
+            .upsert_outline_doc(
+                &p.id,
+                &serde_json::json!({ "title": "doc", "kind": "full" }),
+            )
+            .unwrap();
+        repo.set_writing_chapter(&p.id, 1, None, Some(&doc_id))
+            .unwrap();
+        repo.upsert_outline_chapter(
+            &doc_id,
+            &serde_json::json!({
+                "chapter_no": 1,
+                "core_event": "第一章事件",
+            }),
+        )
+        .unwrap();
+        drop(repo);
+
+        let assembler = SqlTemplateAssembler::new(Arc::new(Mutex::new(conn)));
+        let ctx = assembler
+            .assemble(AssembleRequest {
+                project_instructions: String::new(),
+                project_id: p.id,
+                window_tokens: 128_000,
+                budget_ratio: 0.55,
+                prev_chapters: 10,
+                inject_full_world_delta: true,
+                agent_id: "body".into(),
+                chapter_no: None,
+                outline_near: false,
+            })
+            .await
+            .unwrap();
+        assert!(ctx.lore_block.contains("[power_system] 灵气"));
+        assert!(ctx.lore_block.contains("[world_rule] 禁空令"));
+        assert!(
+            !ctx.lore_block.contains("灵气浓度决定修行上限"),
+            "无引用时不应注入 content: {}",
+            ctx.lore_block
+        );
+    }
+
+    /// drive：outline_near=true 时大纲仅含当前章（含细纲），不含其它章。
+    #[tokio::test]
+    async fn drive_outline_near_omits_other_chapters() {
+        let dir = tempdir().unwrap();
+        let path = dir.path().join("w.db");
+        let conn = open_db(&path).unwrap();
+        let repo = ProjectRepo::new(&conn);
+        let p = repo
+            .create_project("试", dir.path().to_str().unwrap())
+            .unwrap();
+        let doc_id = repo
+            .upsert_outline_doc(
+                &p.id,
+                &serde_json::json!({ "title": "doc", "kind": "full" }),
+            )
+            .unwrap();
+        repo.set_writing_chapter(&p.id, 1, None, Some(&doc_id))
+            .unwrap();
+        repo.upsert_outline_chapter(
+            &doc_id,
+            &serde_json::json!({
+                "chapter_no": 1,
+                "core_event": "第一章事件",
+                "ending_hook": "债主上门",
+            }),
+        )
+        .unwrap();
+        repo.upsert_outline_chapter(
+            &doc_id,
+            &serde_json::json!({
+                "chapter_no": 2,
+                "core_event": "第二章事件",
+                "ending_hook": "灵源耗尽",
+            }),
+        )
+        .unwrap();
+        drop(repo);
+
+        let assembler = SqlTemplateAssembler::new(Arc::new(Mutex::new(conn)));
+        let ctx = assembler
+            .assemble(AssembleRequest {
+                project_instructions: String::new(),
+                project_id: p.id,
+                window_tokens: 128_000,
+                budget_ratio: 0.55,
+                prev_chapters: 10,
+                inject_full_world_delta: true,
+                agent_id: "drive".into(),
+                chapter_no: None,
+                outline_near: true,
+            })
+            .await
+            .unwrap();
+        assert!(ctx.outline_block.contains("第一章事件"));
+        assert!(
+            !ctx.outline_block.contains("第二章事件"),
+            "近端大纲不应含其它章: {}",
+            ctx.outline_block
+        );
     }
 }

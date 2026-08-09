@@ -1,11 +1,19 @@
 //! 写库：do_commit 按线程域落库。
 use super::*;
 
+/// do_commit 结果：写库摘要 + 是否「拟写入含 chapter_body 但未入库」。
+pub(crate) struct CommitOutcome {
+    pub msg: String,
+    /// 拟写入含 chapter_body 但写库失败（正文过短/解析为空/缺 outline_chapter_id 等）。
+    /// 编排据此**不**标记「Drive 已采纳入库」，并计入 Goal 交付失败（≤2 次后暂停）。
+    pub body_failed: bool,
+}
+
 pub(crate) fn do_commit(
     params: &mut RunParams,
     pending: &mut PendingWriteback,
     turn: u32,
-) -> Result<String, String> {
+) -> Result<CommitOutcome, String> {
     let is_editor = params.status.agent_thread == "editor";
     let is_wb = params.status.agent_thread == "worldbuild";
     let is_outline = params.status.agent_thread == "outline";
@@ -16,6 +24,7 @@ pub(crate) fn do_commit(
     let is_character = params.status.agent_thread == "character";
     let is_shuangdian = params.status.agent_thread == "shuangdian";
     let mut sync_world_md = false;
+    let mut body_failed;
     let mut msg;
     {
         let conn = params.conn.lock().map_err(|e| e.to_string())?;
@@ -104,6 +113,17 @@ pub(crate) fn do_commit(
             )
             .map_err(|e| e.to_string())?
         };
+
+        // 正文写章：拟写入含 chapter_body 但写库跳过/失败 → 视为正文未交付。
+        body_failed = pending
+            .state_changes
+            .changes
+            .iter()
+            .any(|c| c.entity == "chapter_body")
+            && result
+                .warnings
+                .iter()
+                .any(|w| w.contains("chapter_body") && w.contains("跳过失败"));
 
         if is_wb || is_editor {
             let (checklist, _) = xujing_db::load_checklist(&params.project_root);
@@ -208,8 +228,12 @@ pub(crate) fn do_commit(
         drop(repo);
         drop(conn);
         params.goal_last_commit_skip_hints = skip_hints;
+        // 正文未入库时显式提示，禁止被「已入库」文案掩盖
+        if body_failed {
+            msg.push_str(" · chapter_body 未入库（正文写库失败）");
+        }
         // Goal 修订项：记录本项成功写库，供 ready 门闩与裁判证据
-        if result.applied > 0 {
+        if result.applied > 0 && !body_failed {
             if params.status.agent_thread == "drive" {
                 if let Some(d) = params.session_meta.drive.as_mut() {
                     d.stage = DriveStage::Done;
@@ -297,13 +321,16 @@ pub(crate) fn do_commit(
         out.push_str(" 建设定清单已完成，可用 /agent outline 整理大纲，或 /agent main 开始叙事。");
     }
     if is_outline && params.status.outline_status == "frozen" {
-        out.push_str(" 大纲已冻结，可用 /agent body 或 /write 写正文，或 /agent main 自由叙事。");
+        out.push_str(" 大纲已冻结，可用 /write <章号>（Drive 默认）写正文，或 /agent body 自由写，或 /agent main 自由叙事。");
     }
     // commit 摘要写入 transcript（含跳过/过短警告），resume 可见
     let _ = params.session_store.append(
         &params.session_meta.id,
         &TranscriptEvent::new(turn, TranscriptKind::System, out.clone()),
     );
-    Ok(out)
+    Ok(CommitOutcome {
+        msg: out,
+        body_failed,
+    })
 }
 

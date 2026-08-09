@@ -40,7 +40,15 @@ fn empty_shell(kind: ReverseKind) -> Value {
         ReverseKind::OutlineVolumeChapter => {
             json!({ "title": "逆向大纲", "volumes": [], "boundary_notes": "" })
         }
-        ReverseKind::OutlineBeats => json!({ "beats": [], "chapters": [] }),
+        ReverseKind::OutlineBeats => json!({
+            "beats": [],
+            "chapters": [],
+            "hard_rules": [],
+            "causal_chain": [],
+            "foreshadows": [],
+            "terms": [],
+            "tone_channels": { "system_text": null, "character_inner": null }
+        }),
         ReverseKind::Character => json!({ "characters": [], "relationships": [] }),
         ReverseKind::Shuangdian => json!({
             "overview": "",

@@ -75,6 +75,7 @@ pub fn required_profile_keys(kind: CraftExtractKind) -> &'static [&'static str] 
             "cast_on_beat",
             "callback_on_beat",
             "pace_mix",
+            "information_fidelity",
             "prompt_block",
         ],
         CraftExtractKind::Character => &[

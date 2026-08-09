@@ -1,11 +1,12 @@
 use crate::{AgentConfig, NarrativeAgent};
 use std::collections::HashMap;
+use std::path::PathBuf;
 use std::sync::Arc;
 
 /// 按配置构造 Agent；业务侧不 match 具体 agent id 散落逻辑。
 pub trait AgentFactory: Send + Sync {
     fn agent_id(&self) -> &str;
-    fn create(&self, config: AgentConfig) -> Arc<NarrativeAgent>;
+    fn create(&self, config: AgentConfig, project_root: PathBuf) -> Arc<NarrativeAgent>;
 }
 
 pub struct NarrativeAgentFactory;
@@ -15,8 +16,8 @@ impl AgentFactory for NarrativeAgentFactory {
         "narrative"
     }
 
-    fn create(&self, config: AgentConfig) -> Arc<NarrativeAgent> {
-        Arc::new(NarrativeAgent::new(config))
+    fn create(&self, config: AgentConfig, project_root: PathBuf) -> Arc<NarrativeAgent> {
+        Arc::new(NarrativeAgent::with_project_root(config, project_root))
     }
 }
 
@@ -27,8 +28,8 @@ impl AgentFactory for WorldbuildAgentFactory {
         "worldbuild"
     }
 
-    fn create(&self, config: AgentConfig) -> Arc<NarrativeAgent> {
-        Arc::new(NarrativeAgent::new(config))
+    fn create(&self, config: AgentConfig, project_root: PathBuf) -> Arc<NarrativeAgent> {
+        Arc::new(NarrativeAgent::with_project_root(config, project_root))
     }
 }
 
@@ -39,8 +40,8 @@ impl AgentFactory for OutlineAgentFactory {
         "outline"
     }
 
-    fn create(&self, config: AgentConfig) -> Arc<NarrativeAgent> {
-        Arc::new(NarrativeAgent::new(config))
+    fn create(&self, config: AgentConfig, project_root: PathBuf) -> Arc<NarrativeAgent> {
+        Arc::new(NarrativeAgent::with_project_root(config, project_root))
     }
 }
 
@@ -51,8 +52,8 @@ impl AgentFactory for BodyAgentFactory {
         "body"
     }
 
-    fn create(&self, config: AgentConfig) -> Arc<NarrativeAgent> {
-        Arc::new(NarrativeAgent::new(config))
+    fn create(&self, config: AgentConfig, project_root: PathBuf) -> Arc<NarrativeAgent> {
+        Arc::new(NarrativeAgent::with_project_root(config, project_root))
     }
 }
 
@@ -63,8 +64,8 @@ impl AgentFactory for MaintainAgentFactory {
         "maintain"
     }
 
-    fn create(&self, config: AgentConfig) -> Arc<NarrativeAgent> {
-        Arc::new(NarrativeAgent::new(config))
+    fn create(&self, config: AgentConfig, project_root: PathBuf) -> Arc<NarrativeAgent> {
+        Arc::new(NarrativeAgent::with_project_root(config, project_root))
     }
 }
 
@@ -75,8 +76,8 @@ impl AgentFactory for CharacterAgentFactory {
         "character"
     }
 
-    fn create(&self, config: AgentConfig) -> Arc<NarrativeAgent> {
-        Arc::new(NarrativeAgent::new(config))
+    fn create(&self, config: AgentConfig, project_root: PathBuf) -> Arc<NarrativeAgent> {
+        Arc::new(NarrativeAgent::with_project_root(config, project_root))
     }
 }
 
@@ -87,8 +88,8 @@ impl AgentFactory for ShuangdianAgentFactory {
         "shuangdian"
     }
 
-    fn create(&self, config: AgentConfig) -> Arc<NarrativeAgent> {
-        Arc::new(NarrativeAgent::new(config))
+    fn create(&self, config: AgentConfig, project_root: PathBuf) -> Arc<NarrativeAgent> {
+        Arc::new(NarrativeAgent::with_project_root(config, project_root))
     }
 }
 
@@ -99,8 +100,8 @@ impl AgentFactory for EditorAgentFactory {
         "editor"
     }
 
-    fn create(&self, config: AgentConfig) -> Arc<NarrativeAgent> {
-        Arc::new(NarrativeAgent::new(config))
+    fn create(&self, config: AgentConfig, project_root: PathBuf) -> Arc<NarrativeAgent> {
+        Arc::new(NarrativeAgent::with_project_root(config, project_root))
     }
 }
 
@@ -111,8 +112,8 @@ impl AgentFactory for PolishAgentFactory {
         "polish"
     }
 
-    fn create(&self, config: AgentConfig) -> Arc<NarrativeAgent> {
-        Arc::new(NarrativeAgent::new(config))
+    fn create(&self, config: AgentConfig, project_root: PathBuf) -> Arc<NarrativeAgent> {
+        Arc::new(NarrativeAgent::with_project_root(config, project_root))
     }
 }
 
@@ -123,8 +124,8 @@ impl AgentFactory for DriveAgentFactory {
         "drive"
     }
 
-    fn create(&self, config: AgentConfig) -> Arc<NarrativeAgent> {
-        Arc::new(NarrativeAgent::new(config))
+    fn create(&self, config: AgentConfig, project_root: PathBuf) -> Arc<NarrativeAgent> {
+        Arc::new(NarrativeAgent::with_project_root(config, project_root))
     }
 }
 
@@ -143,10 +144,14 @@ impl AgentRegistry {
             .insert(factory.agent_id().to_string(), factory);
     }
 
-    pub fn create(&self, config: AgentConfig) -> Option<Arc<NarrativeAgent>> {
+    pub fn create(
+        &self,
+        config: AgentConfig,
+        project_root: PathBuf,
+    ) -> Option<Arc<NarrativeAgent>> {
         self.factories
             .get(&config.agent_id)
-            .map(|f| f.create(config))
+            .map(|f| f.create(config, project_root))
     }
 
     pub fn ids(&self) -> Vec<String> {
@@ -162,7 +167,9 @@ mod tests {
     fn registry_creates_narrative() {
         let mut r = AgentRegistry::new();
         r.register_factory(Arc::new(NarrativeAgentFactory));
-        let agent = r.create(AgentConfig::default()).expect("agent");
+        let agent = r
+            .create(AgentConfig::default(), PathBuf::new())
+            .expect("agent");
         assert_eq!(agent.config().agent_id, "narrative");
     }
 
@@ -173,7 +180,7 @@ mod tests {
         let mut cfg = AgentConfig::default();
         cfg.agent_id = "worldbuild".into();
         cfg.system_prompt_template = "worldbuild_system.jinja".into();
-        let agent = r.create(cfg).expect("agent");
+        let agent = r.create(cfg, PathBuf::new()).expect("agent");
         assert_eq!(agent.config().agent_id, "worldbuild");
     }
 
@@ -184,7 +191,7 @@ mod tests {
         let mut cfg = AgentConfig::default();
         cfg.agent_id = "outline".into();
         cfg.system_prompt_template = "outline_system.jinja".into();
-        let agent = r.create(cfg).expect("agent");
+        let agent = r.create(cfg, PathBuf::new()).expect("agent");
         assert_eq!(agent.config().agent_id, "outline");
     }
 }

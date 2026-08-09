@@ -79,20 +79,13 @@ pub fn fallback_items_from_heuristic(goal: &ThreadGoal, snap: &DomainSnapshot) -
             if snap.max_outline_chapter_no > 0 && ch > snap.max_outline_chapter_no {
                 break;
             }
+            // drive.chapter 闭环已含细纲审+正文审+采纳；不再自动拆 body.audit（用户要二次库审可手排）。
             push(
                 &mut items,
                 &mut n,
                 &format!("写第{ch}章"),
-                "body.set_chapter",
-                Some("body"),
-                Some(ch),
-            );
-            push(
-                &mut items,
-                &mut n,
-                &format!("审计第{ch}章"),
-                "body.audit",
-                Some("body"),
+                "drive.chapter",
+                Some("drive"),
                 Some(ch),
             );
         }
@@ -109,16 +102,8 @@ pub fn fallback_items_from_heuristic(goal: &ThreadGoal, snap: &DomainSnapshot) -
                 &mut items,
                 &mut n,
                 &format!("写第{ch}章"),
-                "body.set_chapter",
-                Some("body"),
-                Some(ch),
-            );
-            push(
-                &mut items,
-                &mut n,
-                &format!("审计第{ch}章"),
-                "body.audit",
-                Some("body"),
+                "drive.chapter",
+                Some("drive"),
                 Some(ch),
             );
         }

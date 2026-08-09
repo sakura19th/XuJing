@@ -476,6 +476,78 @@ mod tests {
     }
 
     #[test]
+    fn drive_chapter_skips_when_body_exists() {
+        let mut g = base_goal();
+        g.phase = GoalPhase::Executing;
+        let mut item = pending_item("1", "写第1章", "drive.chapter", Some(1));
+        item.thread = Some("drive".into());
+        g.items = vec![item];
+        let step = plan_next(
+            &g,
+            &DomainSnapshot {
+                current_chapter_no: 1,
+                current_chapter_has_body: true,
+                chapters_with_body: vec![1],
+                ..Default::default()
+            },
+        );
+        assert!(matches!(
+            step,
+            PlanStep::MarkItemDone { evidence, .. } if evidence.contains("已有正文")
+        ));
+    }
+
+    #[test]
+    fn drive_chapter_nudges_when_no_body() {
+        let mut g = base_goal();
+        g.phase = GoalPhase::Executing;
+        let mut item = pending_item("1", "写第1章", "drive.chapter", Some(1));
+        item.thread = Some("drive".into());
+        g.items = vec![item];
+        let step = plan_next(
+            &g,
+            &DomainSnapshot {
+                current_chapter_no: 1,
+                chapters_with_body: vec![],
+                ..Default::default()
+            },
+        );
+        assert!(matches!(
+            step,
+            PlanStep::SetChapterAndDriveNudge {
+                chapter_no: 1,
+                ..
+            }
+        ));
+    }
+
+    #[test]
+    fn drive_chapter_force_reexec_still_nudges() {
+        let mut g = base_goal();
+        g.phase = GoalPhase::Executing;
+        let mut item = pending_item("1", "写第1章", "drive.chapter", Some(1));
+        item.thread = Some("drive".into());
+        g.items = vec![item];
+        let step = plan_next(
+            &g,
+            &DomainSnapshot {
+                current_chapter_no: 1,
+                current_chapter_has_body: true,
+                chapters_with_body: vec![1],
+                force_reexec_item_ids: vec!["1".into()],
+                ..Default::default()
+            },
+        );
+        assert!(matches!(
+            step,
+            PlanStep::SetChapterAndDriveNudge {
+                chapter_no: 1,
+                ..
+            }
+        ));
+    }
+
+    #[test]
     fn revise_outline_does_not_auto_tick_delivery_line() {
         let mut g = ThreadGoal::new_active(
             "仿写一本类似的小说，先修改大纲和细纲",
@@ -889,6 +961,62 @@ mod tests {
                 ..
             } => assert_eq!(mode, "minimal"),
             other => panic!("expected audit-fix SwitchAndNudge, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn audit_fix_stalled_skips_auto_nudge() {
+        // 同一红项跨轮重复（stalled）→ 即使修补轮次未用尽也不再自动修补，直接 ForceAudit 转裁判
+        let mut g = base_goal();
+        g.phase = GoalPhase::Executing;
+        let mut item = pending_item("2", "审计世界观", "worldbuild.audit", None);
+        item.thread = Some("worldbuild".into());
+        g.items = vec![item];
+        let step = plan_next(
+            &g,
+            &DomainSnapshot {
+                worldbuild_status: "complete".into(),
+                worldbuild_audit_done: true,
+                worldbuild_audit_red: true,
+                audit_fix_rounds: vec![("2".into(), 1)],
+                max_audit_fix_rounds: MAX_AUDIT_FIX_ROUNDS,
+                audit_fix_stalled: true,
+                ..Default::default()
+            },
+        );
+        match step {
+            PlanStep::ForceAudit { tool_name, .. } => {
+                assert_eq!(tool_name, "worldbuild_audit");
+            }
+            other => panic!("expected ForceAudit (stalled), got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn audit_fix_not_stalled_still_nudges() {
+        // 未 stalled 且轮次未用尽 → 照常派修补轮
+        let mut g = base_goal();
+        g.phase = GoalPhase::Executing;
+        let mut item = pending_item("2", "审计世界观", "worldbuild.audit", None);
+        item.thread = Some("worldbuild".into());
+        g.items = vec![item];
+        let step = plan_next(
+            &g,
+            &DomainSnapshot {
+                worldbuild_status: "complete".into(),
+                worldbuild_audit_done: true,
+                worldbuild_audit_red: true,
+                audit_fix_rounds: vec![("2".into(), 1)],
+                max_audit_fix_rounds: MAX_AUDIT_FIX_ROUNDS,
+                audit_fix_stalled: false,
+                ..Default::default()
+            },
+        );
+        match step {
+            PlanStep::SwitchAndNudge {
+                audit_fix: true, ..
+            } => {}
+            other => panic!("expected audit-fix SwitchAndNudge (not stalled), got {other:?}"),
         }
     }
 }

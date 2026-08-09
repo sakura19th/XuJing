@@ -3,7 +3,7 @@
 【硬性去原文规则】
 - 禁止书名、人名、地名、势力、功法/道具专名、具体剧情与设定梗。
 - 禁止题材标签当技法（赛博/克系/卧底等）；范例用甲/乙/某处。
-- 只抽 beats 数区间、功能占比、剧情-丰富排布、章内起承转合职责、在场上限、pace do/dont。
+- 只抽 beats 数区间、功能占比、剧情-丰富排布、章内起承转合职责、在场上限、pace do/dont、信息保真方法。
 
 本段：第 {{ chunk_index + 1 }} / {{ chunk_total }}；约 {{ approx_tokens }} tokens。
 文本：
@@ -19,10 +19,16 @@
   "beat_functions": {"plot_advance": "30-40%", "character": "20-30%", "foreshadow": "10-15%", "shuangdian": "15-25%", "pace_relief": "5-10%"},
   "enrichment_layout": {"enrichment_ratio": "少量穿插", "lead_types": ["人物肌理"], "rhythm": "交替推进", "anchor_hint": "动作/感知锚点为主"},
   "qichengzhuanhe_in_chapter": {"起": "开场钩子", "承": "加压/信息", "转": "反转或兑现", "合": "章末钩子"},
-  "fields": ["function", "summary", "dialogue", "description_focus", "pace", "word_estimate", "emotion_beat", "foreshadow_action"],
+  "fields": ["function", "summary", "dialogue", "description_focus", "pace", "word_estimate", "emotion_beat", "foreshadow_action", "cause"],
   "cast_on_beat": {"max_onstage": 4, "protagonist_absent_ok_when": "信息投放/路人任务", "major_drives_conflict": true, "minor_reacts": true},
   "callback_on_beat": {"actions": ["埋设", "回声", "回收"], "same_chapter_overload": false},
   "dialogue_vs_description": {"dialogue_ratio_hint": "", "rules": []},
   "pace_mix": {"fast": "", "mid": "", "slow": "", "forbid": ["三连慢", "无因果然后串联"]},
+  "information_fidelity": {
+    "hard_rules": "beat 内出现的新规则/数值须原值进 summary，不得改写近似",
+    "unwritten_value_rule": "原文/库中缺省处用占位并标注未知，禁止生成时自造合理默认",
+    "causal_required": "死亡/失败/反转须有前置因，禁止无因强度碾压",
+    "tone_dual": "系统/界面文本与主角吐槽分轨，均须在 summary 或 tone 提示中体现"
+  },
   "do": [], "dont": [], "taboos": []
 }

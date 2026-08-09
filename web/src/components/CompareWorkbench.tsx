@@ -392,6 +392,25 @@ export function CompareWorkbench({
     }
   }
 
+  async function exportRun() {
+    if (!runId) return;
+    setError(null);
+    setMsg(null);
+    try {
+      const snap = await api.compareRun(runId);
+      const blob = new Blob([JSON.stringify(snap, null, 2)], {
+        type: "application/json;charset=utf-8",
+      });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = `compare-${snap.id}.json`;
+      a.click();
+      URL.revokeObjectURL(a.href);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    }
+  }
+
   const ranked = useMemo(() => {
     if (ranking.length > 0) {
       return ranking
@@ -584,6 +603,14 @@ export function CompareWorkbench({
           >
             保存到输出
           </button>
+          <button
+            type="button"
+            disabled={!runId || running}
+            onClick={exportRun}
+            title="导出快照 JSON，可导入 Typecho 展示插件"
+          >
+            导出 JSON
+          </button>
         </div>
         {error && <p className="msg error">{error}</p>}
         {msg && <p className="msg ok">{msg}</p>}
@@ -605,6 +632,9 @@ export function CompareWorkbench({
               title={locked ? "CLI 占用中不可写" : undefined}
             >
               保存到输出
+            </button>
+            <button type="button" disabled={!runId} onClick={exportRun}>
+              导出 JSON
             </button>
           </div>
           {error && <p className="msg error">{error}</p>}

@@ -55,6 +55,10 @@ impl Tool for BodyAuditTool {
                     "type": "string",
                     "enum": ["strict", "minimal"],
                     "description": "审计严格度：strict=零通融着重审计（默认）；minimal=只查致命项，够推进即放行"
+                },
+                "beats_ref": {
+                    "type": "string",
+                    "description": "可选：本章细纲原文（含 lock_terms / hard_rules / 数值）。传入时以其为准逐条核对锁字/数值原字兑现，禁近义改写"
                 }
             }
         })
@@ -166,6 +170,18 @@ impl Tool for BodyAuditTool {
             )));
         }
 
+        let beats_ref = args
+            .get("beats_ref")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .trim()
+            .to_string();
+        let beats_ref_block = if beats_ref.is_empty() {
+            String::new()
+        } else {
+            trunc(&beats_ref, 4000)
+        };
+
         let mut ctx = serde_json::json!({
             "checklist": checklist,
             "chapter_no": audit_chapter_no,
@@ -175,6 +191,7 @@ impl Tool for BodyAuditTool {
             "prev_chapter_context": prev_chapter_context,
             "earlier_chapters_context": earlier_chapters_context,
             "crafts_full_block": crafts_full_block,
+            "beats_ref_block": beats_ref_block,
             "mode": audit_mode_from_args(&args),
             "style_reference_block": xujing_templates::render_style_guidance_block(
                 Some(&self.project_root),

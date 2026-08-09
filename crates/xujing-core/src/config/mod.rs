@@ -400,6 +400,56 @@ body_audit = "glm52"
     }
 
     #[test]
+    fn drive_prose_falls_back_to_drive_then_default() {
+        let mut llm = LlmSection::default();
+        llm.default = "openai".into();
+        llm.profiles.insert(
+            "openai".into(),
+            LlmProfile {
+                provider: "openai_compatible".into(),
+                model: "gpt-default".into(),
+                base_url: "https://api.openai.com/v1".into(),
+                api_key: String::new(),
+                temperature: None,
+                extra_body: None,
+            },
+        );
+        llm.profiles.insert(
+            "strong".into(),
+            LlmProfile {
+                provider: "openai_compatible".into(),
+                model: "gpt-strong".into(),
+                base_url: "https://api.openai.com/v1".into(),
+                api_key: String::new(),
+                temperature: None,
+                extra_body: None,
+            },
+        );
+        llm.profiles.insert(
+            "prose".into(),
+            LlmProfile {
+                provider: "openai_compatible".into(),
+                model: "gpt-prose".into(),
+                base_url: "https://api.openai.com/v1".into(),
+                api_key: String::new(),
+                temperature: None,
+                extra_body: None,
+            },
+        );
+        // 空 drive_prose + 空 drive → default
+        assert_eq!(llm.resolve_profile_name("drive_prose"), "openai");
+        // 仅钉 drive → drive_prose 跟 drive
+        llm.routing.insert("drive".into(), "strong".into());
+        llm.routing.insert("drive_prose".into(), String::new());
+        assert_eq!(llm.resolve_profile_name("drive_prose"), "strong");
+        assert_eq!(llm.resolve_profile("drive_prose").unwrap().model, "gpt-strong");
+        // 钉死 drive_prose → 不跟 drive
+        llm.routing.insert("drive_prose".into(), "prose".into());
+        assert_eq!(llm.resolve_profile_name("drive_prose"), "prose");
+        assert_eq!(llm.resolve_profile("drive_prose").unwrap().model, "gpt-prose");
+    }
+
+    #[test]
     fn parse_temperature_and_extra_body() {
         let text = r#"
 [llm]

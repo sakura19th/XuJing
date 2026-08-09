@@ -68,6 +68,12 @@ character = ""
 shuangdian = ""
 # editor      编辑审定（只读）
 editor = ""
+# polish      正文润色（技法+抗AI；确认入库）
+polish = ""
+# drive       正文驱动：细纲 gen/审计/门闩编排
+drive = ""
+# drive_prose Drive 正文 gen/revise（空=跟随 drive 再 default；钉死后与细纲模型分离）
+drive_prose = ""
 
 # ---------- Audit 嵌套审计（*_audit tool / slash audit）----------
 # body_audit       正文 B3 审计

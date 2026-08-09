@@ -34,10 +34,10 @@ pub use agent_compare::{
 pub use body_compare::{build_body_compare_prompt, BodyCompareError, BodyComparePrompt};
 pub use compact::{estimate_transcript_tokens, Compactor, LlmCompactor};
 pub use drive::{
-    extract_beats_draft, extract_prose_draft, parse_drive_beat_summaries, parse_drive_title,
-    render_drive_accept, render_drive_beats_audit_revise, render_drive_beats_gen,
-    render_drive_beats_revise, render_drive_prose_audit_revise, render_drive_prose_gen,
-    render_drive_prose_revise,
+    extract_beats_draft, extract_lock_terms, extract_prose_draft, parse_drive_beat_summaries,
+    parse_drive_title, render_drive_accept, render_drive_beats_audit_revise,
+    render_drive_beats_gen, render_drive_beats_revise, render_drive_prose_audit_revise,
+    render_drive_prose_gen, render_drive_prose_revise, split_prose_draft, validate_beats_draft,
 };
 pub use config::AgentConfig;
 pub use earth_name::{
@@ -46,7 +46,9 @@ pub use earth_name::{
 };
 pub use history::{drop_trailing_current_user, transcript_to_chat_history};
 pub use mcp::{McpBridge, McpRegistry, NoopMcpBridge};
-pub use narrative::{NarrativeAgent, NarrativeTurnResult, TurnPhase, render_system_prompt};
+pub use narrative::{
+    render_system_prompt, NarrativeAgent, NarrativeTurnResult, TurnPhase, TurnSampling,
+};
 pub use output::{OutputHandler, Phase2JsonHandler, ToolCallSummary};
 pub use registry::{
     AgentFactory, AgentRegistry, BodyAgentFactory, CharacterAgentFactory, DriveAgentFactory,

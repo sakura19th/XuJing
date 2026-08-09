@@ -1,12 +1,15 @@
 【drive · 采纳第{{ chapter_no }}章 · 写库】
 
-已采纳正文（须原样写入 chapter_body.body，勿改写）：
-{{ prose_draft }}
+本轮已采纳的正文由**编排层确定性写入 chapter_body**（直接取用会话【正文】草稿），
+你**不要**把上面【正文】整块再抄进 `body:`，也不要在拟写入里重写/复述正文。
 
 已采纳细纲（编排层会入库；拟写入不要写 outline_beat）：
 {{ beats_draft }}
 
 本轮只做写库：【技法】一句 + 确认复述 + 完整【本轮拟写入】…【拟写入结束】。
-必须含 entity: chapter_body（chapter_no={{ chapter_no }}，title 与正文一致，body 为上面采纳正文）。
-另写本章世界增量（character_state/item/event/scene/relationship 等仅增量）。
+必须含 entity: chapter_body（chapter_no={{ chapter_no }}，title 用外层短名，与正文草稿 `title:` 行一致；
+body 可省略或只写一句话「正文由编排层注入」；若仍写 body，只允许 `---` 之后的纯段落，
+**禁止** body 内出现 `title:` 行或 `---` 分隔）。
+另写本章世界增量（character_state/item/event/scene/relationship 等仅增量；
+event 的 scene 用 `scene_name` 或省略，禁止把中文场景名填进 scene_id）。
 禁止讨论；禁止再改正文。

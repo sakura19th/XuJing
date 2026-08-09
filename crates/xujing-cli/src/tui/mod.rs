@@ -35,13 +35,14 @@ use xujing_agent::{
     parse_drive_beat_summaries, parse_drive_title, parse_fix_routes, parse_goal_gate_json,
     parse_goal_item_done_json, parse_goal_plan_json, parse_goal_verify_json,
     render_audit_fix_nudge, render_domain_nudge, render_drive_accept,
-    render_drive_beats_gen, render_drive_beats_revise, render_drive_prose_gen,
-    render_drive_prose_revise, render_goal_gate_prompt, render_goal_item_done_prompt,
+    render_drive_beats_audit_revise, render_drive_beats_gen, render_drive_beats_revise,
+    render_drive_prose_audit_revise, render_drive_prose_gen, render_drive_prose_revise,
+    render_goal_gate_prompt, render_goal_item_done_prompt,
     render_goal_plan_prompt, render_goal_verify_prompt, resolve_body_audit_chapter_no,
     transcript_to_chat_history, yes_no_request, Compactor, DomainSnapshot, FixRouteItem,
     GoalRuntime, GoalVerifyDecision, LlmCompactor, LoreLookupAgent, NarrativeAgent,
     NarrativeTurnResult, NudgeDomain, PlanStep, SharedGoalHandle, SharedLlmHandle,
-    SubagentRegistry, ToolRegistry, TurnPhase, UiProgressBridge, UserInputAnswer,
+    SubagentRegistry, ToolRegistry, TurnPhase, TurnSampling, UiProgressBridge, UserInputAnswer,
     UserInputRequest, UserInputResponse, choice3_request, MAX_ITEM_JUDGE_ROUNDS,
 };
 use xujing_commands::{CommandContext, CommandRegistry};
@@ -50,6 +51,7 @@ use xujing_core::{
     clamp_session_selection, craft_diff_summary, decide_writeback_with_goal, format_session_time,
     move_session_selection, pending_diff_summary, session_has_substance, truncate_user_preview,
     ApprovalPolicy, CraftExtractKind, DbSandbox, DriveRuntime, DriveStage, GoalConfirm,
+    DRIVE_MAX_AUDIT_FIX_ROUNDS,
     GoalItemStatus, GoalPhase, GoalPlanItem, GoalStatus, JsonlSessionStore, PendingCraftUpdate,
     PendingWriteback, ReverseKind, SessionMeta, SessionStore, ThreadGoal, ThreadGoalRuntime,
     TranscriptEvent, TranscriptKind, WorldSnapshotStore, WriteOpKind, WritebackDecision,
@@ -151,7 +153,7 @@ pub async fn run(mut params: RunParams) -> Result<()> {
         ));
     } else if params.status.agent_thread == "body" {
         lines.push(sys(
-            "正文向导：正文主导，纲领只定方向→写章→审计→你审查→确认入库；入库后可回改纲领。可用 /write status|audit 或 /write <章号>。",
+            "正文向导（自由写）：跳过 Drive 细纲闭环；纲领只定方向→写章→审计→确认入库。默认写章请 /write <章号>（Drive）。本线程可用 /write status|audit。",
         ));
     } else if params.status.agent_thread == "maintain" {
         lines.push(sys(
@@ -175,7 +177,7 @@ pub async fn run(mut params: RunParams) -> Result<()> {
         ));
     } else if params.status.agent_thread == "drive" {
         lines.push(sys(
-            "Drive 闭环：细纲→门闩（改/审/生成）→正文→门闩（改/审/采纳）；草稿不入库，采纳后写正文+细纲+世界增量。/drive <章号> [要求]。",
+            "Drive 默认写章：细纲+技法→审细纲（非红）→db_query正文只跟拍→审正文→采纳写库。草稿不入库。/write <章号> 或 /drive <章号> [要求]。",
         ));
     } else if params.status.worldbuild_status == "deferred"
         || params.status.worldbuild_status == "in_progress"

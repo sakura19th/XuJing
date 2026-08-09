@@ -379,7 +379,8 @@ pub fn scan_iron_violations(chapter_text: &str) -> IronScanReport {
         }
     }
 
-    // 比喻词密度：像/仿佛/如同/好似 合计 >3（先匹配长词以免「像」吞掉「好像」重叠）
+    // 比喻词密度：像/仿佛/如同/好似；五段滑动窗口内至多一喻（对齐 body_deai SSOT）
+    // 先匹配长词以免「像」吞掉「好像」重叠
     let metaphor_markers = ["仿佛", "如同", "好似", "像"];
     let mut occupied = vec![false; text.len()];
     let mut metaphor_starts: Vec<usize> = Vec::new();
@@ -400,7 +401,52 @@ pub fn scan_iron_violations(chapter_text: &str) -> IronScanReport {
         }
     }
     metaphor_starts.sort_unstable();
-    if metaphor_starts.len() > 3 {
+    // 按空行分段，建立段起止字节范围（与上文 paras 一致）
+    let mut para_ranges: Vec<(usize, usize)> = Vec::new();
+    {
+        let mut search = 0usize;
+        let bytes = text.as_bytes();
+        while search < bytes.len() {
+            while search < bytes.len()
+                && (bytes[search] == b'\n' || bytes[search] == b'\r' || bytes[search] == b' ')
+            {
+                search += 1;
+            }
+            if search >= bytes.len() {
+                break;
+            }
+            let start = search;
+            let end = text[search..]
+                .find("\n\n")
+                .map(|rel| search + rel)
+                .unwrap_or(text.len());
+            let slice = text[start..end].trim_end();
+            if !slice.is_empty() {
+                para_ranges.push((start, start + slice.len()));
+            }
+            search = end + 2;
+        }
+    }
+    let mut dense = false;
+    if para_ranges.is_empty() {
+        dense = metaphor_starts.len() > 1;
+    } else {
+        let window = 5usize;
+        for i in 0..para_ranges.len() {
+            let j = (i + window).min(para_ranges.len());
+            let w_start = para_ranges[i].0;
+            let w_end = para_ranges[j - 1].1;
+            let count = metaphor_starts
+                .iter()
+                .filter(|&&at| at >= w_start && at < w_end)
+                .count();
+            if count > 1 {
+                dense = true;
+                break;
+            }
+        }
+    }
+    if dense {
         for at in metaphor_starts.iter().take(8) {
             let start = at.saturating_sub(6);
             let excerpt = clip_excerpt(safe_slice_from(text, start, 48), 28);
@@ -521,5 +567,44 @@ mod tests {
         let report = scan_iron_violations(sample);
         assert!(report.passed(), "{report:?}");
         assert!(render_iron_scan_block(sample, "strict").contains("通过"));
+    }
+
+    #[test]
+    fn iron_scan_metaphor_five_para_window() {
+        // 五段内两喻 → 过密
+        let dense = "\
+天色像灰布。\n\n\
+街灯亮了。\n\n\
+风刮过巷口。\n\n\
+远处有狗叫。\n\n\
+心口仿佛被捏住。\n";
+        let report = scan_iron_violations(dense);
+        assert!(
+            report.violations.iter().any(|v| v.kind == "比喻过密"),
+            "expected 比喻过密, got {report:?}"
+        );
+
+        // 六段：前五段一喻、第六段又一喻且与第一段不在同一窗口 → 通过
+        let spaced = "\
+天色像灰布。\n\n\
+街灯亮了。\n\n\
+风刮过巷口。\n\n\
+远处有狗叫。\n\n\
+他停下脚步。\n\n\
+心口仿佛被捏住。\n";
+        let report2 = scan_iron_violations(spaced);
+        assert!(
+            !report2.violations.iter().any(|v| v.kind == "比喻过密"),
+            "spaced metaphors should pass, got {report2:?}"
+        );
+
+        // 全章仅一喻 → 通过
+        let one = "天色像灰布。\n\n街灯亮了。\n\n风刮过巷口。\n";
+        assert!(
+            !scan_iron_violations(one)
+                .violations
+                .iter()
+                .any(|v| v.kind == "比喻过密")
+        );
     }
 }

@@ -32,6 +32,7 @@ pub(crate) fn build_domain_snapshot(params: &RunParams) -> DomainSnapshot {
         max_item_judge_rounds: MAX_ITEM_JUDGE_ROUNDS,
         audit_fix_rounds: params.goal_audit_fix_rounds.clone(),
         max_audit_fix_rounds: params.goal_max_audit_fix_rounds,
+        audit_fix_stalled: params.goal_audit_fix_stalled,
         audit_mode: params
             .session_meta
             .goal
@@ -346,11 +347,7 @@ pub(crate) fn start_goal_nudge_turn(
         params.agent.clone()
     };
     let assembler = params.assembler.clone();
-    let provider = params
-        .thread_providers
-        .get(&params.status.agent_thread)
-        .cloned()
-        .unwrap_or_else(|| params.provider.clone());
+    let (provider, sampling_override) = resolve_thread_provider(params);
     let tools = tools.clone();
     let tx = gen_tx.clone();
     let max_tool_rounds = params.max_tool_rounds;
@@ -363,7 +360,20 @@ pub(crate) fn start_goal_nudge_turn(
         inject_full_world_delta: params.inject_full_world_delta,
         agent_id: params.status.agent_thread.clone(),
         chapter_no: None,
+        outline_near: outline_near_for_thread(params),
     };
+    let tool_allowlist: Option<Vec<String>> =
+        if params.status.agent_thread == "drive" {
+            params.session_meta.drive.as_ref().map(|d| {
+                d.stage
+                    .allowed_tools()
+                    .iter()
+                    .map(|s| (*s).to_string())
+                    .collect()
+            })
+        } else {
+            None
+        };
 
     tokio::spawn(async move {
         let chunk_tx = tx.clone();
@@ -380,6 +390,8 @@ pub(crate) fn start_goal_nudge_turn(
                 }
             }
         });
+        let allow_ref = tool_allowlist.as_deref();
+        let sampling_ref = sampling_override.as_ref();
         let result = agent
             .run_turn(
                 &text,
@@ -415,6 +427,8 @@ pub(crate) fn start_goal_nudge_turn(
                         resp_rx.await.ok().flatten()
                     })
                 },
+                allow_ref,
+                sampling_ref,
             )
             .await;
         UiProgressBridge::global().clear();

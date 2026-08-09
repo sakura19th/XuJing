@@ -74,6 +74,7 @@ pub fn default_routing_keys() -> &'static [&'static str] {
         "editor",
         "polish",
         "drive",
+        "drive_prose",
         "body_audit",
         "drive_beats_audit",
         "outline_audit",

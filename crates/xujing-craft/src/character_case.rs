@@ -3,7 +3,7 @@
 
 use crate::chapter_outline::{
     auto_commit_domain, cancelled, default_templates_dir, normalize_extract_source,
-    parse_effects_merge, prepare_run_dir,
+    parse_effects_value, prepare_run_dir,
 };
 use crate::checkpoint::{load_checkpoint, write_checkpoint, ExtractCheckpoint, ExtractStage};
 use crate::chunk::{build_gc_analysis_units, derive_window_chars, soft_windows, ChunkOptions};
@@ -12,8 +12,7 @@ use crate::paragraph_effect::{PeAutoCommitTotals, ParagraphEffectExtractResult};
 use crate::strategy::stream_json_object_with_retry;
 use crate::writing_style::read_novel_file;
 use crate::{
-    emit_progress, stream_collect, EvolutionError, EvolutionInput, EvolutionStrategy,
-    ExtractProgress,
+    emit_progress, EvolutionError, EvolutionInput, EvolutionStrategy, ExtractProgress,
 };
 use async_trait::async_trait;
 use serde_json::{json, Value};
@@ -365,10 +364,16 @@ impl CharacterCaseExtractor {
             .merge_book(&source_title, &forced_slug, &pool_slice, &input)
             .await?;
         if effects.is_empty() {
+            emit_progress(
+                &input.progress,
+                ExtractProgress::Stage {
+                    label: "人物案例 · LLM 合并失败，使用累积角色池确定性入库".into(),
+                },
+            );
             effects.push(fallback_character_case_effect(
                 &source_title,
                 &forced_slug,
-                &pool_slice,
+                pool.as_ref(),
             ));
         }
         for e in &mut effects {
@@ -467,7 +472,7 @@ impl CharacterCaseExtractor {
             deltas_json
         };
         let user = self.render_merge(source_title, forced_slug, &deltas_json, input)?;
-        let raw = stream_collect(
+        let value = stream_json_object_with_retry(
             self.provider.as_ref(),
             input.llm_for_merge(),
             "你只输出合法 JSON 对象，不要 markdown 围栏。",
@@ -475,9 +480,18 @@ impl CharacterCaseExtractor {
             &input.progress,
             input.cancel.as_ref(),
             "人物案例合并",
+            Some(&|v: &Value| {
+                v.get("effects")
+                    .and_then(|c| c.as_array())
+                    .map(|a| !a.is_empty())
+                    .unwrap_or(false)
+            }),
         )
         .await?;
-        Ok(parse_effects_merge(&raw, DOMAIN_CHARACTER_CASE))
+        let Some(v) = value else {
+            return Ok(Vec::new());
+        };
+        Ok(parse_effects_value(&v, DOMAIN_CHARACTER_CASE))
     }
 
     /// 每单元增量合并：用 LLM 把新单元 delta 合并进累积角色池。
@@ -492,7 +506,7 @@ impl CharacterCaseExtractor {
         let pool_json = serde_json::to_string_pretty(&pool).unwrap_or_else(|_| "{}".into());
         let delta_json = serde_json::to_string_pretty(delta).unwrap_or_else(|_| "{}".into());
         let user = self.render_merge_delta(&pool_json, &delta_json, chapter_no, input)?;
-        let raw = stream_collect(
+        let value = stream_json_object_with_retry(
             self.provider.as_ref(),
             input.llm_for_merge(),
             "你只输出合法 JSON 对象，不要 markdown 围栏。",
@@ -500,16 +514,18 @@ impl CharacterCaseExtractor {
             &input.progress,
             input.cancel.as_ref(),
             "人物案例增量合并",
+            Some(&|v: &Value| {
+                v.is_object()
+                    && v.get("characters")
+                        .and_then(|c| c.as_array())
+                        .map(|a| !a.is_empty())
+                        .unwrap_or(false)
+            }),
         )
         .await?;
-        let value = crate::chapter_outline::extract_json_object(&raw)
-            .and_then(|js| serde_json::from_str::<Value>(&js).ok());
         let Some(v) = value else {
-            return Err(EvolutionError::Message("增量合并输出解析失败".into()));
+            return Err(EvolutionError::Message("增量合并输出解析失败（已重试）".into()));
         };
-        if !v.is_object() || !v.get("characters").map(|c| c.is_array()).unwrap_or(false) {
-            return Err(EvolutionError::Message("增量合并输出缺少 characters".into()));
-        }
         Ok(v)
     }
 
@@ -796,30 +812,103 @@ fn cap_delta_development(delta: &Value) -> Value {
     out
 }
 
-fn fallback_character_case_effect(title: &str, slug: &str, deltas: &[Value]) -> GcEffectInput {
-    let profile = json!({
-        "archetype": "",
-        "tier": "",
-        "functional_type": "",
-        "role_in_story": "",
-        "first_appearance": null,
-        "relation_to_protagonist": null,
-        "traits": {"labels": [], "contrast": "", "memory": ""},
-        "development_summary": "",
-        "notes": format!("模型合并失败，保留原始 delta 数量提示（{} 窗）", deltas.len()),
-    });
+/// 全书 LLM 合并失败或空池时的确定性卡。
+/// - pool 有非空 `characters`：把累积角色池整体写入 profile_json 保真入库（含专名），
+///   并注入降级标记 notes 与「骨架摘要」variant。
+/// - pool 为空：仅占位，notes 说明无数据可写（避免「假成功」空壳）。
+fn fallback_character_case_effect(title: &str, slug: &str, pool: Option<&Value>) -> GcEffectInput {
+    let Some(pool) = pool.filter(|v| {
+        v.get("characters")
+            .and_then(|c| c.as_array())
+            .map(|a| !a.is_empty())
+            .unwrap_or(false)
+    }) else {
+        let profile = json!({
+            "notes": "提取结果为空，无角色数据可入库；请重跑提取",
+        });
+        return GcEffectInput {
+            name: format!("{title}·人物案例"),
+            slug: slug.to_string(),
+            when_to_use: "本书角色案例提示".into(),
+            prompt_block: "写作时参考已提取的人物案例（去专名代号）".into(),
+            domain: DOMAIN_CHARACTER_CASE.into(),
+            profile_json: profile.to_string(),
+            variants: vec![GcVariantInput {
+                label: "骨架摘要".into(),
+                structure: "待重跑提取以生成完整角色卡".into(),
+                ..Default::default()
+            }],
+        };
+    };
+    character_case_effect_from_pool(title, slug, pool)
+}
+
+/// 从累积角色池确定性构造人物案例卡（LLM 全书合并失败时保真入库，不丢已提取数据）。
+/// pool 结构 `{"characters":[{"_key":..., "development":[...], ...}]}`，整体写入 profile_json，
+/// 顶层追加 `notes` 降级标记行；variants 生成一条「骨架摘要」。
+pub fn character_case_effect_from_pool(title: &str, slug: &str, pool: &Value) -> GcEffectInput {
+    let mut profile = pool.clone();
+    append_cc_pool_note(&mut profile);
     GcEffectInput {
         name: format!("{title}·人物案例"),
         slug: slug.to_string(),
         when_to_use: "本书角色案例提示".into(),
         prompt_block: "写作时参考已提取的人物案例（去专名代号）".into(),
         domain: DOMAIN_CHARACTER_CASE.into(),
-        profile_json: profile.to_string(),
+        profile_json: serde_json::to_string(&profile).unwrap_or_else(|_| pool.to_string()),
         variants: vec![GcVariantInput {
             label: "骨架摘要".into(),
-            structure: "待重跑合并以生成完整角色卡".into(),
+            structure: cc_pool_structure_summary(pool),
+            source_refs: "pool".into(),
             ..Default::default()
         }],
+    }
+}
+
+const CC_FALLBACK_POOL_NOTE: &str =
+    "（全书 LLM 合并失败，已用累积角色池确定性入库；含专名，待人工去专名整理）";
+
+fn append_cc_pool_note(profile: &mut Value) {
+    let Some(map) = profile.as_object_mut() else {
+        return;
+    };
+    let existing = map
+        .get("notes")
+        .and_then(|n| n.as_str())
+        .unwrap_or("")
+        .trim()
+        .to_string();
+    let notes = if existing.is_empty() {
+        CC_FALLBACK_POOL_NOTE.to_string()
+    } else if existing.contains(CC_FALLBACK_POOL_NOTE) {
+        existing
+    } else {
+        format!("{existing}\n{CC_FALLBACK_POOL_NOTE}")
+    };
+    map.insert("notes".into(), Value::String(notes));
+}
+
+/// 摘要各角色名与阶段数，如「吕阳 41 阶段；初圣 3 阶段」。
+fn cc_pool_structure_summary(pool: &Value) -> String {
+    let Some(chars) = pool.get("characters").and_then(|c| c.as_array()) else {
+        return "待重跑合并以生成完整角色卡".into();
+    };
+    let parts: Vec<String> = chars
+        .iter()
+        .map(|c| {
+            let key = c.get("_key").and_then(|k| k.as_str()).unwrap_or("?");
+            let n = c
+                .get("development")
+                .and_then(|d| d.as_array())
+                .map(|a| a.len())
+                .unwrap_or(0);
+            format!("{key} {n} 阶段")
+        })
+        .collect();
+    if parts.is_empty() {
+        "待重跑合并以生成完整角色卡".into()
+    } else {
+        parts.join("；")
     }
 }
 
@@ -963,12 +1052,57 @@ mod tests {
 
     #[test]
     fn fallback_effect_shape() {
-        let e = fallback_character_case_effect("某书", "some-slug", &[]);
+        let e = fallback_character_case_effect("某书", "some-slug", None);
         assert_eq!(e.domain, DOMAIN_CHARACTER_CASE);
         assert_eq!(e.slug, "some-slug");
         assert!(e.name.contains("某书"));
         assert_eq!(e.variants.len(), 1);
-        assert!(e.profile_json.contains("archetype"));
+        assert!(
+            e.profile_json.contains("提取结果为空"),
+            "空池占位应说明无数据：{}",
+            e.profile_json
+        );
+    }
+
+    #[test]
+    fn fallback_effect_from_pool_preserves_data() {
+        let pool = json!({
+            "characters": [
+                {"_key": "吕阳", "development": [{"phase": "p1"}, {"phase": "p2"}], "tier": "protagonist"},
+                {"_key": "初圣", "development": [{"phase": "p1"}], "tier": "antagonist"}
+            ]
+        });
+        let e = character_case_effect_from_pool("某书", "some-slug", &pool);
+        assert_eq!(e.domain, DOMAIN_CHARACTER_CASE);
+        assert_eq!(e.slug, "some-slug");
+        let profile: Value = serde_json::from_str(&e.profile_json).unwrap();
+        let chars = profile["characters"].as_array().unwrap();
+        assert_eq!(chars.len(), 2, "pool 应整体保真写入");
+        assert_eq!(chars[0]["_key"], "吕阳");
+        assert_eq!(
+            profile["notes"]
+                .as_str()
+                .unwrap()
+                .contains("全书 LLM 合并失败"),
+            true,
+            "应注入降级标记 notes"
+        );
+        let v = &e.variants[0];
+        assert_eq!(v.label, "骨架摘要");
+        assert_eq!(v.source_refs, "pool");
+        assert!(
+            v.structure.contains("吕阳 2 阶段"),
+            "structure 应含角色名与阶段数：{}",
+            v.structure
+        );
+        assert!(v.structure.contains("初圣 1 阶段"));
+    }
+
+    #[test]
+    fn fallback_effect_empty_pool_placeholder() {
+        let e = fallback_character_case_effect("某书", "some-slug", Some(&json!({"characters": []})));
+        assert!(e.profile_json.contains("提取结果为空"));
+        assert_eq!(e.variants[0].structure, "待重跑提取以生成完整角色卡");
     }
 
     #[test]

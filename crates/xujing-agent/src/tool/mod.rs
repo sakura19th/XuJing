@@ -51,11 +51,161 @@ mod tests {
         }));
         assert_eq!(q.as_deref(), Some("开篇"));
 
-        // 显式 limit 生效
+        // 显式 limit 生效（上限 200）
         let (_, _, limit) = GlobalCraftsListTool::parse_args(&serde_json::json!({
-            "limit": 100
+            "limit": 200
         }));
-        assert_eq!(limit, 100);
+        assert_eq!(limit, 200);
+        // 超上限被 clamp 回 200
+        let (_, _, clamped) = GlobalCraftsListTool::parse_args(&serde_json::json!({
+            "limit": 9999
+        }));
+        assert_eq!(clamped, 200);
+    }
+
+    #[test]
+    fn parse_profile_json_skips_empty() {
+        use super::global_crafts::parse_profile_json;
+        // 空串/空对象/空数组/null/空白字符串 → 无结构化参考
+        assert!(parse_profile_json("").is_none());
+        assert!(parse_profile_json("   ").is_none());
+        assert!(parse_profile_json("{}").is_none());
+        assert!(parse_profile_json("[]").is_none());
+        assert!(parse_profile_json("null").is_none());
+        assert!(parse_profile_json("\"  \"").is_none());
+        // 非法 JSON → 无
+        assert!(parse_profile_json("not-json").is_none());
+        // 非空保留
+        let v = parse_profile_json(r#"{"tags":["修仙"]}"#).unwrap();
+        assert_eq!(v["tags"][0].as_str(), Some("修仙"));
+    }
+
+    #[test]
+    fn global_crafts_get_returns_profile_json() {
+        use xujing_db::{GcEffectInput, GcVariantInput, PendingGlobalEffectsUpdate};
+
+        let dir = tempdir().unwrap();
+        let path = dir.path().join("g.db");
+        let conn = xujing_db::open_global_crafts_db_at(&path).unwrap();
+        let repo = xujing_db::GlobalCraftsRepo::new(&conn);
+        repo.commit_pending(&PendingGlobalEffectsUpdate {
+            source_path: "extractor/a.txt".into(),
+            source_title: "a".into(),
+            effects: vec![GcEffectInput {
+                name: "蒸汽世界观".into(),
+                slug: "steam-world".into(),
+                when_to_use: "异能长篇".into(),
+                prompt_block: "遵守序列规则".into(),
+                domain: xujing_db::DOMAIN_WORLDVIEW.into(),
+                profile_json: r#"{"tags":["蒸汽","异能"],"era":"星海纪元","notes":"骨架"}"#.into(),
+                variants: vec![GcVariantInput {
+                    label: "骨架摘要".into(),
+                    structure: "序列升级".into(),
+                    ..Default::default()
+                }],
+            }],
+            ..Default::default()
+        })
+        .unwrap();
+
+        let res = GlobalCraftsGetTool::run_with(
+            &conn,
+            xujing_db::DOMAIN_WORLDVIEW,
+            &[],
+            &["蒸汽世界观".into()],
+        )
+        .unwrap();
+        let data = res.data;
+        assert_eq!(data["count"].as_u64(), Some(1));
+        assert!(data["profile_note"].as_str().unwrap().contains("禁止照抄"));
+        assert_eq!(data["effects"][0]["profile"]["tags"][0].as_str(), Some("蒸汽"));
+        assert_eq!(
+            data["effects"][0]["variants"][0]["structure"].as_str(),
+            Some("序列升级")
+        );
+        // summary 须短于 80 字符，保证 format_tool_result 会附带完整 data 注入上下文
+        assert!(
+            res.summary.chars().count() < 80,
+            "summary 须短于 80 字符：{}",
+            res.summary
+        );
+    }
+
+    #[test]
+    fn global_crafts_get_omits_empty_profile() {
+        use xujing_db::{GcEffectInput, PendingGlobalEffectsUpdate};
+
+        let dir = tempdir().unwrap();
+        let path = dir.path().join("g2.db");
+        let conn = xujing_db::open_global_crafts_db_at(&path).unwrap();
+        let repo = xujing_db::GlobalCraftsRepo::new(&conn);
+        repo.commit_pending(&PendingGlobalEffectsUpdate {
+            source_path: "extractor/b.txt".into(),
+            source_title: "b".into(),
+            effects: vec![GcEffectInput {
+                name: "零叙述开篇".into(),
+                slug: String::new(),
+                when_to_use: "章首把读者丢进对话".into(),
+                prompt_block: "前几句全对话".into(),
+                domain: xujing_db::DOMAIN_PARAGRAPH_EFFECT.into(),
+                profile_json: String::new(),
+                variants: vec![],
+            }],
+            ..Default::default()
+        })
+        .unwrap();
+
+        let res = GlobalCraftsGetTool::run_with(
+            &conn,
+            xujing_db::DOMAIN_PARAGRAPH_EFFECT,
+            &[],
+            &["零叙述开篇".into()],
+        )
+        .unwrap();
+        assert_eq!(res.data["effects"][0].get("profile").is_none(), true);
+    }
+
+    #[test]
+    fn global_crafts_get_respects_max_slots() {
+        use super::global_crafts::GC_GET_MAX_SLOTS;
+        use xujing_db::{GcEffectInput, PendingGlobalEffectsUpdate};
+
+        let dir = tempdir().unwrap();
+        let path = dir.path().join("g3.db");
+        let conn = xujing_db::open_global_crafts_db_at(&path).unwrap();
+        let repo = xujing_db::GlobalCraftsRepo::new(&conn);
+        let mut effects = Vec::new();
+        let mut names = Vec::new();
+        for i in 0..9 {
+            let name = format!("世界观骨架{i}");
+            names.push(name.clone());
+            effects.push(GcEffectInput {
+                name: name.clone(),
+                slug: format!("wv-{i}"),
+                when_to_use: "长篇".into(),
+                prompt_block: "约束".into(),
+                domain: xujing_db::DOMAIN_WORLDVIEW.into(),
+                profile_json: format!(r#"{{"tags":["t{i}"]}}"#),
+                variants: vec![],
+            });
+        }
+        repo.commit_pending(&PendingGlobalEffectsUpdate {
+            source_path: "extractor/c.txt".into(),
+            source_title: "c".into(),
+            effects,
+            ..Default::default()
+        })
+        .unwrap();
+
+        let res = GlobalCraftsGetTool::run_with(
+            &conn,
+            xujing_db::DOMAIN_WORLDVIEW,
+            &[],
+            &names,
+        )
+        .unwrap();
+        assert_eq!(res.data["count"].as_u64(), Some(GC_GET_MAX_SLOTS as u64));
+        assert_eq!(res.data["effects"].as_array().unwrap().len(), GC_GET_MAX_SLOTS);
     }
 
     #[tokio::test]
@@ -103,6 +253,62 @@ mod tests {
             .unwrap();
         assert!(res.summary.contains("酒馆"));
         assert!(!res.summary.contains("SELECT"));
+    }
+
+    #[tokio::test]
+    async fn db_query_multi_term_or_matches() {
+        let dir = tempdir().unwrap();
+        let conn = open_db(&dir.path().join("t.db")).unwrap();
+        let repo = ProjectRepo::new(&conn);
+        let p = repo
+            .create_project("t", dir.path().to_str().unwrap())
+            .unwrap();
+        repo.insert_scene(
+            &p.id,
+            "废弃疗养院",
+            "D级新人副本，规则怪谈+密室生存",
+        )
+        .unwrap();
+        repo.insert_character(
+            &p.id,
+            "唐伟华",
+            "反派",
+            "玄阶老玩家，专带新人进本",
+        )
+        .unwrap();
+        let pid = p.id.clone();
+        drop(repo);
+        let tool = DbQueryTool::new(
+            Arc::new(Mutex::new(conn)),
+            pid,
+            Arc::new(Mutex::new("main".into())),
+        );
+        // 多关键词（空格分隔）任一分词命中即命中，不再整体子串匹配导致无匹配
+        let scenes = tool
+            .invoke(serde_json::json!({
+                "scope": "scenes",
+                "query": "废弃疗养院 D级 新人副本 规则"
+            }))
+            .await
+            .unwrap();
+        assert!(scenes.summary.contains("废弃疗养院"), "{}", scenes.summary);
+        let chars = tool
+            .invoke(serde_json::json!({
+                "scope": "characters",
+                "query": "唐伟华 玄阶 带新人"
+            }))
+            .await
+            .unwrap();
+        assert!(chars.summary.contains("唐伟华"), "{}", chars.summary);
+        // 无匹配仍保持原提示
+        let none = tool
+            .invoke(serde_json::json!({
+                "scope": "scenes",
+                "query": "不存在 的词"
+            }))
+            .await
+            .unwrap();
+        assert!(none.summary.contains("无匹配"), "{}", none.summary);
     }
 
     #[tokio::test]

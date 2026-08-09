@@ -2,6 +2,12 @@
 use super::*;
 
 
+/// global_crafts_get 单次最大读取卡数（ids+names 合计去重后）。
+pub(super) const GC_GET_MAX_SLOTS: usize = 8;
+/// global_crafts_list 单次目录拉取上限。
+pub(super) const GC_LIST_LIMIT_MAX: u64 = 200;
+
+
 /// 本机全局技法库：轻量目录（`global_crafts_list`）。
 pub struct GlobalCraftsListTool;
 
@@ -26,7 +32,7 @@ impl GlobalCraftsListTool {
             .get("limit")
             .and_then(|v| v.as_u64())
             .unwrap_or(80)
-            .clamp(1, 100) as usize;
+            .clamp(1, GC_LIST_LIMIT_MAX) as usize;
         (domain, q, limit)
     }
 }
@@ -38,7 +44,7 @@ impl Tool for GlobalCraftsListTool {
     }
 
     fn description(&self) -> &str {
-        "列出本机全局技法库目录（仅名称/摘要/variant 数）。强制：本章首次须无 q、limit=100 拉满目录，再从 items 挑短名单；禁止用 q 代替翻目录。"
+        "列出本机全局技法库目录（仅名称/摘要/variant 数）。强制：本章首次须无 q、limit=200 拉满目录，再从 items 挑短名单；禁止用 q 代替翻目录。"
     }
 
     fn schema(&self) -> Value {
@@ -55,7 +61,7 @@ impl Tool for GlobalCraftsListTool {
                 },
                 "limit": {
                     "type": "integer",
-                    "description": "返回条数上限；本章首次拉目录须 100（最大），默认 80"
+                    "description": "返回条数上限；本章首次拉目录须 200（最大），默认 80"
                 }
             }
         })
@@ -113,6 +119,112 @@ impl Tool for GlobalCraftsListTool {
 /// 本机全局技法库：按 id/name 读完整效果卡（`global_crafts_get`）。
 pub struct GlobalCraftsGetTool;
 
+/// 解析效果卡的 profile_json；空串/空对象/空数组/null 视为无结构化参考，返回 None。
+pub(super) fn parse_profile_json(raw: &str) -> Option<Value> {
+    let raw = raw.trim();
+    if raw.is_empty() {
+        return None;
+    }
+    let Ok(v) = serde_json::from_str::<Value>(raw) else {
+        return None;
+    };
+    match &v {
+        Value::Null => None,
+        Value::Object(m) if m.is_empty() => None,
+        Value::Array(a) if a.is_empty() => None,
+        Value::String(s) if s.trim().is_empty() => None,
+        _ => Some(v),
+    }
+}
+
+impl GlobalCraftsGetTool {
+    /// 查询 + 序列化完整卡（db 连接由调用方提供；invoke 打开默认库，测试可传临时库）。
+    pub(super) fn run_with(
+        conn: &Connection,
+        domain: &str,
+        ids: &[String],
+        names: &[String],
+    ) -> Result<ToolResult, ToolError> {
+        let repo = xujing_db::GlobalCraftsRepo::new(conn);
+
+        let mut found = repo
+            .get_effects_by_ids(domain, ids)
+            .map_err(|e| ToolError::Message(e.to_string()))?;
+        let by_name = repo
+            .get_effects_by_names(domain, names)
+            .map_err(|e| ToolError::Message(e.to_string()))?;
+        let mut seen: std::collections::HashSet<String> =
+            found.iter().map(|e| e.effect.id.clone()).collect();
+        for e in by_name {
+            if seen.insert(e.effect.id.clone()) {
+                found.push(e);
+            }
+        }
+        if found.len() > GC_GET_MAX_SLOTS {
+            found.truncate(GC_GET_MAX_SLOTS);
+        }
+
+        if found.is_empty() {
+            return Ok(ToolResult {
+                summary: format!("调用了 global_crafts_get · domain={domain} · 未命中"),
+                data: serde_json::json!({ "domain": domain, "count": 0, "effects": [] }),
+            });
+        }
+
+        let names_short: Vec<String> = found
+            .iter()
+            .take(3)
+            .map(|e| e.effect.name.clone())
+            .collect();
+
+        let effects_json: Vec<Value> = found
+            .iter()
+            .map(|e| {
+                let mut obj = serde_json::json!({
+                    "id": e.effect.id,
+                    "name": e.effect.name,
+                    "slug": e.effect.slug,
+                    "domain": e.effect.domain,
+                    "when_to_use": e.effect.when_to_use,
+                    "prompt_block": e.effect.prompt_block,
+                    "variants": e.variants.iter().map(|v| {
+                        let factors: Value = serde_json::from_str(&v.factors_json)
+                            .unwrap_or_else(|_| serde_json::json!([]));
+                        serde_json::json!({
+                            "label": v.label,
+                            "factors": factors,
+                            "structure": v.structure,
+                            "example_anon": v.example_anon,
+                            "fit": v.fit,
+                            "avoid": v.avoid,
+                        })
+                    }).collect::<Vec<_>>(),
+                });
+                // profile_json：结构化参考（如世界观骨架/角色池/爽点参数/卷结构卡）。
+                // 空卡省略；含专名/原文时仅作技法参考，禁止照抄。
+                if let Some(profile) = parse_profile_json(&e.effect.profile_json) {
+                    obj["profile"] = profile;
+                }
+                obj
+            })
+            .collect();
+
+        Ok(ToolResult {
+            summary: format!(
+                "调用了 global_crafts_get · domain={domain} · {} 条：{}",
+                found.len(),
+                names_short.join("；")
+            ),
+            data: serde_json::json!({
+                "domain": domain,
+                "count": found.len(),
+                "profile_note": "各卡 profile 为结构化参考（框架/参数/节奏），含专名与原文时禁止照抄，须改写为本项目内容。",
+                "effects": effects_json,
+            }),
+        })
+    }
+}
+
 #[async_trait]
 impl Tool for GlobalCraftsGetTool {
     fn name(&self) -> &str {
@@ -120,7 +232,7 @@ impl Tool for GlobalCraftsGetTool {
     }
 
     fn description(&self) -> &str {
-        "按 id 或 name 读取全局技法完整效果卡与 variants（含 structure）。须先完成无 q 的全目录 list，再从目录点名短名单（2～5）调用；禁止未 list 猜名；选定 1 个 structure 写入该场景。"
+        "按 id 或 name 读取全局技法完整效果卡与 variants（含 structure），并返回各卡 profile 结构化参考（世界观骨架/角色池/爽点参数/卷结构卡等）。须先完成无 q 的全目录 list，再从目录点名短名单（2～8）调用；一次可多读几张类似卡（同族/同类型）对照选型，上限内尽量给全；禁止未 list 猜名；选定 1 个 structure 写入该场景。profile 仅作结构/节奏参考，含专名或原文禁止照抄。"
     }
 
     fn schema(&self) -> Value {
@@ -134,12 +246,12 @@ impl Tool for GlobalCraftsGetTool {
                 "ids": {
                     "type": "array",
                     "items": { "type": "string" },
-                    "description": "效果卡 id 列表（可与 names 并用，合计去重后 1～5）"
+                    "description": "效果卡 id 列表（可与 names 并用，合计去重后 1～8）"
                 },
                 "names": {
                     "type": "array",
                     "items": { "type": "string" },
-                    "description": "效果卡名称列表（可与 ids 并用，合计去重后 1～5）"
+                    "description": "效果卡名称列表（可与 ids 并用，合计去重后 1～8）"
                 }
             }
         })
@@ -184,85 +296,18 @@ impl Tool for GlobalCraftsGetTool {
         let request_slots = ids.len() + names.len();
         if request_slots == 0 {
             return Err(ToolError::Message(
-                "global_crafts_get 须提供 ids 和/或 names（合计 1～5 条）".into(),
+                "global_crafts_get 须提供 ids 和/或 names（合计 1～8 条）".into(),
             ));
         }
-        if request_slots > 5 {
+        if request_slots > GC_GET_MAX_SLOTS {
             return Err(ToolError::Message(format!(
-                "global_crafts_get 单次最多 5 条（ids+names 合计），当前 {request_slots}"
+                "global_crafts_get 单次最多 {} 条（ids+names 合计），当前 {request_slots}",
+                GC_GET_MAX_SLOTS
             )));
         }
 
         let conn = xujing_db::open_global_crafts_db()
             .map_err(|e| ToolError::Message(format!("打开全局技法库失败：{e}")))?;
-        let repo = xujing_db::GlobalCraftsRepo::new(&conn);
-
-        let mut found = repo
-            .get_effects_by_ids(domain, &ids)
-            .map_err(|e| ToolError::Message(e.to_string()))?;
-        let by_name = repo
-            .get_effects_by_names(domain, &names)
-            .map_err(|e| ToolError::Message(e.to_string()))?;
-        let mut seen: std::collections::HashSet<String> =
-            found.iter().map(|e| e.effect.id.clone()).collect();
-        for e in by_name {
-            if seen.insert(e.effect.id.clone()) {
-                found.push(e);
-            }
-        }
-        if found.len() > 5 {
-            found.truncate(5);
-        }
-
-        if found.is_empty() {
-            return Ok(ToolResult {
-                summary: format!("调用了 global_crafts_get · domain={domain} · 未命中"),
-                data: serde_json::json!({ "domain": domain, "count": 0, "effects": [] }),
-            });
-        }
-
-        let titles: Vec<String> = found
-            .iter()
-            .map(|e| format!("{}·{}var", e.effect.name, e.variants.len()))
-            .collect();
-
-        let effects_json: Vec<Value> = found
-            .iter()
-            .map(|e| {
-                serde_json::json!({
-                    "id": e.effect.id,
-                    "name": e.effect.name,
-                    "slug": e.effect.slug,
-                    "domain": e.effect.domain,
-                    "when_to_use": e.effect.when_to_use,
-                    "prompt_block": e.effect.prompt_block,
-                    "variants": e.variants.iter().map(|v| {
-                        let factors: Value = serde_json::from_str(&v.factors_json)
-                            .unwrap_or_else(|_| serde_json::json!([]));
-                        serde_json::json!({
-                            "label": v.label,
-                            "factors": factors,
-                            "structure": v.structure,
-                            "example_anon": v.example_anon,
-                            "fit": v.fit,
-                            "avoid": v.avoid,
-                        })
-                    }).collect::<Vec<_>>(),
-                })
-            })
-            .collect();
-
-        Ok(ToolResult {
-            summary: format!(
-                "调用了 global_crafts_get · domain={domain} · {} 条：{}",
-                found.len(),
-                titles.join("；")
-            ),
-            data: serde_json::json!({
-                "domain": domain,
-                "count": found.len(),
-                "effects": effects_json,
-            }),
-        })
+        Self::run_with(&conn, domain, &ids, &names)
     }
 }

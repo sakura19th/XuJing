@@ -3,14 +3,16 @@
 【归类宜细】
 - 读者目标/章功能不同应拆卡；同名同义合并到已有 catalog slug。
 - 同一类型下有结构差异则多挂 variant。
+- 允许「设定导入章」等类型名（仍去专名）：专管新机制/规则/数值的戏内交付与读者解释落点。
 
 【已有全局章纲目录】
 {{ existing_catalog }}
 
 【合并规则】
-- 效果名写可迁移章类型（如「打脸闭环章」），不要写本书情节。
+- 效果名写可迁移章类型（如「打脸闭环章」「设定导入章」），不要写本书情节。
 - domain 固定 "chapter_outline"。
 - 去专名：example_anon / when_to_use / prompt_block / structure 禁止专名。
+- 设定导入类 variant 的 structure/prompt_block 须写清：信息交接阶段、规则可见方式、解释落点（主角理解/系统文本/对白），禁说明书旁白。
 - slug 用简短英文或拼音短横线；空则由系统按 name 生成。
 
 只输出一个合法 JSON：

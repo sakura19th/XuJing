@@ -308,6 +308,9 @@ pub struct ThreadGoalRuntime {
     pub last_audit_yellow_hints: Option<String>,
     #[serde(default)]
     pub suppress_nudge_done: bool,
+    /// 红灯修补未收敛（同一红项跨轮重复）→ 置位后停止自动修补，转用户介入。
+    #[serde(default)]
+    pub audit_fix_stalled: bool,
 }
 
 impl ThreadGoalRuntime {

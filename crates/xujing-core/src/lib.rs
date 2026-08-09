@@ -36,7 +36,7 @@ pub use config::{
 pub use craft::{
     craft_diff_summary, CraftExtractKind, CraftProfileRow, PendingCraftUpdate, WritingStyleCraft,
 };
-pub use drive::{DriveRuntime, DriveStage};
+pub use drive::{DriveRuntime, DriveStage, DRIVE_MAX_AUDIT_FIX_ROUNDS};
 pub use reverse_kind::ReverseKind;
 pub use evaluator::{EvaluationResult, Evaluator, NoopEvaluator};
 pub use lock::{CliLockInfo, LockError, ProjectLock, LOCK_FILENAME};

@@ -2,7 +2,7 @@
 
 use crate::chapter_outline::{
     auto_commit_domain, cancelled, default_templates_dir, normalize_extract_source,
-    parse_effects_merge, prepare_run_dir,
+    parse_effects_value, prepare_run_dir,
 };
 use crate::checkpoint::{load_checkpoint, write_checkpoint, ExtractCheckpoint, ExtractStage};
 use crate::chunk::{build_gc_analysis_units, derive_window_chars, soft_windows, ChunkOptions};
@@ -28,6 +28,12 @@ use xujing_templates::TemplateEngine;
 /// 箱内切窗阈值：超过该字符数的 TokenChunk 单元先切窗逐窗分析（约 2 万 token）。
 /// 装箱单元超过默认阈值时用 `soft_windows` 切窗逐窗分析（token 数，粗估 chars/4）。
 const DEFAULT_WINDOW_TOKENS: u32 = 80_000;
+/// fallback variant.factors 最多取 pool.tags 条数。
+const FALLBACK_TAG_FACTORS_CAP: usize = 24;
+/// fallback variant.structure 字符上限。
+const FALLBACK_STRUCTURE_CHARS: usize = 1_200;
+/// 确定性入库时追加到 notes 的标记（便于区分 LLM 合并卡 vs pool 直落）。
+const FALLBACK_POOL_NOTE: &str = "（全书 LLM 合并失败，已用累积骨架池确定性入库）";
 
 pub struct WorldviewExtractor {
     provider: Arc<dyn LlmProvider>,
@@ -344,11 +350,35 @@ impl WorldviewExtractor {
         emit_progress(&input.progress, ExtractProgress::Merging);
 
         let pool_slice: Vec<Value> = pool.clone().into_iter().collect();
-        let mut effects = self
-            .merge_book(&source_title, &forced_slug, &pool_slice, &input)
-            .await?;
+        let mut effects = if pool_slice.is_empty() {
+            // 真正空池：无骨架可合并，直接占位（不调 LLM）。
+            emit_progress(
+                &input.progress,
+                ExtractProgress::Stage {
+                    label: "世界观 · 骨架池为空，写入占位卡".into(),
+                },
+            );
+            vec![fallback_worldview_effect(
+                &source_title,
+                &forced_slug,
+                None,
+            )]
+        } else {
+            self.merge_book(&source_title, &forced_slug, &pool_slice, &input)
+                .await?
+        };
         if effects.is_empty() {
-            effects.push(fallback_worldview_effect(&source_title, &forced_slug, &pool_slice));
+            emit_progress(
+                &input.progress,
+                ExtractProgress::Stage {
+                    label: "世界观 · LLM 合并失败，使用骨架池确定性入库".into(),
+                },
+            );
+            effects.push(fallback_worldview_effect(
+                &source_title,
+                &forced_slug,
+                pool.as_ref(),
+            ));
         }
         for e in &mut effects {
             e.domain = DOMAIN_WORLDVIEW.into();
@@ -435,7 +465,8 @@ impl WorldviewExtractor {
     ) -> Result<Vec<GcEffectInput>, EvolutionError> {
         let deltas_json = serde_json::to_string_pretty(deltas).unwrap_or_else(|_| "[]".into());
         let user = self.render_merge(source_title, forced_slug, &deltas_json)?;
-        let raw = stream_collect(
+        // 与爽点对齐：重试 + 校验 effects 非空；仍失败返回空列表，由调用方 pool 确定性 fallback。
+        let value = stream_json_object_with_retry(
             self.provider.as_ref(),
             input.llm_for_merge(),
             "你只输出合法 JSON 对象，不要 markdown 围栏。",
@@ -443,9 +474,18 @@ impl WorldviewExtractor {
             &input.progress,
             input.cancel.as_ref(),
             "世界观合并",
+            Some(&|v: &Value| {
+                v.get("effects")
+                    .and_then(|c| c.as_array())
+                    .map(|a| !a.is_empty())
+                    .unwrap_or(false)
+            }),
         )
         .await?;
-        Ok(parse_effects_merge(&raw, DOMAIN_WORLDVIEW))
+        Ok(match value {
+            Some(v) => parse_effects_value(&v, DOMAIN_WORLDVIEW),
+            None => Vec::new(),
+        })
     }
 
     /// 每单元增量合并：用 LLM 把新单元 delta 合并进累积骨架池。
@@ -651,21 +691,157 @@ fn merge_anchors(acc: &mut serde_json::Map<String, Value>, v: &Value) {
     }
 }
 
-fn fallback_worldview_effect(title: &str, slug: &str, deltas: &[Value]) -> GcEffectInput {
-    let profile = json!({
-        "tags": [],
-        "deltas_count": deltas.len(),
-        "notes": "模型合并失败，保留原始 delta 数量提示",
-    });
+/// 从累积骨架池构造一书一卡（LLM 合并失败时的确定性路径；亦可用于从 `worldview_pool.json` 修复入库）。
+pub fn worldview_effect_from_pool(title: &str, slug: &str, pool: &Value) -> GcEffectInput {
+    fallback_worldview_effect(title, slug, Some(pool))
+}
+
+/// 全书 LLM 合并失败或空池时的确定性卡。
+/// - 有非空 object pool：把 pool 整段写入 profile_json，并生成一条「骨架摘要」variant。
+/// - 无 pool：仅占位，notes 说明无骨架可写（避免再产出「假成功」空壳）。
+fn fallback_worldview_effect(title: &str, slug: &str, pool: Option<&Value>) -> GcEffectInput {
+    let name = format!("{title}·世界观骨架");
+    let when_to_use = "本书设定约束".to_string();
+    let prompt_block = "写作时遵守已提取的世界观规则（去专名代号）".to_string();
+
+    let Some(pool) = pool.filter(|v| v.is_object() && !value_is_empty(v)) else {
+        let profile = json!({
+            "tags": [],
+            "notes": "骨架池为空或无效，无世界观可入库；请重跑提取",
+        });
+        return GcEffectInput {
+            name,
+            slug: slug.to_string(),
+            when_to_use,
+            prompt_block,
+            domain: DOMAIN_WORLDVIEW.into(),
+            profile_json: profile.to_string(),
+            variants: vec![GcVariantInput {
+                label: "骨架摘要".into(),
+                structure: "待重跑提取以生成完整世界观骨架".into(),
+                source_refs: "empty".into(),
+                ..Default::default()
+            }],
+        };
+    };
+
+    let mut profile = pool.clone();
+    append_fallback_pool_note(&mut profile);
+    let factors = pool_tags_as_factors(pool);
+    let structure = pool_structure_summary(pool);
+    let profile_json = serde_json::to_string(&profile).unwrap_or_else(|_| pool.to_string());
+
     GcEffectInput {
-        name: format!("{title}·世界观骨架"),
+        name,
         slug: slug.to_string(),
-        when_to_use: "本书设定约束".into(),
-        prompt_block: "写作时遵守已提取的世界观规则（去专名代号）".into(),
+        when_to_use,
+        prompt_block,
         domain: DOMAIN_WORLDVIEW.into(),
-        profile_json: profile.to_string(),
-        variants: vec![],
+        profile_json,
+        variants: vec![GcVariantInput {
+            label: "骨架摘要".into(),
+            factors,
+            structure,
+            source_refs: "pool".into(),
+            ..Default::default()
+        }],
     }
+}
+
+fn append_fallback_pool_note(profile: &mut Value) {
+    let Some(map) = profile.as_object_mut() else {
+        return;
+    };
+    let existing = map
+        .get("notes")
+        .and_then(|n| n.as_str())
+        .unwrap_or("")
+        .trim()
+        .to_string();
+    let notes = if existing.is_empty() {
+        FALLBACK_POOL_NOTE.to_string()
+    } else if existing.contains(FALLBACK_POOL_NOTE) {
+        existing
+    } else {
+        format!("{existing}\n{FALLBACK_POOL_NOTE}")
+    };
+    map.insert("notes".into(), Value::String(notes));
+}
+
+fn pool_tags_as_factors(pool: &Value) -> Vec<String> {
+    pool.get("tags")
+        .and_then(|t| t.as_array())
+        .map(|arr| {
+            arr.iter()
+                .filter_map(|x| x.as_str().map(|s| s.trim().to_string()))
+                .filter(|s| !s.is_empty())
+                .take(FALLBACK_TAG_FACTORS_CAP)
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+fn pool_structure_summary(pool: &Value) -> String {
+    let mut parts: Vec<String> = Vec::new();
+    if let Some(era) = pool.get("era").and_then(|v| v.as_str()).map(str::trim) {
+        if !era.is_empty() {
+            parts.push(format!("时代：{}", truncate_chars(era, 200)));
+        }
+    }
+    if let Some(space) = pool.get("space").and_then(|v| v.as_str()).map(str::trim) {
+        if !space.is_empty() {
+            parts.push(format!("空间：{}", truncate_chars(space, 200)));
+        }
+    }
+    if let Some(ps) = pool.get("power_system") {
+        if let Some(ty) = ps.get("type").and_then(|v| v.as_str()).map(str::trim) {
+            if !ty.is_empty() {
+                parts.push(format!("力量体系：{}", truncate_chars(ty, 160)));
+            }
+        }
+        if let Some(levels) = ps.get("levels").and_then(|v| v.as_array()) {
+            let names: Vec<&str> = levels
+                .iter()
+                .filter_map(|lv| {
+                    lv.get("name")
+                        .and_then(|n| n.as_str())
+                        .or_else(|| lv.as_str())
+                        .map(str::trim)
+                        .filter(|s| !s.is_empty())
+                })
+                .take(12)
+                .collect();
+            if !names.is_empty() {
+                parts.push(format!("层级：{}", names.join(" → ")));
+            }
+        }
+    }
+    if let Some(orgs) = pool.get("organizations").and_then(|v| v.as_array()) {
+        if !orgs.is_empty() {
+            parts.push(format!("势力数：{}", orgs.len()));
+        }
+    }
+    if let Some(rules) = pool.get("rule_bounds").and_then(|v| v.as_array()) {
+        if !rules.is_empty() {
+            parts.push(format!("规则边界：{} 条", rules.len()));
+        }
+    }
+    let s = if parts.is_empty() {
+        "（见 profile_json 完整骨架）".to_string()
+    } else {
+        parts.join("；")
+    };
+    truncate_chars(&s, FALLBACK_STRUCTURE_CHARS)
+}
+
+fn truncate_chars(s: &str, max: usize) -> String {
+    let n = s.chars().count();
+    if n <= max {
+        return s.to_string();
+    }
+    let mut out: String = s.chars().take(max.saturating_sub(1)).collect();
+    out.push('…');
+    out
 }
 
 /// 强制一书一卡一条「骨架摘要」：多条 variant 字段合并为一条。
@@ -1033,5 +1209,83 @@ mod tests {
         assert_eq!(folded["tags"], json!(["修仙", "克苏鲁"]));
         assert_eq!(folded["rule_bounds"], json!([{"rule": "规则一"}]));
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn fallback_with_pool_writes_full_profile() {
+        let pool = json!({
+            "tags": ["修仙", "魔道", "轮回"],
+            "era": "古典修仙时代",
+            "space": "九州与界天",
+            "power_system": {
+                "type": "炼气筑基金丹",
+                "levels": [{"name": "炼气"}, {"name": "筑基"}, {"name": "金丹"}]
+            },
+            "organizations": [
+                {"code": "势力甲", "type": "魔宗", "stance": "弱肉强食"},
+                {"code": "势力乙", "type": "佛门", "stance": "度化"}
+            ],
+            "rule_bounds": [{"rule": "因果可转嫁", "limit": "", "cost": ""}],
+            "notes": "增量骨架"
+        });
+        let e = fallback_worldview_effect("测书", "ce-shu.txt", Some(&pool));
+        assert_eq!(e.domain, DOMAIN_WORLDVIEW);
+        assert_eq!(e.slug, "ce-shu.txt");
+        assert!(e.name.contains("测书"));
+        let profile: Value = serde_json::from_str(&e.profile_json).expect("profile json");
+        assert_eq!(profile["tags"], json!(["修仙", "魔道", "轮回"]));
+        assert_eq!(profile["organizations"].as_array().map(|a| a.len()), Some(2));
+        let notes = profile["notes"].as_str().unwrap_or("");
+        assert!(notes.contains("增量骨架"), "应保留原 notes：{notes}");
+        assert!(
+            notes.contains(FALLBACK_POOL_NOTE),
+            "应追加确定性入库标记：{notes}"
+        );
+        assert_eq!(e.variants.len(), 1);
+        let v = &e.variants[0];
+        assert_eq!(v.label, "骨架摘要");
+        assert_eq!(v.source_refs, "pool");
+        assert_eq!(v.factors, vec!["修仙", "魔道", "轮回"]);
+        assert!(v.structure.contains("炼气筑基金丹") || v.structure.contains("炼气"));
+        assert!(v.structure.contains("势力数：2"));
+        assert!(!e.profile_json.contains("deltas_count"), "不得再写空壳 deltas_count");
+    }
+
+    #[test]
+    fn fallback_without_pool_is_placeholder_not_silent_shell() {
+        let e = fallback_worldview_effect("空书", "empty.txt", None);
+        assert_eq!(e.domain, DOMAIN_WORLDVIEW);
+        let profile: Value = serde_json::from_str(&e.profile_json).expect("profile json");
+        let notes = profile["notes"].as_str().unwrap_or("");
+        assert!(notes.contains("骨架池为空") || notes.contains("无世界观"), "{notes}");
+        assert_eq!(e.variants.len(), 1);
+        assert_eq!(e.variants[0].source_refs, "empty");
+        assert!(!e.variants[0].structure.is_empty());
+    }
+
+    #[test]
+    fn fallback_rejects_empty_object_pool() {
+        let e = fallback_worldview_effect("空对象", "o.txt", Some(&json!({})));
+        let profile: Value = serde_json::from_str(&e.profile_json).unwrap();
+        assert!(
+            profile["notes"]
+                .as_str()
+                .unwrap_or("")
+                .contains("骨架池为空"),
+            "{:?}",
+            profile["notes"]
+        );
+    }
+
+    #[tokio::test]
+    async fn merge_book_stub_returns_empty_for_pool_fallback() {
+        // Stub 默认非 JSON / 无 effects → 空列表，调用方走 pool fallback（不 Err 中断）
+        let ex = WorldviewExtractor::new(Arc::new(xujing_llm::StubProvider::new()));
+        let deltas = vec![json!({"tags": ["修仙"]})];
+        let out = ex
+            .merge_book("测书", "slug", &deltas, &stub_input())
+            .await
+            .expect("merge 失败应返回 Ok(空) 而非 Err");
+        assert!(out.is_empty(), "Stub 无合法 effects 时应为空：{out:?}");
     }
 }

@@ -141,6 +141,15 @@ mod tests {
             let out = eng.render(name, &ctx).unwrap_or_else(|e| panic!("{name}: {e}"));
             assert!(out.contains("零通融"), "{name} missing preamble");
             assert!(out.contains("自拟五维"), "{name} missing five dims");
+            // 防回归：自拟五维已降权为附加观察，禁止出现「五维拉红总评」指令
+            assert!(
+                !out.contains("自拟五维任一同红"),
+                "{name} 仍含五维拉红总评指令"
+            );
+            assert!(
+                !out.contains("疑点从红"),
+                "{name} 仍含疑点从红指令"
+            );
         }
     }
 
@@ -190,9 +199,94 @@ mod tests {
     }
 
     #[test]
+    fn audit_fix_nudge_forbids_suffix_and_requires_numeric_consistency() {
+        let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../templates");
+        let eng = TemplateEngine::from_dir(&dir).expect("load templates");
+        let ctx = json!({
+            "domain": "worldbuild",
+            "domain_label": "建设定",
+            "body_chapter_limit": "10",
+            "chapter_no": 1,
+            "item_title": "审计世界观",
+            "item_brief": "聚焦第一卷开篇所需",
+            "item_task": "",
+            "audit_excerpt": "总评：红灯",
+            "audit_mode": "strict",
+            "current_body": "（库中暂无旧稿正文。）",
+        });
+        let out = eng
+            .render("goal_nudge_audit_fix.jinja", &ctx)
+            .unwrap_or_else(|e| panic!("goal_nudge_audit_fix.jinja: {e}"));
+        // 防回归：修补写库禁「（审计修补版）」后缀，防 upsert 按 title 精确匹配失败新建双源条目
+        assert!(
+            out.contains("禁止加「（审计修补版）」等后缀"),
+            "建设定修补缺禁后缀指令: {out}"
+        );
+        assert!(
+            out.contains("双源漂移"),
+            "建设定修补缺双源漂移说明: {out}"
+        );
+        // 防回归：数值/公式自洽为全 domain 通用强制指令
+        assert!(
+            out.contains("数值/公式自洽"),
+            "缺数值自洽指令: {out}"
+        );
+    }
+
+    #[test]
     fn templates_include_plain_reader_level() {
         let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../templates");
         let eng = TemplateEngine::from_dir(&dir).expect("load templates");
+        let ctx = system_template_ctx();
+        for name in [
+            "body_system.jinja",
+            "polish_system.jinja",
+            "narrative_system.jinja",
+            "outline_system.jinja",
+            "worldbuild_system.jinja",
+            "character_system.jinja",
+            "shuangdian_system.jinja",
+            "editor_system.jinja",
+            "body_deai.jinja",
+            "body_revise_nudge.jinja",
+            "selection_revise.jinja",
+            "body_audit.jinja",
+            "editor_audit.jinja",
+            "model_compare_generate.jinja",
+            "extractor_writing_style_chapter_generate.jinja",
+            "extractor_writing_style_audit_score.jinja",
+        ] {
+            let out = eng.render(name, &ctx).unwrap_or_else(|e| panic!("{name}: {e}"));
+            assert!(
+                out.contains("读者程度") || out.contains("小学生"),
+                "{name} missing plain_reader_level"
+            );
+        }
+    }
+
+    #[test]
+    fn templates_include_creative_flare() {
+        let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../templates");
+        let eng = TemplateEngine::from_dir(&dir).expect("load templates");
+        let ctx = system_template_ctx();
+        for name in [
+            "body_system.jinja",
+            "drive_system.jinja",
+            "narrative_system.jinja",
+            "outline_system.jinja",
+            "worldbuild_system.jinja",
+            "character_system.jinja",
+            "shuangdian_system.jinja",
+        ] {
+            let out = eng.render(name, &ctx).unwrap_or_else(|e| panic!("{name}: {e}"));
+            assert!(
+                out.contains("创意发挥"),
+                "{name} missing creative_flare"
+            );
+        }
+    }
+
+    fn system_template_ctx() -> serde_json::Value {
         let mut map = serde_json::Map::new();
         for key in [
             "role_definition",
@@ -257,30 +351,6 @@ mod tests {
         map.insert("body_register_rules".into(), serde_json::json!([]));
         map.insert("positive_rules".into(), serde_json::json!([]));
         map.insert("do_not".into(), serde_json::json!([]));
-        let ctx = serde_json::Value::Object(map);
-        for name in [
-            "body_system.jinja",
-            "polish_system.jinja",
-            "narrative_system.jinja",
-            "outline_system.jinja",
-            "worldbuild_system.jinja",
-            "character_system.jinja",
-            "shuangdian_system.jinja",
-            "editor_system.jinja",
-            "body_deai.jinja",
-            "body_revise_nudge.jinja",
-            "selection_revise.jinja",
-            "body_audit.jinja",
-            "editor_audit.jinja",
-            "model_compare_generate.jinja",
-            "extractor_writing_style_chapter_generate.jinja",
-            "extractor_writing_style_audit_score.jinja",
-        ] {
-            let out = eng.render(name, &ctx).unwrap_or_else(|e| panic!("{name}: {e}"));
-            assert!(
-                out.contains("读者程度") || out.contains("小学生"),
-                "{name} missing plain_reader_level"
-            );
-        }
+        serde_json::Value::Object(map)
     }
 }

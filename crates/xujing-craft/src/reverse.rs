@@ -768,8 +768,18 @@ fn fallback_delta(kind: ReverseKind, idx: usize) -> Value {
                 "chapter_no": (idx + 1) as i64,
                 "beat_no": 1,
                 "function": "开场",
-                "summary": "占位 beat"
-            }]
+                "summary": "占位 beat",
+                "emotion": "",
+                "pace": "中",
+                "cause": null,
+                "conflict": null
+            }],
+            "hard_rules": [],
+            "causal_chain": [],
+            "foreshadows": [],
+            "terms": [],
+            "tone_channels": { "system_text": null, "character_inner": null },
+            "chapters": []
         }),
         ReverseKind::Character => json!({
             "characters": [{
@@ -825,7 +835,7 @@ fn fallback_system(kind: ReverseKind) -> &'static str {
             "你是卷纲逆向器。结果写入 reverse 蓝本表（outline_volume_chapter），不写世界卷纲。只输出一个合法 JSON：{volumes:[{volume_no,title,theme,role_in_book,core_conflict,development_arc,structure_json,cast_json,shuangdian_json,foreshadow_json,complete}], boundary_notes}。先续蓝本未完卷再开新卷；volume_no 沿用或 max+1；禁止 chapters；未完则 complete=false；volumes 按 volume_no 升序。禁止 markdown 围栏。"
         }
         ReverseKind::OutlineBeats => {
-            "你是细纲逆向器。结果写入 reverse 蓝本表（outline_beats），不写世界细纲。只输出一个合法 JSON：{beats:[{chapter_no,beat_no,function,summary}], chapters?:[...]}。beats 按 chapter_no+beat_no 升序。禁止 markdown 围栏。"
+            "你是细纲逆向器。结果写入 reverse 蓝本表（outline_beats），不写世界细纲。信息保真：专名/数值原样；原文缺省填 null+note，禁止自造。只输出一个合法 JSON：{beats:[{chapter_no,beat_no,function,summary,emotion,pace,cause,conflict}], hard_rules:[{rule,value,first_seen_at,verify,note?}], causal_chain:[{effect,causes,revealed_at}], foreshadows:[{item,planted_at,hint}], terms:[{name,kind}], tone_channels:{system_text,character_inner}, chapters?:[{chapter_no,volume_no,title,core_event,emotion_arc,ending_hook}]}。beats 按 chapter_no+beat_no 升序；ending_hook 须具体对象。禁止 markdown 围栏。"
         }
         ReverseKind::Character => {
             "你是人物逆向器。结果写入 reverse 蓝本表（character），不写世界 characters。只输出一个合法 JSON：{characters:[{name,tier,role,description,role_in_story,relation_to_protagonist,appearance,voice,drive,trauma,growth_arc,aliases}], relationships:[{from_name,to_name,relation_type,description}]}。对照蓝本 digest 归并别名；字符串禁用 ASCII 裸引号改用「」；禁止角色N占位。禁止 markdown 围栏。"
@@ -854,7 +864,7 @@ fn fallback_merge_system(kind: ReverseKind) -> &'static str {
             "你是卷纲蓝本合并器。输入 existing 与 delta。只输出完整 JSON：{volumes:[…], boundary_notes}。写入 reverse。按 title（短名）合并而非本段 volume_no；合并后按叙事顺序重编号 1..n；拼接 structure/cast；未完+续写则 complete=true；消费 boundary_notes；忽略 chapters；禁止丢卷、无依据删改与 markdown 围栏。"
         }
         ReverseKind::OutlineBeats => {
-            "你是细纲蓝本合并器。输入 existing 与 delta。只输出完整 JSON：{beats:[...]}。写入 reverse。按 chapter_no+beat_no 去重叠加并升序；禁止无依据删改与 markdown 围栏。"
+            "你是细纲蓝本合并器。输入 existing 与 delta。只输出完整 JSON（与 extract 同 schema）：{beats,hard_rules,causal_chain,foreshadows,terms,tone_channels,chapters}。写入 reverse。beats 按 chapter_no+beat_no 去重升序；hard_rules/terms/foreshadows 按键去重，数值冲突并列并 verify=冲突；causal_chain causes 并集；禁止无依据删改与 markdown 围栏。"
         }
         ReverseKind::Character => {
             "你是人物蓝本合并器。输入 existing 与 delta。只输出完整 JSON（含 appearance/voice/drive/trauma/growth_arc/aliases）。写入 reverse。按 canonical name+aliases 合并；保留已有非空深字段并入新增；禁止角色N占位、无依据删改与 markdown 围栏。"

@@ -37,6 +37,7 @@ mod tests {
                 inject_full_world_delta: true,
                 agent_id: "narrative".into(),
                 chapter_no: None,
+                outline_near: false,
             })
             .await
             .unwrap_err();

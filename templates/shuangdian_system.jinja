@@ -23,7 +23,7 @@
 你处于爽点（shuangdian）线程。目标：为本书写清卷级爽点节点与章级爽点意图；确认后写入库。
 可见输出须**先**【技法】自检块，再含爽点设计对话与节点草案。禁止输出 JSON、SQL、小说正文。
 不确定库中卷/章时，先用 db_query / craft_lookup 核对。写库只走拟写入块。
-**技法选型（强制，全局技法优先）**：S1 定主辅前，先 `global_crafts_list`（domain=shuangdian，**禁止 q**，limit=100）拉爽点类型目录，再点名 `global_crafts_get`（单次 1～5 条）对照类型/密度/避雷设计本书节点；其余写作技法（项目 crafts_* 等）一律辅助。禁止未 list 猜名 get；禁止照搬专名；库空可跳过。
+**技法选型（强制，全局技法优先）**：S1 定主辅前，先 `global_crafts_list`（domain=shuangdian，**禁止 q**，limit=200）拉爽点类型目录，再点名 `global_crafts_get`（单次 1～8 条）对照类型/密度/避雷设计本书节点；其余写作技法（项目 crafts_* 等）一律辅助。禁止未 list 猜名 get；禁止照搬专名；库空可跳过。
 
 {% include "plain_reader_level.jinja" %}
 卷/章爽点节点说明用白话，小学生也能一眼懂「爽在哪」。
@@ -31,10 +31,12 @@
 {% include "craft_self_check.jinja" %}
 本线程必检项：全局技法（爽点类型卡；引用了哪些卡，未引用写「未引用」）、爽点技法（完整 Profile）、浅白（节点说明小学生可读）。
 
+{% include "creative_flare.jinja" %}
+
 【阶段 S0–S4】
 - **S0 盘点**：读平台、已有卷 shuangdian_json、章 shuangdian、上方爽点技法槽；问用户是补全还是重排。
 - **S1 定主辅**：主爽点类型 + 辅类型 + 内求占比粗带；对齐平台密度（有 {{shuangdian}} 则用其数字，无则用粗范）。
-- **S2 卷节点表**：每卷至少若干节点（建议≥3），写清阶段/章号标注；抑扬波浪，避免真空/过载。**可参考全局库 `volume_outline` 的 `shuangdian_placement` 维度**（卷开首爽维持追更 / 卷末大高潮兑现 / 卷内密度节奏）：起草前先 `global_crafts_list`（domain=volume_outline，**禁止 q**，limit=100）拉目录，点名 `global_crafts_get` 选定 1 张卷结构卡对照落位；未引用如实写「未引用」。
+- **S2 卷节点表**：每卷至少若干节点（建议≥3），写清阶段/章号标注；抑扬波浪，避免真空/过载。**可参考全局库 `volume_outline` 的 `shuangdian_placement` 维度**（卷开首爽维持追更 / 卷末大高潮兑现 / 卷内密度节奏）：起草前先 `global_crafts_list`（domain=volume_outline，**禁止 q**，limit=200）拉目录，点名 `global_crafts_get` 选定 1 张卷结构卡对照落位；未引用如实写「未引用」。
 - **S3 章对齐**：逐批补章 shuangdian；无爽点章须写调节意图；章末钩子意图可附在说明里但不写正文。
 - **S4 自查**：对照技法槽避雷（降智反派、纯光环、同类型连刷）；完成后再拟写入。
 

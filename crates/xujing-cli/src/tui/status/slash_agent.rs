@@ -23,7 +23,9 @@ pub(crate) async fn handle_slash_agent(
             lines.push(sys("线程：shuangdian（爽点）"));
             lines.push(sys("线程：editor（编辑审定；写库仅统一入库轮）"));
             lines.push(sys("线程：polish（正文润色；微调或大改结构；技法+抗AI；确认入库）"));
-            lines.push(sys("线程：drive（正文驱动闭环；细纲门闩→正文门闩→采纳写库）"));
+            lines.push(sys(
+                "线程：drive（默认写章：细纲+技法→审细纲→db_query正文→审正文→采纳）",
+            ));
             for (id, title) in params.subagents.list() {
                 lines.push(sys(format!("线程：{id}（{title}）")));
             }
@@ -328,36 +330,33 @@ pub(crate) async fn handle_slash_agent(
                 lines.push(err("章号须 ≥ 1"));
                 return true;
             }
-            match set_writing_chapter(params, chapter_no) {
-                Ok(msg) => {
-                    params.status.agent_thread = "body".into();
-                    params.session_force_main = false;
-                    persist_agent_thread(params);
-                    push_sys_marker(params, lines, *turn, &msg);
-                }
-                Err(e) => lines.push(err(e)),
+            // 默认写章走 Drive 闭环（细纲→审计→db_query正文→采纳）
+            let brief = format!("写第{chapter_no}章");
+            if let Err(e) = begin_drive_chapter(
+                params,
+                chapter_no,
+                &brief,
+                None,
+                ui_mode,
+                lines,
+                turn,
+                &params.tools.clone(),
+                gen_tx,
+                follow_bottom,
+            ) {
+                lines.push(err(e));
             }
             return true;
         }
-        let already = params.status.agent_thread == "body";
-        params.status.agent_thread = "body".into();
-        params.session_force_main = false;
-        if let Ok(conn) = params.conn.lock() {
-            let repo = ProjectRepo::new(&conn);
-            let _ = repo.ensure_writing_state(&params.project_id);
-        }
-        persist_agent_thread(params);
-        if already {
-            lines.push(sys(
-                "当前已是 agent：body。可用 /write status、/write audit 或 /write <章号>。",
-            ));
-        } else {
-            push_sys_marker(
-                params,
-                lines,
-                *turn,
-                "已切换 agent → body · 先核对写作包，再出写作卡；或 /write <章号> 指定章节。",
-            );
+        // 空参/非数字：显示进度提示（不切入 body）
+        match writing_status_text(params) {
+            Ok(msg) => {
+                lines.push(sys(msg));
+                lines.push(sys(
+                    "默认写章：/write <章号> 走 Drive 闭环。自由正文用 /agent body；审计用 /write audit。",
+                ));
+            }
+            Err(e) => lines.push(err(e)),
         }
         return true;
     }

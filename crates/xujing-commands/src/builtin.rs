@@ -203,8 +203,18 @@ marker_cmd!(SaveCommand, "save", "显式保存会话元数据", "__SAVE__");
 marker_cmd!(SkipCommand, "skip", "延后建设定，进入主叙事", "__SKIP__");
 marker_cmd!(WorldbuildCommand, "worldbuild", "建设定进度/进入线程/audit", "__WORLDBUILD__");
 marker_cmd!(OutlineCommand, "outline", "大纲进度/进入线程/audit", "__OUTLINE__");
-marker_cmd!(WriteCommand, "write", "正文进度/指定章号/audit", "__WRITE__");
-marker_cmd!(DriveCommand, "drive", "Drive 闭环写章/指定章号", "__DRIVE__");
+marker_cmd!(
+    WriteCommand,
+    "write",
+    "默认写章 Drive：/write <章号>|status|audit",
+    "__WRITE__"
+);
+marker_cmd!(
+    DriveCommand,
+    "drive",
+    "Drive 写章（同 /write）：/drive <章号> [要求]",
+    "__DRIVE__"
+);
 marker_cmd!(MaintainCommand, "maintain", "库维护进度/进入线程/audit", "__MAINTAIN__");
 marker_cmd!(EditorCommand, "editor", "编辑审定/进入线程/audit", "__EDITOR__");
 marker_cmd!(GoalCommand, "goal", "跨域 Goal：交互确认编排", "__GOAL__");

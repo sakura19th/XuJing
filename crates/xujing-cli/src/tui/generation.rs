@@ -77,11 +77,7 @@ pub(crate) fn start_generation(
         params.agent.clone()
     };
     let assembler = params.assembler.clone();
-    let provider = params
-        .thread_providers
-        .get(&params.status.agent_thread)
-        .cloned()
-        .unwrap_or_else(|| params.provider.clone());
+    let (provider, sampling_override) = resolve_thread_provider(params);
     let tools = tools.clone();
     let tx = gen_tx.clone();
     let max_tool_rounds = params.max_tool_rounds;
@@ -94,7 +90,21 @@ pub(crate) fn start_generation(
         inject_full_world_delta: params.inject_full_world_delta,
         agent_id: params.status.agent_thread.clone(),
         chapter_no: None,
+        outline_near: outline_near_for_thread(params),
     };
+    // Drive：按阶段白名单与 agent tools 求交（正文 gen 仅 db_query，禁技法选型）
+    let tool_allowlist: Option<Vec<String>> =
+        if params.status.agent_thread == "drive" {
+            params.session_meta.drive.as_ref().map(|d| {
+                d.stage
+                    .allowed_tools()
+                    .iter()
+                    .map(|s| (*s).to_string())
+                    .collect()
+            })
+        } else {
+            None
+        };
 
     tokio::spawn(async move {
         let chunk_tx = tx.clone();
@@ -111,6 +121,8 @@ pub(crate) fn start_generation(
                 }
             }
         });
+        let allow_ref = tool_allowlist.as_deref();
+        let sampling_ref = sampling_override.as_ref();
         let result = agent
             .run_turn(
                 &text,
@@ -146,6 +158,8 @@ pub(crate) fn start_generation(
                         resp_rx.await.ok().flatten()
                     })
                 },
+                allow_ref,
+                sampling_ref,
             )
             .await;
         UiProgressBridge::global().clear();
@@ -553,6 +567,11 @@ pub(crate) async fn handle_gen_done(
                         ui_mode,
                         lines,
                         &turn_result.narrative,
+                        &turn_result.tool_summaries,
+                        turn,
+                        tools,
+                        gen_tx,
+                        follow_bottom,
                     ) {
                         drain_queue(queue, ui_mode, lines, turn, params, tools, gen_tx, follow_bottom);
                         return;
@@ -604,9 +623,34 @@ pub(crate) async fn handle_gen_done(
 
             match decision {
                 WritebackDecision::Auto => match do_commit(params, &mut pending, gen_turn) {
-                    Ok(msg) => {
-                        lines.push(sys(msg));
-                        if let Some(id) = params.goal_active_item_id.clone() {
+                    Ok(out) => {
+                        lines.push(sys(out.msg));
+                        let item_id = params.goal_active_item_id.clone();
+                        if out.body_failed {
+                            // 正文写库失败：不当作交付；计入交付失败（≤2 次后暂停）
+                            if goal_active(params) && item_id.is_some() {
+                                let paused = handle_goal_delivery_failure(
+                                    params,
+                                    lines,
+                                    gen_turn,
+                                    "正文写库失败（chapter_body 未入库）",
+                                    "上一轮 chapter_body 未成功入库（正文过短/解析为空/缺 outline_chapter_id）。本轮须重写并闭合【本轮拟写入】…【拟写入结束】。",
+                                );
+                                if paused {
+                                    drain_queue(
+                                        queue,
+                                        ui_mode,
+                                        lines,
+                                        turn,
+                                        params,
+                                        tools,
+                                        gen_tx,
+                                        follow_bottom,
+                                    );
+                                    return;
+                                }
+                            }
+                        } else if let Some(id) = item_id {
                             clear_goal_delivery_fail(params, &id);
                         }
                         if params.editor_fix_phase == EditorFixPhase::Writing {

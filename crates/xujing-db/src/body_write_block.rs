@@ -91,11 +91,23 @@ fn split_entries(block: &str) -> Vec<String> {
     entries
 }
 
+/// 多行字面量（`body: |` / `body: >`）的结束字段白名单。
+/// 只有这些**顶格**字段会终止字面量；正文里的 `title:`/`---` 等一律并入 body，
+/// 防止正文首行 `title: 黄昏入盘` 把 body 截断成空串（历史「正文过短」假失败）。
+const LITERAL_END_KEYS: &[&str] = &[
+    "entity",
+    "status",
+    "word_count",
+    "audit_json",
+    "writing_card_json",
+];
+
 fn parse_kv_fields(entry: &str) -> (Option<String>, serde_json::Map<String, serde_json::Value>) {
     let mut entity: Option<String> = None;
     let mut map = serde_json::Map::new();
     let mut current_key: Option<String> = None;
     let mut current_val = String::new();
+    let mut in_literal = false;
 
     let flush = |key: &mut Option<String>,
                  val: &mut String,
@@ -110,7 +122,7 @@ fn parse_kv_fields(entry: &str) -> (Option<String>, serde_json::Map<String, serd
                 map.insert(k, serde_json::Value::String(v));
                 return;
             }
-            // YAML-ish `|` 仅作多行标记
+            // YAML-ish `|`/`>` 仅作多行标记；残留时清空兜底
             if v == "|" || v == ">" {
                 v.clear();
             }
@@ -129,6 +141,37 @@ fn parse_kv_fields(entry: &str) -> (Option<String>, serde_json::Map<String, serd
 
     for line in entry.lines() {
         let trimmed = line.trim_end();
+
+        if in_literal {
+            let indent = trimmed.len() - trimmed.trim_start().len();
+            let ender = if indent == 0 {
+                split_key_value(trimmed).and_then(|(k, _)| {
+                    let kl = k.to_ascii_lowercase();
+                    LITERAL_END_KEYS.contains(&kl.as_str()).then_some(kl)
+                })
+            } else {
+                None
+            };
+            if let Some(k) = ender {
+                flush(&mut current_key, &mut current_val, &mut map);
+                in_literal = false;
+                let rest = split_key_value(trimmed).map(|(_, r)| r).unwrap_or("");
+                if k == "entity" {
+                    entity = Some(normalize_entity(rest));
+                    current_key = None;
+                } else {
+                    current_key = Some(k);
+                    current_val = rest.to_string();
+                }
+                continue;
+            }
+            if !current_val.is_empty() {
+                current_val.push('\n');
+            }
+            current_val.push_str(trimmed.trim_start());
+            continue;
+        }
+
         if let Some((key, rest)) = split_key_value(trimmed) {
             let key_l = key.to_ascii_lowercase();
             if key_l == "entity" {
@@ -139,7 +182,13 @@ fn parse_kv_fields(entry: &str) -> (Option<String>, serde_json::Map<String, serd
             }
             flush(&mut current_key, &mut current_val, &mut map);
             current_key = Some(key_l);
-            current_val = rest.to_string();
+            let r = rest.trim();
+            if r == "|" || r == ">" {
+                in_literal = true;
+                current_val.clear();
+            } else {
+                current_val = rest.to_string();
+            }
         } else if current_key.is_some() {
             if !current_val.is_empty() {
                 current_val.push('\n');
@@ -331,5 +380,55 @@ source_chapter_no: 2
             "accepted"
         );
         assert_eq!(sc.changes[0].payload["word_count"].as_i64().unwrap(), 120);
+    }
+
+    #[test]
+    fn prose_header_title_line_does_not_truncate_body() {
+        // 采纳轮模型把整段【正文】稿（含 title 头与 --- 分隔）抄进 body 的形态：
+        // body 内顶格 `title:`/`---` 不得把 body 截断成空串，否则写库报「正文过短」。
+        let narrative = r#"确认入库。
+
+【本轮拟写入】
+条目 1
+entity: chapter_body
+outline_chapter_id: oc-1
+doc_id: doc-1
+chapter_no: 1
+title: 黄昏入盘
+body: |
+  title: 黄昏入盘
+  ---
+  肺里全是一股焦糊的粉尘味，安全气囊的碎屑还沾在脸上。胸口沉得抬不起气，吸气只到嗓子眼。
+  急救人员的喊声隔着一层水膜般朦胧传来。苏晚凭着急诊科医生的本能想要抬手，手腕和胸口却被固定带死死勒住。
+status: accepted
+word_count: 1500
+
+条目 2
+entity: character_state
+name: 苏晚
+current_state: 初次濒死首拉进入轮回盘，身处D级废弃疗养院副本
+【拟写入结束】
+"#;
+        let sc = parse_body_write_block(narrative);
+        assert_eq!(sc.changes.len(), 2);
+        let ch = &sc.changes[0];
+        assert_eq!(ch.entity, "chapter_body");
+        let body = ch.payload["body"].as_str().unwrap();
+        assert!(
+            body.contains("肺里全是一股焦糊的粉尘味"),
+            "body 被 title 头截断: {body:?}"
+        );
+        assert!(
+            body.chars().count() >= 80,
+            "body 应保留完整正文（库门槛 80 字）: {body:?}"
+        );
+        assert_eq!(
+            ch.payload["title"].as_str().unwrap(),
+            "黄昏入盘",
+            "外层短名 title 不应被 body 内 title 覆盖"
+        );
+        assert_eq!(ch.payload["word_count"].as_i64().unwrap(), 1500);
+        assert_eq!(sc.changes[1].entity, "character_state");
+        assert_eq!(sc.changes[1].payload["name"].as_str().unwrap(), "苏晚");
     }
 }

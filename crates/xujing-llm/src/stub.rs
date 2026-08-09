@@ -203,7 +203,7 @@ impl LlmProvider for StubProvider {
         {
             if last.contains("审计官") || last.contains("suggest_pass") {
                 return Ok(LlmCompleteResult {
-                    content: r#"{"overall":8,"suggest_pass":true,"scores":{"功能占比":8,"章内起承转合":8,"角色在场":7,"callback":7,"节奏因果":7,"档案完备":8},"hard_fails":[],"strengths":["功能占比合规"],"fix_actions":[],"comment":"Stub细纲审计通过"}"#.into(),
+                    content: r#"{"overall":8,"suggest_pass":true,"scores":{"功能占比":8,"章内起承转合":8,"角色在场":7,"callback":7,"节奏因果":7,"档案完备":8,"信息保真":8},"hard_fails":[],"strengths":["功能占比合规"],"fix_actions":[],"comment":"Stub细纲审计通过"}"#.into(),
                     tool_calls: vec![],
                     finish_reason: Some("stop".into()),
                 });
@@ -216,7 +216,7 @@ impl LlmProvider for StubProvider {
                 });
             }
             return Ok(LlmCompleteResult {
-                content: r#"{"one_liner":"Stub·细纲场景功能清晰","style_path":"细纲·场景功能型","beats_per_chapter":{"min":3,"max":5,"head_tail_hook":true},"beat_functions":{"plot_advance":"30-40%","character":"20-30%","foreshadow":"10-15%","shuangdian":"15-25%","pace_relief":"5-10%"},"qichengzhuanhe_in_chapter":{"起":"开场钩子","承":"加压/信息","转":"反转或兑现","合":"章末钩子","do":[],"dont":[]},"fields":{"function":"必填","summary":"100字内","dialogue":"可空","description_focus":"环境/动作","pace":"快|中|慢","word_estimate":"估字","emotion_beat":"情绪点","foreshadow_action":"埋设|回声|回收|无"},"cast_on_beat":{"max_onstage":4,"protagonist_absent_ok_when":"信息投放","major_drives_conflict":true,"minor_reacts":true},"callback_on_beat":{"actions":["埋设","回声","回收"],"same_chapter_overload":false,"notes":[]},"dialogue_vs_description":{"dialogue_ratio_hint":"按文风","rules":[]},"pace_mix":{"fast":"40%","mid":"40%","slow":"20%","forbid":["三连慢","无因果然后串联"]},"do":["3-5 beats"],"dont":["纯说明文"],"taboos":["禁止专名"],"prompt_block":"每章3–5 beat；功能占比对齐；章内起承转合；标注埋设/回声/回收；禁止三连慢。","examples":[]}"#.into(),
+                content: r#"{"one_liner":"Stub·细纲场景功能清晰","style_path":"细纲·场景功能型","beats_per_chapter":{"min":3,"max":5,"head_tail_hook":true},"beat_functions":{"plot_advance":"30-40%","character":"20-30%","foreshadow":"10-15%","shuangdian":"15-25%","pace_relief":"5-10%"},"qichengzhuanhe_in_chapter":{"起":"开场钩子","承":"加压/信息","转":"反转或兑现","合":"章末钩子","do":[],"dont":[]},"fields":{"function":"必填","summary":"100字内","dialogue":"可空","description_focus":"环境/动作","pace":"快|中|慢","word_estimate":"估字","emotion_beat":"情绪点","foreshadow_action":"埋设|回声|回收|无","cause":"前提因可空"},"cast_on_beat":{"max_onstage":4,"protagonist_absent_ok_when":"信息投放","major_drives_conflict":true,"minor_reacts":true},"callback_on_beat":{"actions":["埋设","回声","回收"],"same_chapter_overload":false,"notes":[]},"dialogue_vs_description":{"dialogue_ratio_hint":"按文风","rules":[]},"pace_mix":{"fast":"40%","mid":"40%","slow":"20%","forbid":["三连慢","无因果然后串联"]},"information_fidelity":{"hard_rules":"beat内新规则/数值原值进summary","unwritten_value_rule":"缺省处占位标注禁止自造","causal_required":"死亡/失败/反转须有前置因","tone_dual":"系统文本与主角吐槽分轨"},"do":["3-5 beats"],"dont":["纯说明文"],"taboos":["禁止专名","禁止AI自造数值","禁止抹平因果链"],"prompt_block":"每章3–5 beat；功能占比对齐；章内起承转合；标注埋设/回声/回收；禁止三连慢。设定保真：规则数值原值交付，缺省占位不可自造；转折须有前置因；系统与吐槽分轨。","examples":[]}"#.into(),
                 tool_calls: vec![],
                 finish_reason: Some("stop".into()),
             });

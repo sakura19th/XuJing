@@ -87,9 +87,101 @@ pub fn render_drive_beats_audit_revise(
         "drive_beats_audit_revise.jinja",
         &ctx,
         format!(
-            "【drive · 按审计改细纲 · 第{chapter_no}章】\n审计：\n{audit_report}\n原稿：\n{beats_draft}\n请同轮改出完整细纲。"
+            "【drive · 按审计改细纲 · 第{chapter_no}章】\n审计：\n{audit_report}\n原稿：\n{beats_draft}\n请按建议改出完整细纲（勿再调审计）。"
         ),
     )
+}
+
+/// 从细纲草稿抽取 lock_terms 清单。
+/// 解析 `lock_terms:` 块行（`- 条目`）；块结束于 causal_notes/tone_hint/beats/ending_hook 等顶层字段。
+/// 无 lock_terms 块时回退抓取 `「」` 引号短语。
+pub fn extract_lock_terms(beats_draft: &str) -> Vec<String> {
+    const MAX_TERM: usize = 24;
+    let mut out: Vec<String> = Vec::new();
+    let mut in_block = false;
+    for line in beats_draft.lines() {
+        let t = line.trim();
+        if let Some(rest) = t.strip_prefix("lock_terms:") {
+            in_block = true;
+            let item = rest.trim().trim_start_matches('-').trim().to_string();
+            if !item.is_empty() && item.chars().count() <= MAX_TERM {
+                out.push(item);
+            }
+            continue;
+        }
+        if in_block {
+            if t.is_empty() {
+                continue;
+            }
+            let top_field = [
+                "causal_notes", "tone_hint", "beats", "ending_hook", "hard_rules",
+                "chapter_no", "title",
+            ]
+            .iter()
+            .any(|k| t.starts_with(k));
+            if t.contains(':') && top_field {
+                in_block = false;
+                continue;
+            }
+            let item = t.trim_start_matches('-').trim().to_string();
+            if !item.is_empty() && item.chars().count() <= MAX_TERM {
+                out.push(item);
+            }
+        }
+    }
+    if out.is_empty() {
+        let mut seen: Vec<String> = Vec::new();
+        for (i, c) in beats_draft.char_indices() {
+            if c != '「' {
+                continue;
+            }
+            let rest = &beats_draft[i + c.len_utf8()..];
+            if let Some(end) = rest.find('」') {
+                let p = rest[..end].trim().to_string();
+                if !p.is_empty()
+                    && p.chars().count() <= MAX_TERM
+                    && !seen.iter().any(|x| x == &p)
+                {
+                    seen.push(p.clone());
+                    out.push(p);
+                }
+            }
+        }
+    }
+    out
+}
+
+/// 渲染锁字清单 prompt 块（空列表返回空串）。
+pub fn render_lock_terms_block(lock_terms: &[String]) -> String {
+    if lock_terms.is_empty() {
+        return String::new();
+    }
+    let items: Vec<&str> = lock_terms.iter().map(|s| s.as_str()).collect();
+    format!("- {}", items.join("\n- "))
+}
+
+/// 校验细纲草稿结构：须含【细纲】块、编号 beats（`beats:` 或数字行）、ending_hook 行。
+/// 返回 Err(原因) 说明缺什么。
+pub fn validate_beats_draft(draft: &str) -> Result<(), String> {
+    if !draft.contains("【细纲】") {
+        return Err("缺【细纲】标记".into());
+    }
+    let has_beats = draft.lines().any(|l| {
+        let t = l.trim();
+        t.starts_with("beats:")
+            || t.starts_with("beats：")
+            || t.chars().next().is_some_and(|c| c.is_ascii_digit())
+    });
+    if !has_beats {
+        return Err("无编号 beats 条目".into());
+    }
+    let has_hook = draft
+        .lines()
+        .any(|l| l.trim().starts_with("ending_hook:") || l.trim().starts_with("ending_hook："));
+    if !has_hook {
+        return Err("缺 ending_hook 行".into());
+    }
+    Ok(())
 }
 
 pub fn render_drive_prose_gen(
@@ -97,18 +189,21 @@ pub fn render_drive_prose_gen(
     chapter_no: i64,
     brief: &str,
     beats_draft: &str,
+    lock_terms: &[String],
 ) -> String {
     let ctx = json!({
         "chapter_no": chapter_no,
         "brief": brief,
         "beats_draft": beats_draft,
+        "lock_terms_block": render_lock_terms_block(lock_terms),
     });
     render_named(
         project_root,
         "drive_prose_gen.jinja",
         &ctx,
         format!(
-            "【drive · 生成第{chapter_no}章正文】\n要求：{brief}\n细纲：\n{beats_draft}\n请输出【正文】。禁止拟写入。"
+            "【drive · 生成第{chapter_no}章正文】\n要求：{brief}\n细纲：\n{beats_draft}\n{}本轮 tools 仅 db_query：可查库核对设定硬锁，禁技法选型；禁自造缺省。请输出【正文】。禁止拟写入。",
+            lock_terms_fallback(lock_terms),
         ),
     )
 }
@@ -119,19 +214,22 @@ pub fn render_drive_prose_revise(
     revise_note: &str,
     prose_draft: &str,
     last_audit: &str,
+    lock_terms: &[String],
 ) -> String {
     let ctx = json!({
         "chapter_no": chapter_no,
         "revise_note": revise_note,
         "prose_draft": prose_draft,
         "last_audit": last_audit,
+        "lock_terms_block": render_lock_terms_block(lock_terms),
     });
     render_named(
         project_root,
         "drive_prose_revise.jinja",
         &ctx,
         format!(
-            "【drive · 修改第{chapter_no}章正文】\n意见：{revise_note}\n原稿：\n{prose_draft}\n请【修改】+【正文】。禁止拟写入。"
+            "【drive · 修改第{chapter_no}章正文】\n意见：{revise_note}\n原稿：\n{prose_draft}\n{}本轮 tools 仅 db_query：可查库核对设定硬锁，禁技法选型。请【修改】+【正文】。禁止拟写入。",
+            lock_terms_fallback(lock_terms),
         ),
     )
 }
@@ -141,20 +239,33 @@ pub fn render_drive_prose_audit_revise(
     chapter_no: i64,
     audit_report: &str,
     prose_draft: &str,
+    lock_terms: &[String],
 ) -> String {
     let ctx = json!({
         "chapter_no": chapter_no,
         "audit_report": audit_report,
         "prose_draft": prose_draft,
+        "lock_terms_block": render_lock_terms_block(lock_terms),
     });
     render_named(
         project_root,
         "drive_prose_audit_revise.jinja",
         &ctx,
         format!(
-            "【drive · 按审计改正文 · 第{chapter_no}章】\n审计：\n{audit_report}\n原稿：\n{prose_draft}\n请同轮改稿。"
+            "【drive · 按审计改正文 · 第{chapter_no}章】\n审计：\n{audit_report}\n原稿：\n{prose_draft}\n{}本轮 tools 仅 db_query：可查库核对设定硬锁，禁技法选型。请【修改】+完整【正文】（勿再调审计）。",
+            lock_terms_fallback(lock_terms),
         ),
     )
+}
+
+/// 锁字 fallback 文案（模板缺失时兜底）。
+fn lock_terms_fallback(lock_terms: &[String]) -> String {
+    let b = render_lock_terms_block(lock_terms);
+    if b.is_empty() {
+        String::new()
+    } else {
+        format!("【锁字 · 必须原字兑现，禁近义改写】\n{b}\n\n")
+    }
 }
 
 pub fn render_drive_accept(
@@ -234,6 +345,45 @@ pub fn parse_drive_title(beats_or_prose: &str) -> Option<String> {
     None
 }
 
+/// 从【正文】草稿拆出 (短名 title, 纯正文)。
+///
+/// 草稿形态：`【正文】` → `title: <短名>` → `---` → `<正文>` → `【正文结束】`。
+/// 返回值 `body` **不含** title 头与 `---` 分隔，可直接写入 `chapter_body.body`；
+/// title 为空时由调用方回退到细纲 title。
+pub fn split_prose_draft(prose_draft: &str) -> (String, String) {
+    let mut title = String::new();
+    let mut body = String::new();
+    let mut after_sep = false;
+    for raw in prose_draft.lines() {
+        let line = raw.trim_end();
+        let t = line.trim();
+        if t == "【正文】" || t == "【正文结束】" {
+            continue;
+        }
+        if !after_sep {
+            if let Some(rest) = t
+                .strip_prefix("title:")
+                .or_else(|| t.strip_prefix("title："))
+            {
+                let tl = rest.trim().trim_matches('"').trim();
+                if !tl.is_empty() {
+                    title = tl.to_string();
+                }
+                continue;
+            }
+            if t == "---" {
+                after_sep = true;
+                continue;
+            }
+        }
+        if !body.is_empty() {
+            body.push('\n');
+        }
+        body.push_str(line);
+    }
+    (title, body)
+}
+
 /// 将细纲草稿拆成 beats 条目（编号行），供 upsert。
 pub fn parse_drive_beat_summaries(beats_draft: &str) -> Vec<(i64, String)> {
     let mut out = Vec::new();
@@ -309,5 +459,56 @@ mod tests {
         let v = parse_drive_beat_summaries(d);
         assert_eq!(v.len(), 2);
         assert_eq!(v[0].1, "开场冲突");
+    }
+
+    #[test]
+    fn lock_terms_from_block() {
+        let d = "【细纲】\nlock_terms:\n- 勿应声\n- 灵源值 30/30\nbeats:\n1. 出场\nending_hook: 石灯\n【细纲结束】";
+        let v = extract_lock_terms(d);
+        assert_eq!(v, vec!["勿应声".to_string(), "灵源值 30/30".to_string()]);
+    }
+
+    #[test]
+    fn lock_terms_fallback_to_quotes() {
+        let d = "【细纲】\nbeats:\n1. 触碰「规则之眼」\nending_hook: 石灯\n【细纲结束】";
+        let v = extract_lock_terms(d);
+        assert!(v.contains(&"规则之眼".to_string()));
+    }
+
+    #[test]
+    fn lock_terms_blank_when_none() {
+        let d = "【细纲】\nbeats:\n1. 出场\nending_hook: 石灯\n【细纲结束】";
+        assert!(extract_lock_terms(d).is_empty());
+    }
+
+    #[test]
+    fn validate_beats_ok_and_reject() {
+        let ok = "【细纲】\nbeats:\n1. 出场\nending_hook: 石灯\n【细纲结束】";
+        assert!(validate_beats_draft(ok).is_ok());
+        assert!(validate_beats_draft("没有标记").is_err());
+        let no_beats = "【细纲】\ntitle: 开场\nending_hook: 石灯\n【细纲结束】";
+        assert!(validate_beats_draft(no_beats).is_err());
+        let no_hook = "【细纲】\nbeats:\n1. 出场\n【细纲结束】";
+        assert!(validate_beats_draft(no_hook).is_err());
+    }
+
+    #[test]
+    fn split_prose_draft_strips_title_and_sep() {
+        let draft = "【正文】\ntitle: 黄昏入盘\n---\n肺里全是一股焦糊的粉尘味，安全气囊的碎屑还沾在脸上。\n\n她睁开眼。\n【正文结束】";
+        let (title, body) = split_prose_draft(draft);
+        assert_eq!(title, "黄昏入盘");
+        assert!(body.contains("肺里全是一股焦糊的粉尘味"));
+        assert!(body.contains("她睁开眼。"));
+        assert!(!body.contains("title:"), "body 不应含 title 头: {body:?}");
+        assert!(!body.contains("---"), "body 不应含分隔: {body:?}");
+        assert!(!body.contains("【正文"), "body 不应含标记: {body:?}");
+    }
+
+    #[test]
+    fn split_prose_draft_empty_title_fallback() {
+        let draft = "【正文】\n---\n她推开门。\n【正文结束】";
+        let (title, body) = split_prose_draft(draft);
+        assert!(title.is_empty());
+        assert_eq!(body.trim(), "她推开门。");
     }
 }

@@ -31,7 +31,7 @@ pub use chunk::{
 };
 pub use custom::{custom_title, design_extract_schema, schema_summary_line, CustomCraftExtractor};
 pub use chapter_outline::ChapterOutlineExtractor;
-pub use character_case::CharacterCaseExtractor;
+pub use character_case::{character_case_effect_from_pool, CharacterCaseExtractor};
 pub use gc_meta::{load_gc_run_meta, GcRunMeta};
 pub use global_merge::{
     default_templates_engine, propose_effects_merge, EffectsMergeCluster, EffectsMergeProposal,
@@ -42,8 +42,8 @@ pub use outline::{
 };
 pub use paragraph_effect::{
     global_effects_auto_commit_summary, global_effects_confirm_summary,
-    load_paragraph_effect_pending, ParagraphEffectExtractResult, ParagraphEffectExtractor,
-    PeAutoCommitTotals,
+    has_fallback_degraded, load_paragraph_effect_pending, ParagraphEffectExtractResult,
+    ParagraphEffectExtractor, PeAutoCommitTotals,
 };
 pub use registry::EvolutionRegistry;
 /// 世界逆向提取器（切段 + 每段 merge）。
@@ -56,7 +56,7 @@ pub use strategy::{
     ExtractProgress, ExtractUnitMode, NoopEvolution, StageLlm,
 };
 pub use volume_outline::VolumeOutlineExtractor;
-pub use worldview::WorldviewExtractor;
+pub use worldview::{worldview_effect_from_pool, WorldviewExtractor};
 pub use writing_style::{
     audit_report_summary, audit_report_summary_for, default_craft_types, list_extractor_novels,
     load_craft_types, load_ui_pending, normalize_extract_source, parse_crafts_json,

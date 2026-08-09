@@ -438,7 +438,9 @@ async fn finish_run(
     let (_, main_prov) =
         llm_setup::resolve_agent_llm(&llm, "main", &mut agent_cfg, &mut provider_cache)?;
     thread_providers.insert("main".into(), main_prov);
-    let agent = agents.create(agent_cfg).context("create narrative agent")?;
+    let agent = agents
+        .create(agent_cfg, project_root.clone())
+        .context("create narrative agent")?;
 
     let mut wb_cfg = AgentConfig::load_first(&[
         project_root.join("config").join("worldbuild_agent.json"),
@@ -457,7 +459,7 @@ async fn finish_run(
         llm_setup::resolve_agent_llm(&llm, "worldbuild", &mut wb_cfg, &mut provider_cache)?;
     thread_providers.insert("worldbuild".into(), wb_prov);
     let worldbuild_agent = agents
-        .create(wb_cfg)
+        .create(wb_cfg, project_root.clone())
         .context("create worldbuild agent")?;
 
     let mut outline_cfg = AgentConfig::load_first(&[
@@ -477,7 +479,7 @@ async fn finish_run(
         llm_setup::resolve_agent_llm(&llm, "outline", &mut outline_cfg, &mut provider_cache)?;
     thread_providers.insert("outline".into(), ol_prov);
     let outline_agent = agents
-        .create(outline_cfg)
+        .create(outline_cfg, project_root.clone())
         .context("create outline agent")?;
 
     let mut body_cfg = AgentConfig::load_first(&[
@@ -496,7 +498,9 @@ async fn finish_run(
     let (_, body_prov) =
         llm_setup::resolve_agent_llm(&llm, "body", &mut body_cfg, &mut provider_cache)?;
     thread_providers.insert("body".into(), body_prov);
-    let body_agent = agents.create(body_cfg).context("create body agent")?;
+    let body_agent = agents
+        .create(body_cfg, project_root.clone())
+        .context("create body agent")?;
 
     let mut maintain_cfg = AgentConfig::load_first(&[
         project_root.join("config").join("maintain_agent.json"),
@@ -516,7 +520,7 @@ async fn finish_run(
         llm_setup::resolve_agent_llm(&llm, "maintain", &mut maintain_cfg, &mut provider_cache)?;
     thread_providers.insert("maintain".into(), mt_prov);
     let maintain_agent = agents
-        .create(maintain_cfg)
+        .create(maintain_cfg, project_root.clone())
         .context("create maintain agent")?;
 
     let mut character_cfg = AgentConfig::load_first(&[
@@ -541,7 +545,7 @@ async fn finish_run(
         llm_setup::resolve_agent_llm(&llm, "character", &mut character_cfg, &mut provider_cache)?;
     thread_providers.insert("character".into(), ch_prov);
     let character_agent = agents
-        .create(character_cfg)
+        .create(character_cfg, project_root.clone())
         .context("create character agent")?;
 
     let mut shuangdian_cfg = AgentConfig::load_first(&[
@@ -562,7 +566,7 @@ async fn finish_run(
         llm_setup::resolve_agent_llm(&llm, "shuangdian", &mut shuangdian_cfg, &mut provider_cache)?;
     thread_providers.insert("shuangdian".into(), sd_prov);
     let shuangdian_agent = agents
-        .create(shuangdian_cfg)
+        .create(shuangdian_cfg, project_root.clone())
         .context("create shuangdian agent")?;
 
     let mut editor_cfg = AgentConfig::load_first(&[
@@ -586,7 +590,9 @@ async fn finish_run(
     let (_, ed_prov) =
         llm_setup::resolve_agent_llm(&llm, "editor", &mut editor_cfg, &mut provider_cache)?;
     thread_providers.insert("editor".into(), ed_prov);
-    let editor_agent = agents.create(editor_cfg).context("create editor agent")?;
+    let editor_agent = agents
+        .create(editor_cfg, project_root.clone())
+        .context("create editor agent")?;
 
     let mut polish_cfg = AgentConfig::load_first(&[
         project_root.join("config").join("polish_agent.json"),
@@ -610,7 +616,9 @@ async fn finish_run(
     let (_, polish_prov) =
         llm_setup::resolve_agent_llm(&llm, "polish", &mut polish_cfg, &mut provider_cache)?;
     thread_providers.insert("polish".into(), polish_prov);
-    let polish_agent = agents.create(polish_cfg).context("create polish agent")?;
+    let polish_agent = agents
+        .create(polish_cfg, project_root.clone())
+        .context("create polish agent")?;
 
     let mut drive_cfg = AgentConfig::load_first(&[
         project_root.join("config").join("drive_agent.json"),
@@ -637,7 +645,15 @@ async fn finish_run(
     let (_, drive_prov) =
         llm_setup::resolve_agent_llm(&llm, "drive", &mut drive_cfg, &mut provider_cache)?;
     thread_providers.insert("drive".into(), drive_prov);
-    let drive_agent = agents.create(drive_cfg).context("create drive agent")?;
+    let drive_agent = agents
+        .create(drive_cfg, project_root.clone())
+        .context("create drive agent")?;
+
+    // Drive 正文 gen/revise：routing 键 drive_prose（空=跟 drive 再 default）
+    let drive_prose_profile = llm.resolve_profile("drive_prose")?.clone();
+    let (_, drive_prose_prov) =
+        llm_setup::build_llm_provider(&drive_prose_profile, &llm.http_proxy)?;
+    thread_providers.insert("drive_prose".into(), drive_prose_prov);
 
     // Goal 主模型（计划/验收）；routing 键 goal，空则跟随 default
     let goal_profile = llm.resolve_profile("goal")?.clone();
@@ -871,6 +887,7 @@ async fn finish_run(
         goal_delivery_fail_hint: None,
         goal_audit_invalid_rounds: Vec::new(),
         goal_suppress_nudge_done: false,
+        goal_audit_fix_stalled: false,
     };
     // 会话 meta 里已有 Goal 时，恢复编排运行时（审计旗/修补计数等）
     tui::restore_goal_runtime_on_boot(&mut run_params);

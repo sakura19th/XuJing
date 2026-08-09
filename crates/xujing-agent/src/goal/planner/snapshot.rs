@@ -46,6 +46,8 @@ pub struct DomainSnapshot {
     pub max_audit_fix_rounds: u32,
     /// 审计严格度：`"strict"`=零通融着重审计；`"minimal"`=只查致命项够用即放行。空=strict。
     pub audit_mode: String,
+    /// 红灯修补未收敛（同一红项跨轮重复）→ 停止自动修补，直接转裁判/用户介入。
+    pub audit_fix_stalled: bool,
 }
 
 impl DomainSnapshot {

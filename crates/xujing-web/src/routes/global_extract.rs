@@ -265,13 +265,17 @@ pub(super) async fn api_global_extract_start(
                 };
                 store.update(&rid, |j| {
                     j.status = GlobalExtractStatus::Committed;
-                    j.progress = format!(
+                    let mut progress = format!(
                         "已按章自动写入 · {} 章 · 效果 upsert {} · variants +{}/~{}",
                         full.auto_commit.chapters_committed,
                         full.auto_commit.effects_upserted,
                         full.auto_commit.variants_inserted,
                         full.auto_commit.variants_updated
                     );
+                    if has_fallback_degraded(&full.pending.effects) {
+                        progress.push_str(" · 警告：存在 LLM 合并失败降级卡（可能含专名），建议人工整理或重跑合并");
+                    }
+                    j.progress = progress;
                     j.summary = Some(summary);
                     j.pending = None;
                 });

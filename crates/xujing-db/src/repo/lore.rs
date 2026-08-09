@@ -108,6 +108,57 @@ impl<'a> ProjectRepo<'a> {
     }
 
 
+    /// 按 id 列表查设定条目，返回顺序与传入 ids 一致；缺失 id 跳过。
+    /// IN 查询不保序，此处按 ids 重排（正文生成按章引用注入用）。
+    pub fn list_lore_entries_by_ids(
+        &self,
+        project_id: &str,
+        ids: &[&str],
+    ) -> Result<Vec<LoreEntry>, DbError> {
+        if ids.is_empty() {
+            return Ok(Vec::new());
+        }
+        let unique: Vec<&str> = {
+            let mut seen: Vec<&str> = Vec::new();
+            for id in ids {
+                if !seen.contains(id) {
+                    seen.push(*id);
+                }
+            }
+            seen
+        };
+        let placeholders = vec!["?"; unique.len()].join(",");
+        let sql = format!(
+            "SELECT id, project_id, entry_type, title, content, meta_json FROM lore_entries
+             WHERE project_id = ?1 AND id IN ({placeholders})"
+        );
+        let mut params: Vec<&dyn rusqlite::ToSql> = Vec::with_capacity(unique.len() + 1);
+        params.push(&project_id);
+        for id in &unique {
+            params.push(id);
+        }
+        let mut stmt = self.conn.prepare(&sql)?;
+        let rows = stmt.query_map(rusqlite::params_from_iter(params.iter()), |row| {
+            Ok(LoreEntry {
+                id: row.get(0)?,
+                project_id: row.get(1)?,
+                entry_type: row.get(2)?,
+                title: row.get(3)?,
+                content: row.get(4)?,
+                meta_json: row.get(5)?,
+            })
+        })?;
+        let found: Vec<LoreEntry> = rows.filter_map(|r| r.ok()).collect();
+        // 按传入 ids 顺序重排
+        let mut out = Vec::with_capacity(found.len());
+        for id in &unique {
+            if let Some(e) = found.iter().find(|e| &e.id == id) {
+                out.push(e.clone());
+            }
+        }
+        Ok(out)
+    }
+
     pub fn count_lore_entries(
         &self,
         project_id: &str,
@@ -323,4 +374,47 @@ impl<'a> ProjectRepo<'a> {
         Ok(out)
     }
 
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::open_db;
+    use tempfile::tempdir;
+
+    #[test]
+    fn list_lore_entries_by_ids_preserves_input_order() {
+        let dir = tempdir().unwrap();
+        let conn = open_db(&dir.path().join("lore.db")).unwrap();
+        let repo = ProjectRepo::new(&conn);
+        let p = repo
+            .create_project("试", dir.path().to_str().unwrap())
+            .unwrap();
+        let e1 = repo
+            .upsert_lore_entry(&p.id, "power_system", "灵气", "灵气浓度决定修行上限。", "{}")
+            .unwrap();
+        let e2 = repo
+            .upsert_lore_entry(&p.id, "world_rule", "禁空令", "城内禁止飞行。", "{}")
+            .unwrap();
+        let e3 = repo
+            .upsert_lore_entry(&p.id, "faction", "青云宗", "正道第一宗门。", "{}")
+            .unwrap();
+
+        // 故意乱序传入，期望按传入顺序返回
+        let ids = [e2.id.as_str(), e1.id.as_str(), e3.id.as_str()];
+        let out = repo.list_lore_entries_by_ids(&p.id, &ids).unwrap();
+        assert_eq!(out.len(), 3);
+        assert_eq!(out[0].title, "禁空令");
+        assert_eq!(out[1].title, "灵气");
+        assert_eq!(out[2].title, "青云宗");
+
+        // 空输入
+        assert!(repo.list_lore_entries_by_ids(&p.id, &[]).unwrap().is_empty());
+
+        // 去重：重复 id 只返回一次
+        let dup = [e1.id.as_str(), e1.id.as_str()];
+        let out = repo.list_lore_entries_by_ids(&p.id, &dup).unwrap();
+        assert_eq!(out.len(), 1);
+        assert_eq!(out[0].title, "灵气");
+    }
 }

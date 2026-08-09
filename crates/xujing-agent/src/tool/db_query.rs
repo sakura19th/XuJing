@@ -31,6 +31,21 @@ impl DbQueryTool {
     }
 }
 
+/// 按空白拆分查询词（去空）。多关键词查询（如「废弃疗养院 D级 新人副本 规则」）
+/// 任一分词命中任一匹配字段即视为命中（OR 语义），避免整体子串匹配必然无匹配。
+fn split_terms(query: &str) -> Vec<String> {
+    query
+        .split_whitespace()
+        .map(|t| t.to_string())
+        .filter(|t| !t.is_empty())
+        .collect()
+}
+
+/// 查询词是否命中任一字段（空词视为恒真）。
+fn terms_match(terms: &[String], fields: &[&str]) -> bool {
+    terms.iter().any(|t| fields.iter().any(|f| f.contains(t.as_str())))
+}
+
 #[async_trait]
 impl Tool for DbQueryTool {
     fn name(&self) -> &str {
@@ -128,9 +143,10 @@ impl Tool for DbQueryTool {
                 let scenes = repo
                     .list_scenes(pid)
                     .map_err(|e| ToolError::Message(e.to_string()))?;
+                let terms = split_terms(&query);
                 let lines: Vec<String> = scenes
                     .into_iter()
-                    .filter(|s| query.is_empty() || s.name.contains(&query) || s.description.contains(&query))
+                    .filter(|s| query.is_empty() || terms_match(&terms, &[&s.name, &s.description]))
                     .take(limit)
                     .map(|s| format!("· {}：{}", s.name, clip(&s.description, 200)))
                     .collect();
@@ -144,12 +160,15 @@ impl Tool for DbQueryTool {
                 let chars = repo
                     .list_characters_with_state_before(pid, as_of_before)
                     .map_err(|e| ToolError::Message(e.to_string()))?;
+                let terms = split_terms(&query);
                 let lines: Vec<String> = chars
                     .into_iter()
                     .filter(|c| {
                         query.is_empty()
-                            || c.character.name.contains(&query)
-                            || c.character.description.contains(&query)
+                            || terms_match(
+                                &terms,
+                                &[&c.character.name, &c.character.description],
+                            )
                     })
                     .take(limit)
                     .map(|c| {
@@ -180,13 +199,15 @@ impl Tool for DbQueryTool {
                 let lore = repo
                     .list_lore_entries(pid, None, 50)
                     .map_err(|e| ToolError::Message(e.to_string()))?;
+                let terms = split_terms(&query);
                 let lines: Vec<String> = lore
                     .into_iter()
                     .filter(|e| {
                         query.is_empty()
-                            || e.title.contains(&query)
-                            || e.content.contains(&query)
-                            || e.entry_type.contains(&query)
+                            || terms_match(
+                                &terms,
+                                &[&e.title, &e.content, &e.entry_type],
+                            )
                     })
                     .take(limit)
                     .map(|e| {

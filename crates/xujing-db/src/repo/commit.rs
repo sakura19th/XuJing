@@ -68,6 +68,40 @@ impl<'a> ProjectRepo<'a> {
     }
 
 
+    /// 把 payload 里的 scene 引用解析为真实 scene_id：
+    /// - 显式 `scene_name` 优先按名查库；
+    /// - `scene_id` 为 UUID 直接用；非 UUID（如中文名）按名查库；
+    /// - 解析不到返回 `None`：宁可空场景，也**不把中文名当 FK 写库**导致整条 event/state 失败。
+    fn resolve_change_scene_id(
+        &self,
+        project_id: &str,
+        payload: &serde_json::Value,
+        fallback: Option<&str>,
+    ) -> Result<Option<String>, DbError> {
+        if let Some(name) = payload.get("scene_name").and_then(|v| v.as_str()) {
+            let name = name.trim();
+            if !name.is_empty() {
+                if let Some(scene) = self.find_scene_by_name(project_id, name)? {
+                    return Ok(Some(scene.id));
+                }
+                return Ok(None);
+            }
+        }
+        if let Some(sid) = payload.get("scene_id").and_then(|v| v.as_str()) {
+            let sid = sid.trim();
+            if !sid.is_empty() {
+                if uuid::Uuid::parse_str(sid).is_ok() {
+                    return Ok(Some(sid.to_string()));
+                }
+                if let Some(scene) = self.find_scene_by_name(project_id, sid)? {
+                    return Ok(Some(scene.id));
+                }
+                return Ok(None);
+            }
+        }
+        Ok(fallback.map(str::to_string))
+    }
+
     /// 白名单 state_changes 单条应用（narrative / worldbuild 共用）。
     pub(crate) fn apply_one_change(
         &self,
@@ -106,13 +140,10 @@ impl<'a> ProjectRepo<'a> {
                 let source_chapter_id = payload
                     .get("source_chapter_id")
                     .and_then(|v| v.as_str());
-                let scene_id = payload
-                    .get("scene_id")
-                    .and_then(|v| v.as_str())
-                    .or(default_scene_id);
+                let scene_id = self.resolve_change_scene_id(project_id, payload, default_scene_id)?;
                 self.insert_event_ex(
                     project_id,
-                    scene_id,
+                    scene_id.as_deref(),
                     timestamp,
                     description,
                     title,
@@ -135,10 +166,7 @@ impl<'a> ProjectRepo<'a> {
                     ));
                 }
                 let character_id = resolve_character_id(self, project_id, payload)?;
-                let scene_id = payload
-                    .get("scene_id")
-                    .and_then(|v| v.as_str())
-                    .or(default_scene_id);
+                let scene_id = self.resolve_change_scene_id(project_id, payload, default_scene_id)?;
                 let label = payload
                     .get("label")
                     .and_then(|v| v.as_str())
@@ -150,7 +178,7 @@ impl<'a> ProjectRepo<'a> {
                 let appeared_at = payload.get("appeared_at").and_then(|v| v.as_str());
                 let inserted = self.append_character_state(
                     &character_id,
-                    scene_id,
+                    scene_id.as_deref(),
                     state,
                     label,
                     source_chapter_no,

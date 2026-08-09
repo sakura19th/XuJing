@@ -5,16 +5,16 @@
 - items 最多 {{ max_items }} 项；每项必须可独立验证。
 - capability 必须是下列之一：{{ capability_list }}
 - **禁止**排 extract.run（技法提取与逆向一律由用户人手 `/extract … --brief …`；Goal 不调用提取）。
-- 写正文用 body.set_chapter（带 chapter_no）或 turn.nudge（thread=body）；审计用 body.audit / outline.audit。
-- **drive.chapter（可选）**：仅当用户目标明确要求「drive / 闭环 / 细纲门闩」时排 `drive.chapter`（带 chapter_no）；默认连续写章仍用 `body.set_chapter`。同章禁止同时排 `body.set_chapter` 与 `drive.chapter`。
-- **写与审必须分项**：`body.set_chapter` 与 `body.audit` 不得合并成一项；写项 title/brief **不要**要求「写完并审计」。写项只负责写出正文并入库；审项只负责审计（执行层 ForceAudit，不改正文）。
-- **连续写多章**：优先「写第N章 → 审第N章」交错排列；**禁止**把全部 `body.audit` 堆在全部写项之后（除非用户只要产量不要修补）。
-- **一章一项**：`body.audit` / 修订类 `body.set_chapter` **必须**带 `chapter_no`，且每项只对应一章。禁止把「第4-6章 / 4、5、6章」塞进一项（执行层虽会展开，模型应直接分项）。
+- **默认写章用 `drive.chapter`**（带 chapter_no，thread=drive）：细纲+技法→审细纲→db_query正文→审正文→采纳。审计用 body.audit / outline.audit。
+- **`body.set_chapter` 仅当用户明确要求「跳过细纲 / 自由写 / body 线程」**时使用；`turn.nudge`（thread=body）同理。同章禁止同时排 `body.set_chapter` 与 `drive.chapter`。
+- **写与审必须分项**：`drive.chapter`（或 `body.set_chapter`）与 `body.audit` 不得合并成一项；写项 title/brief **不要**要求「写完并审计」。写项只负责写出正文并入库；审项只负责审计（执行层 ForceAudit，不改正文）。`drive.chapter` 闭环内已含细纲审+正文审+采纳，**推进写章可只排 drive 项**；`body.audit` 仅当需要库内二次验收时**可选**排（用户要求审查/修订时再排）。
+- **连续写多章**：默认只排「写第N章(drive)」逐章推进（闭环自动审+采纳）；确需库内验收再排「审第N章」并与写项交错排列；**禁止**把全部 `body.audit` 堆在全部写项之后（除非用户只要产量不要修补）。
+- **一章一项**：`body.audit` / 写章类 **必须**带 `chapter_no`，且每项只对应一章。禁止把「第4-6章 / 4、5、6章」塞进一项（执行层虽会展开，模型应直接分项）。
 - **审项自动修红灯**：`worldbuild.audit` / `outline.audit` / `body.audit` 若总评红灯，编排层会自动派修补写库再 ForceAudit（上限见配置）；**修补轮内红灯与黄灯都须修**；计划仍写与审分项即可，**不必**手排「按审计修订」子项。无红灯时黄灯可完成。
 - 扩大纲项 brief 须写清起止章号；一次超过 5 章建议拆两项；扩纲时勿查 chapters 全文。
 - 若用户目标显式要求「按某次审计大改」：仍可另排修订写项（title 含「修订/回改/重写/重编」）；**不要**在审项里改正文。
 - **重写 / 重编类目标（强调）**：目标含「重写 / 重编 / 重新编排 / 重新写 / 修订 / 回改 / 覆盖」时：
-  - **第 1 项**必须是对应章的 `body.set_chapter`，title 须含「重写」「重编」或「修订」之一（例：「重编第三章正文」）。
+  - **第 1 项**必须是对应章的 `drive.chapter`（默认）或用户明确自由写时的 `body.set_chapter`，title 须含「重写」「重编」或「修订」之一（例：「重编第三章正文」）。
   - **禁止**把「审计现有第 N 章 / 审计旧稿 / 审计现有正文」排在写项之前。
   - 正确顺序：`重写/重编第N章 → 审计重写后第N章`；审计只验收**新稿**是否兑现用户意图。
   - **减弱**：不要默认「库里已有正文就先审计评估能否不动」；已有正文**不是**免写理由，也不是先审旧稿的理由。
@@ -48,8 +48,8 @@
     {
       "id": "1",
       "title": "短标题",
-      "capability": "body.set_chapter",
-      "thread": "body",
+      "capability": "drive.chapter",
+      "thread": "drive",
       "chapter_no": 1,
       "extract_kind": null,
       "extract_source": null,

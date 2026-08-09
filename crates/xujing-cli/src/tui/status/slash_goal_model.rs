@@ -315,6 +315,7 @@ pub(crate) async fn handle_slash_goal_model(
                             "editor",
                             "polish",
                             "drive",
+                            "drive_prose",
                         ] {
                             if routing_follows_default(params, purpose) {
                                 params
@@ -330,6 +331,7 @@ pub(crate) async fn handle_slash_goal_model(
                                     "editor" => Some(&params.editor_agent),
                                     "polish" => Some(&params.polish_agent),
                                     "drive" => Some(&params.drive_agent),
+                                    "drive_prose" => None, // 仅 provider；采样在 run_turn 覆盖
                                     _ => Some(&params.agent),
                                 };
                                 if let Some(a) = agent {
