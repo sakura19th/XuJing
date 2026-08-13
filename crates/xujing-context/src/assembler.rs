@@ -18,6 +18,9 @@ pub struct AssembledContext {
     /// 文风参考硬加载块（style_reference.txt + 默认中国网文 / 技法辅说明）。
     #[serde(default)]
     pub style_reference_block: String,
+    /// 项目参考文档目录清单（reference/，按需 reference_read 读全文）。
+    #[serde(default)]
+    pub reference_block: String,
     #[serde(default)]
     pub lore_block: String,
     #[serde(default)]
@@ -68,6 +71,7 @@ impl AssembledContext {
                 self.events_block.as_str(),
                 self.crafts_block.as_str(),
                 self.style_reference_block.as_str(),
+                self.reference_block.as_str(),
                 self.lore_block.as_str(),
                 self.reverse_block.as_str(),
                 self.worldbuild_block.as_str(),
@@ -163,6 +167,7 @@ pub fn apply_token_budget_for(ctx: &mut AssembledContext, budget: usize, body_mo
             "characters",
             "instructions",
             "style_reference",
+            "reference",
             // 保留：writing / current_chapter / world_delta
         ]
     } else {
@@ -185,6 +190,7 @@ pub fn apply_token_budget_for(ctx: &mut AssembledContext, budget: usize, body_mo
             "outline",
             "instructions",
             "style_reference",
+            "reference",
         ]
     };
     for key in order {
@@ -192,6 +198,7 @@ pub fn apply_token_budget_for(ctx: &mut AssembledContext, budget: usize, body_mo
             let trimmed = match *key {
                 "crafts" => trim_half(&mut ctx.crafts_block),
                 "style_reference" => trim_half(&mut ctx.style_reference_block),
+                "reference" => trim_half(&mut ctx.reference_block),
                 "lore" => trim_half(&mut ctx.lore_block),
                 "reverse" => trim_half(&mut ctx.reverse_block),
                 "events" => trim_half(&mut ctx.events_block),

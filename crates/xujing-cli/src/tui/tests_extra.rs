@@ -931,23 +931,66 @@ mod audit_red_style_only_tests {
 
 #[cfg(test)]
 mod drive_audit_gate_tests {
-    use super::{audit_report_from_tool_summaries, drive_beats_audit_ok, drive_prose_audit_ok};
+    use super::{
+        audit_report_from_tool_summaries, audit_yellow_has_boundary_issue, drive_beats_audit_ok,
+        drive_prose_audit_ok,
+    };
     use xujing_agent::ToolCallSummary;
 
     fn summary(text: &str) -> ToolCallSummary {
         ToolCallSummary {
             text: text.to_string(),
+            tool: None,
+        }
+    }
+
+    fn summary_with_tool(text: &str, tool: &str) -> ToolCallSummary {
+        ToolCallSummary {
+            text: text.to_string(),
+            tool: Some(tool.to_string()),
         }
     }
 
     #[test]
-    fn audit_ok_green_and_yellow_pass() {
+    fn audit_ok_green_and_style_yellow_pass() {
         let green = "【审计】\n总评：绿灯\n【审计结束】";
+        // 纯文风黄灯（无边界项）仍可通过
         let yellow = "【审计】\n总评：黄灯\n【审计结束】";
         assert!(drive_beats_audit_ok(green));
         assert!(drive_prose_audit_ok(green));
         assert!(drive_beats_audit_ok(yellow));
         assert!(drive_prose_audit_ok(yellow));
+    }
+
+    #[test]
+    fn boundary_yellow_forces_fix() {
+        let report = "\
+【审计】\n\
+【清单逐项】\n\
+1) outline_fidelity　判定：黄\n\
+   证据：味觉 40% 写成全失\n\
+6) chapter_continuity　判定：绿\n\
+   证据：ok\n\
+总评：黄灯\n\
+【审计结束】";
+        assert!(audit_yellow_has_boundary_issue(report));
+        assert!(!drive_prose_audit_ok(report));
+        assert!(!drive_beats_audit_ok(report));
+    }
+
+    #[test]
+    fn style_yellow_without_boundary_is_ok() {
+        let report = "\
+【审计】\n\
+【清单逐项】\n\
+1) outline_fidelity　判定：绿\n\
+   证据：ok\n\
+2) ai_smell　判定：黄\n\
+   证据：对白密度\n\
+总评：黄灯\n\
+【审计结束】";
+        assert!(!audit_yellow_has_boundary_issue(report));
+        assert!(drive_prose_audit_ok(report));
     }
 
     #[test]
@@ -998,5 +1041,104 @@ mod drive_audit_gate_tests {
     fn tool_summary_none_when_no_audit_block() {
         let recaps = vec![summary("无工具调用结果")];
         assert_eq!(audit_report_from_tool_summaries(&recaps), None);
+    }
+
+    #[test]
+    fn tool_summary_ignores_non_audit_tool_text() {
+        // 普通工具（非 *_audit）摘要即使含【审计】字样也不作为审计报告
+        let noise = "【审计】db_query 结果片段";
+        let recaps = vec![summary_with_tool(noise, "db_query")];
+        assert_eq!(audit_report_from_tool_summaries(&recaps), None);
+    }
+
+    #[test]
+    fn tool_summary_prefers_audit_tool_when_present() {
+        let report = "【审计】\n总评：红灯\n【审计结束】";
+        let recaps = vec![
+            summary_with_tool("普通叙事。", "writing_progress"),
+            summary_with_tool(report, "body_audit"),
+        ];
+        assert_eq!(
+            audit_report_from_tool_summaries(&recaps),
+            Some(report.to_string())
+        );
+    }
+}
+
+#[cfg(test)]
+mod audit_kind_dispatch_tests {
+    use super::audit_kind_from_tool_and_text;
+
+    #[test]
+    fn tool_name_is_authoritative() {
+        // worldbuild 报告带「章」字样也不被 body 抢
+        assert_eq!(
+            audit_kind_from_tool_and_text(Some("worldbuild_audit"), "第 1 章审计\n总评：红灯"),
+            Some("worldbuild_audit")
+        );
+        assert_eq!(
+            audit_kind_from_tool_and_text(Some("outline_audit"), "世界观一致\n总评：红灯"),
+            Some("outline_audit")
+        );
+        assert_eq!(
+            audit_kind_from_tool_and_text(Some("body_audit"), "大纲对比\n总评：红灯"),
+            Some("body_audit")
+        );
+    }
+
+    #[test]
+    fn other_tools_are_ignored() {
+        assert_eq!(
+            audit_kind_from_tool_and_text(Some("db_query"), "【审计】\n总评：红灯"),
+            None
+        );
+        assert_eq!(
+            audit_kind_from_tool_and_text(Some("worldbuild_progress"), "【审计】\n总评：红灯"),
+            None
+        );
+    }
+
+    #[test]
+    fn bare_audit_marker_never_infers_domain() {
+        // 叙事复述含裸【审计】但无明确域标记 → 不置任何旗标
+        assert_eq!(audit_kind_from_tool_and_text(None, "【审计】\n总评：红灯"), None);
+        // 【审计】+章 不再猜 body
+        assert_eq!(
+            audit_kind_from_tool_and_text(None, "第 3 章【审计】\n总评：红灯"),
+            None
+        );
+        // 世界观+【审计】不再猜 worldbuild
+        assert_eq!(
+            audit_kind_from_tool_and_text(None, "世界观【审计】\n总评：红灯"),
+            None
+        );
+    }
+
+    #[test]
+    fn narrative_explicit_domain_markers_still_work() {
+        assert_eq!(
+            audit_kind_from_tool_and_text(None, "建设定审计\n总评：红灯"),
+            Some("worldbuild_audit")
+        );
+        assert_eq!(
+            audit_kind_from_tool_and_text(None, "设定一致性审计\n总评：红灯"),
+            Some("worldbuild_audit")
+        );
+        assert_eq!(
+            audit_kind_from_tool_and_text(None, "大纲审计\n总评：红灯"),
+            Some("outline_audit")
+        );
+        assert_eq!(
+            audit_kind_from_tool_and_text(None, "【大纲审计】\n总评：红灯"),
+            Some("outline_audit")
+        );
+        assert_eq!(
+            audit_kind_from_tool_and_text(None, "正文审计\n总评：红灯"),
+            Some("body_audit")
+        );
+        assert_eq!(
+            audit_kind_from_tool_and_text(None, "【正文审计】\n总评：红灯"),
+            Some("body_audit")
+        );
     }
 }

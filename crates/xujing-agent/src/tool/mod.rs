@@ -25,6 +25,10 @@ mod progress;
 pub use progress::*;
 mod polish_chapter;
 pub use polish_chapter::*;
+mod reference_docs;
+pub use reference_docs::*;
+mod collab_tools;
+pub use collab_tools::*;
 mod stubs;
 pub use stubs::*;
 #[cfg(test)]
@@ -113,6 +117,8 @@ mod tests {
             xujing_db::DOMAIN_WORLDVIEW,
             &[],
             &["蒸汽世界观".into()],
+            &[],
+            None,
         )
         .unwrap();
         let data = res.data;
@@ -160,6 +166,8 @@ mod tests {
             xujing_db::DOMAIN_PARAGRAPH_EFFECT,
             &[],
             &["零叙述开篇".into()],
+            &[],
+            None,
         )
         .unwrap();
         assert_eq!(res.data["effects"][0].get("profile").is_none(), true);
@@ -202,10 +210,133 @@ mod tests {
             xujing_db::DOMAIN_WORLDVIEW,
             &[],
             &names,
+            &[],
+            None,
         )
         .unwrap();
         assert_eq!(res.data["count"].as_u64(), Some(GC_GET_MAX_SLOTS as u64));
         assert_eq!(res.data["effects"].as_array().unwrap().len(), GC_GET_MAX_SLOTS);
+    }
+
+    #[test]
+    fn global_crafts_get_filters_variants_by_label() {
+        use xujing_db::{GcEffectInput, GcVariantInput, PendingGlobalEffectsUpdate};
+
+        let dir = tempdir().unwrap();
+        let path = dir.path().join("g4.db");
+        let conn = xujing_db::open_global_crafts_db_at(&path).unwrap();
+        let repo = xujing_db::GlobalCraftsRepo::new(&conn);
+        repo.commit_pending(&PendingGlobalEffectsUpdate {
+            source_path: "extractor/d.txt".into(),
+            source_title: "d".into(),
+            effects: vec![GcEffectInput {
+                name: "开场造势".into(),
+                slug: "open-push".into(),
+                when_to_use: "章首".into(),
+                prompt_block: "造势".into(),
+                domain: xujing_db::DOMAIN_PARAGRAPH_EFFECT.into(),
+                profile_json: String::new(),
+                variants: vec![
+                    GcVariantInput {
+                        label: "冷开场".into(),
+                        structure: "[环]→[触]".into(),
+                        ..Default::default()
+                    },
+                    GcVariantInput {
+                        label: "热开场".into(),
+                        structure: "[冲]→[撞]".into(),
+                        ..Default::default()
+                    },
+                    GcVariantInput {
+                        label: "静开场".into(),
+                        structure: "[静]→[变]".into(),
+                        ..Default::default()
+                    },
+                ],
+            }],
+            ..Default::default()
+        })
+        .unwrap();
+
+        let res = GlobalCraftsGetTool::run_with(
+            &conn,
+            xujing_db::DOMAIN_PARAGRAPH_EFFECT,
+            &[],
+            &["开场造势".into()],
+            &["冷开场".into(), "静开场".into()],
+            None,
+        )
+        .unwrap();
+        let vars = res.data["effects"][0]["variants"].as_array().unwrap();
+        assert_eq!(vars.len(), 2);
+        let labels: Vec<&str> = vars
+            .iter()
+            .filter_map(|v| v["label"].as_str())
+            .collect();
+        assert!(labels.contains(&"冷开场"));
+        assert!(labels.contains(&"静开场"));
+        assert!(!labels.contains(&"热开场"));
+    }
+
+    #[test]
+    fn global_crafts_get_session_cache_hits() {
+        use std::sync::Mutex;
+        use std::collections::HashMap;
+        use xujing_db::{GcEffectInput, GcVariantInput, PendingGlobalEffectsUpdate};
+
+        let dir = tempdir().unwrap();
+        let path = dir.path().join("g5.db");
+        let conn = xujing_db::open_global_crafts_db_at(&path).unwrap();
+        let repo = xujing_db::GlobalCraftsRepo::new(&conn);
+        repo.commit_pending(&PendingGlobalEffectsUpdate {
+            source_path: "extractor/e.txt".into(),
+            source_title: "e".into(),
+            effects: vec![GcEffectInput {
+                name: "缓存卡".into(),
+                slug: "cache-card".into(),
+                when_to_use: "测".into(),
+                prompt_block: "测".into(),
+                domain: xujing_db::DOMAIN_PARAGRAPH_EFFECT.into(),
+                profile_json: String::new(),
+                variants: vec![GcVariantInput {
+                    label: "A".into(),
+                    structure: "[A]".into(),
+                    ..Default::default()
+                }],
+            }],
+            ..Default::default()
+        })
+        .unwrap();
+
+        let cache: Mutex<HashMap<String, serde_json::Value>> = Mutex::new(HashMap::new());
+        let r1 = GlobalCraftsGetTool::run_with(
+            &conn,
+            xujing_db::DOMAIN_PARAGRAPH_EFFECT,
+            &[],
+            &["缓存卡".into()],
+            &[],
+            Some(&cache),
+        )
+        .unwrap();
+        assert_eq!(r1.data["count"].as_u64(), Some(1));
+        assert_eq!(cache.lock().unwrap().len(), 1);
+
+        // 第二次命中缓存；即使 labels 过滤也走缓存后过滤
+        let r2 = GlobalCraftsGetTool::run_with(
+            &conn,
+            xujing_db::DOMAIN_PARAGRAPH_EFFECT,
+            &[],
+            &["缓存卡".into()],
+            &["A".into()],
+            Some(&cache),
+        )
+        .unwrap();
+        assert_eq!(r2.data["count"].as_u64(), Some(1));
+        assert_eq!(cache.lock().unwrap().len(), 1);
+        assert_eq!(
+            r2.data["effects"][0]["variants"].as_array().unwrap().len(),
+            1
+        );
     }
 
     #[tokio::test]
@@ -230,6 +361,39 @@ mod tests {
             .await
             .unwrap_err();
         assert!(matches!(err, ToolError::Forbidden(_)));
+    }
+
+    #[tokio::test]
+    async fn reference_read_list_and_read() {
+        let dir = tempdir().unwrap();
+        let ref_dir = dir.path().join("reference");
+        std::fs::create_dir_all(&ref_dir).unwrap();
+        std::fs::write(ref_dir.join("势力.md"), "# 势力\n天渊帝国。")
+            .unwrap();
+        std::fs::write(ref_dir.join("README.txt"), "说明").unwrap();
+
+        let tool = ReferenceReadTool::new(dir.path().to_path_buf());
+        let list = tool
+            .invoke(serde_json::json!({"action": "list"}))
+            .await
+            .unwrap();
+        assert!(list.summary.contains("1/1"));
+        assert!(list.summary.contains("势力.md"));
+        assert!(!list.summary.contains("README"));
+        assert!(list.summary.chars().count() < 80, "{}", list.summary);
+
+        let read = tool
+            .invoke(serde_json::json!({"action": "read", "file": "势力.md"}))
+            .await
+            .unwrap();
+        assert!(read.summary.contains("reference_read"));
+        assert!(read.data["text"].as_str().unwrap().contains("天渊帝国"));
+
+        let err = tool
+            .invoke(serde_json::json!({"action": "read", "file": "../style_reference.txt"}))
+            .await
+            .unwrap_err();
+        assert!(err.to_string().contains("..") || err.to_string().contains("不支持"));
     }
 
     #[tokio::test]

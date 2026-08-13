@@ -27,8 +27,9 @@ use xujing_agent::{
     GlobalCraftsListTool,
     LoreLookupAgent, MaintainAgentFactory, MaintainAuditTool, McpRegistry, NarrativeAgentFactory,
     NoopMcpBridge, OutlineAgentFactory, OutlineAuditTool, OutlineProgressTool, PolishAgentFactory,
-    PolishChapterTool, RequestUserInputTool, ShuangdianAgentFactory, SharedGoalHandle,
-    SubagentRegistry, ToolRegistry, UpdateGoalTool, WorldbuildAgentFactory, WorldbuildAuditTool,
+    ListAgentsTool, PolishChapterTool, ReferenceReadTool, RequestUserInputTool,
+    ShuangdianAgentFactory, SharedGoalHandle, SpawnAgentTool, SubagentRegistry, ToolRegistry,
+    UpdateGoalTool, WaitAgentTool, WorldbuildAgentFactory, WorldbuildAuditTool,
     WorldbuildProgressTool, WritingProgressTool,
 };
 use xujing_commands::{
@@ -322,7 +323,10 @@ async fn finish_run(
 
     let mut assemblers = AssemblerRegistry::new();
     assemblers.register(Arc::new(StubAssembler));
-    assemblers.register(Arc::new(SqlTemplateAssembler::new(conn.clone())));
+    assemblers.register(Arc::new(SqlTemplateAssembler::new_with_root(
+        conn.clone(),
+        Some(project_root.clone()),
+    )));
     assemblers.register(Arc::new(AiAutoExtractAssembler));
     let assembler = assemblers
         .get(cfg.context.assembler.as_str())
@@ -351,7 +355,8 @@ async fn finish_run(
         project_id.clone(),
     )));
     tools.register(Arc::new(GlobalCraftsListTool));
-    tools.register(Arc::new(GlobalCraftsGetTool));
+    tools.register(Arc::new(GlobalCraftsGetTool::new()));
+    tools.register(Arc::new(ReferenceReadTool::new(project_root.clone())));
     tools.register(Arc::new(GenerateEarthNameTool));
     tools.register(Arc::new(WorldbuildProgressTool::new(
         conn.clone(),
@@ -403,6 +408,9 @@ async fn finish_run(
         llm_setup::shared_handle_for(&llm, "maintain_audit", &mut provider_cache)?,
     )));
     tools.register(Arc::new(RequestUserInputTool));
+    tools.register(Arc::new(SpawnAgentTool));
+    tools.register(Arc::new(WaitAgentTool));
+    tools.register(Arc::new(ListAgentsTool));
     tools.register(Arc::new(EditorAuditTool::new(
         conn.clone(),
         project_id.clone(),
@@ -784,6 +792,7 @@ async fn finish_run(
         outline_progress: String::new(),
     };
 
+    let collab_hub = tui::CollabHub::from_session(&session_meta);
     let mut run_params = tui::RunParams {
         status,
         instructions,
@@ -859,6 +868,7 @@ async fn finish_run(
         goal_max_verify_rounds: cfg.goal.clamped_max_verify_rounds(),
         goal_max_audit_fix_rounds: cfg.goal.clamped_max_audit_fix_rounds(),
         goal_auto_accept_audit_exhaust: cfg.goal.auto_accept_audit_exhaust,
+        collab_hub,
         goal_worldbuild_audit_done: false,
         goal_worldbuild_audit_red: false,
         goal_worldbuild_audit_green: false,
@@ -880,8 +890,7 @@ async fn finish_run(
         goal_audit_fix_rounds: Vec::new(),
         goal_committed_item_ids: Vec::new(),
         goal_last_commit_evidence: String::new(),
-        goal_last_audit_excerpt: String::new(),
-        goal_last_audit_report: String::new(),
+        goal_audit_memos: Default::default(),
         goal_last_audit_yellow_hints: None,
         goal_delivery_fail_rounds: Vec::new(),
         goal_delivery_fail_hint: None,

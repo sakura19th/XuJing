@@ -17,6 +17,7 @@ impl ContextAssembler for StubAssembler {
             events_block: "（stub）无近期事件。".into(),
             crafts_block: "（stub）无技法。".into(),
             style_reference_block: "（stub）文风参考未加载。".into(),
+            reference_block: "（stub）项目参考文档未注入。".into(),
             lore_block: "（stub）无设定。".into(),
             reverse_block: "（stub）不注入；参考蓝本请 db_query scope=reverse。".into(),
             worldbuild_block: "（stub）无建设定进度。".into(),

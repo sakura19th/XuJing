@@ -102,6 +102,44 @@ while let Ok(msg) = gen_rx.try_recv() {
                 let _ = response_tx.send(None);
             }
         }
+        GenMsg::CollabChunk {
+            task_name,
+            prefix,
+            delta,
+        } => {
+            thinking_panel.stop_chat_stream();
+            apply_collab_chunk(lines, &task_name, &prefix, &delta);
+            *follow_bottom = true;
+        }
+        GenMsg::CollabPhase { task_name, phase } => {
+            let label = match phase {
+                TurnPhase::Streaming => "生成中",
+                TurnPhase::ToolCalling => "工具调用",
+                TurnPhase::Extracting => "状态提取",
+            };
+            lines.push(sys(format!("协作 · `{task_name}` · {label}")));
+            *follow_bottom = true;
+        }
+        GenMsg::CollabToolSummary { task_name, summary } => {
+            let short = trunc_tool_summary_line(&summary, 80);
+            lines.push(ChatLine::new(
+                LineKind::Tool,
+                format!("协作 · `{task_name}` · {short}"),
+            ));
+            *follow_bottom = true;
+        }
+        GenMsg::CollabEvent { task_name, kind } => {
+            handle_collab_event(
+                params,
+                lines,
+                ui_mode,
+                gen_tx,
+                follow_bottom,
+                *turn,
+                &task_name,
+                kind,
+            );
+        }
         GenMsg::Done(result) => {
             UiProgressBridge::global().clear();
             finalize_extract_preview(lines, extract_preview);

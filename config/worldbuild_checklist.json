@@ -45,7 +45,7 @@
     {
       "id": "opening_scene",
       "title": "开场场景",
-      "required": true,
+      "required": false,
       "satisfy": { "scenes_min": 1, "exclude_placeholder": true }
     },
     {

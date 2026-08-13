@@ -40,8 +40,7 @@ pub(crate) fn sync_goal_runtime_into_meta(params: &mut RunParams) {
         audit_fix_rounds: params.goal_audit_fix_rounds.clone(),
         committed_item_ids: params.goal_committed_item_ids.clone(),
         last_commit_evidence: params.goal_last_commit_evidence.clone(),
-        last_audit_excerpt: params.goal_last_audit_excerpt.clone(),
-        last_audit_report: params.goal_last_audit_report.clone(),
+        audit_memos: params.goal_audit_memos.clone(),
         last_audit_yellow_hints: params.goal_last_audit_yellow_hints.clone(),
         delivery_fail_rounds: params.goal_delivery_fail_rounds.clone(),
         delivery_fail_hint: params.goal_delivery_fail_hint.clone(),
@@ -82,8 +81,7 @@ pub(crate) fn restore_goal_runtime_from_meta(params: &mut RunParams) {
     params.goal_audit_fix_rounds = rt.audit_fix_rounds;
     params.goal_committed_item_ids = rt.committed_item_ids;
     params.goal_last_commit_evidence = rt.last_commit_evidence;
-    params.goal_last_audit_excerpt = rt.last_audit_excerpt;
-    params.goal_last_audit_report = rt.last_audit_report;
+    params.goal_audit_memos = rt.audit_memos;
     params.goal_last_audit_yellow_hints = rt.last_audit_yellow_hints;
     params.goal_delivery_fail_rounds = rt.delivery_fail_rounds;
     params.goal_delivery_fail_hint = rt.delivery_fail_hint;
@@ -113,8 +111,7 @@ pub(crate) fn clear_all_goal_runtime_params(params: &mut RunParams) {
     params.goal_active_item_id = None;
     params.goal_audit_fix_active = None;
     params.goal_audit_fix_rounds.clear();
-    params.goal_last_audit_excerpt.clear();
-    params.goal_last_audit_report.clear();
+    params.goal_audit_memos = GoalAuditMemos::default();
     params.goal_last_audit_yellow_hints = None;
     params.goal_last_commit_evidence.clear();
     params.goal_audit_fix_stalled = false;

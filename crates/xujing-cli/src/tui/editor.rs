@@ -213,7 +213,15 @@ pub(crate) async fn finish_user_input_cancel(
             lines.push(sys("已取消入库写库。"));
             clear_editor_fix_state(params);
         }
-        UserInputPurpose::PendingWriteback { pending: _, turn: t } => {
+        UserInputPurpose::PendingWriteback {
+            pending: _,
+            turn: t,
+            collab_task,
+        } => {
+            if let Some(name) = collab_task {
+                params.collab_hub.clear_task_pending(&name);
+                persist_collab_meta(params);
+            }
             lines.push(sys("已丢弃 pending，未写入数据库。"));
             let _ = params.session_store.append(
                 &params.session_meta.id,
@@ -387,6 +395,7 @@ pub(crate) async fn apply_user_input_response(
         UserInputPurpose::PendingWriteback {
             mut pending,
             turn: t,
+            collab_task,
         } => {
             let label = resp.selected_label("pending").unwrap_or("");
             let skip = label.contains("跳过");
@@ -413,6 +422,10 @@ pub(crate) async fn apply_user_input_response(
                 if pause {
                     pause_active_goal(params, lines, "用户在写库门闩暂停");
                 }
+            }
+            if let Some(name) = collab_task {
+                params.collab_hub.clear_task_pending(&name);
+                persist_collab_meta(params);
             }
             drain_queue(queue, ui_mode, lines, turn, params, tools, gen_tx, follow_bottom);
             if !pause {

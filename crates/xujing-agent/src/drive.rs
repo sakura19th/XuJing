@@ -77,9 +77,10 @@ pub fn render_drive_beats_audit_revise(
     audit_report: &str,
     beats_draft: &str,
 ) -> String {
+    let condensed = condense_audit_report_for_revise(audit_report);
     let ctx = json!({
         "chapter_no": chapter_no,
-        "audit_report": audit_report,
+        "audit_report": condensed,
         "beats_draft": beats_draft,
     });
     render_named(
@@ -87,14 +88,149 @@ pub fn render_drive_beats_audit_revise(
         "drive_beats_audit_revise.jinja",
         &ctx,
         format!(
-            "【drive · 按审计改细纲 · 第{chapter_no}章】\n审计：\n{audit_report}\n原稿：\n{beats_draft}\n请按建议改出完整细纲（勿再调审计）。"
+            "【drive · 按审计改细纲 · 第{chapter_no}章】\n审计：\n{condensed}\n原稿：\n{beats_draft}\n请按建议改出完整细纲（勿再调审计）。"
         ),
     )
+}
+
+/// 改稿轮审计报告瘦身：只保留定点小节 + 总评 + 黄灯改向，砍自拟五维与清单绿项。
+/// 格式异常时回退原文。
+pub fn condense_audit_report_for_revise(report: &str) -> String {
+    let t = report.trim();
+    if t.is_empty() {
+        return String::new();
+    }
+    if !t.contains("【审计】") {
+        return t.to_string();
+    }
+
+    const KEEP_MARKERS: &[&str] = &[
+        "【程序化铁律扫描】",
+        "【AI味定点】",
+        "【重复定点】",
+        "【浅白定点】",
+        "【解释定点】",
+        "【剧情丰富定点】",
+        "【连续性对照摘要】",
+        "【锁字核对",
+    ];
+    // 切分边界：所有已知小节标题
+    const ALL_MARKERS: &[&str] = &[
+        "【自拟五维】",
+        "【清单逐项】",
+        "【程序化铁律扫描】",
+        "【AI味定点】",
+        "【重复定点】",
+        "【浅白定点】",
+        "【解释定点】",
+        "【剧情丰富定点】",
+        "【连续性对照摘要】",
+        "【锁字核对",
+        "【矛盾定点】",
+        "【聚焦结论",
+        "【审计结束】",
+    ];
+
+    fn section_end(report: &str, start: usize, markers: &[&str]) -> usize {
+        let mut end = report.len();
+        for m in markers {
+            if let Some(rel) = report[start..].find(m) {
+                let abs = start + rel;
+                if abs > start && abs < end {
+                    end = abs;
+                }
+            }
+        }
+        end
+    }
+
+    let mut parts: Vec<String> = Vec::new();
+    // 标题行（第 N 章审计）
+    if let Some(first) = t.lines().find(|l| {
+        let s = l.trim();
+        s.starts_with("【审计】") || s.contains("章审计")
+    }) {
+        parts.push(first.trim().to_string());
+    }
+
+    for marker in KEEP_MARKERS {
+        let mut cursor = 0usize;
+        while let Some(rel) = t[cursor..].find(marker) {
+            let start = cursor + rel;
+            let end = section_end(t, start, ALL_MARKERS);
+            let body = t[start..end].trim();
+            if !body.is_empty() {
+                parts.push(body.to_string());
+            }
+            cursor = end;
+            if cursor >= t.len() {
+                break;
+            }
+        }
+    }
+
+    // 黄灯改向行（改向：…）
+    let mut hints: Vec<String> = Vec::new();
+    for line in t.lines() {
+        let s = line.trim();
+        if s.starts_with("改向") && s.contains('：') {
+            hints.push(s.to_string());
+        }
+    }
+    if !hints.is_empty() {
+        parts.push("【黄灯改向】".into());
+        // 去重并截断
+        let mut seen = std::collections::HashSet::new();
+        let mut n = 0usize;
+        for h in hints {
+            if seen.insert(h.clone()) {
+                parts.push(h);
+                n += 1;
+                if n >= 12 {
+                    break;
+                }
+            }
+        }
+    }
+
+    // 总评行（取最后一条）
+    if let Some(summary) = t
+        .lines()
+        .map(str::trim)
+        .filter(|l| l.starts_with("总评"))
+        .last()
+    {
+        parts.push(summary.to_string());
+    }
+
+    let joined = parts.join("\n\n");
+    // 过短（几乎没切到）则回退原文
+    if joined.chars().count() < 40 {
+        return t.to_string();
+    }
+    joined
+}
+
+/// lock_terms 排除的通用名词（普通场景词不锁字，避免误伤正文表述）。
+const LOCK_TERMS_COMMON_EXCLUDE: &[&str] = &[
+    "电梯", "手机", "工牌", "走廊", "房门", "街道", "门口", "大楼", "大厦", "房间", "楼道",
+    "楼梯", "窗外", "大厅", "保温袋", "外卖", "纸袋", "屏幕", "信号",
+];
+
+fn is_common_lock_term(term: &str) -> bool {
+    let t = term.trim();
+    if t.is_empty() {
+        return true;
+    }
+    LOCK_TERMS_COMMON_EXCLUDE
+        .iter()
+        .any(|ex| t == *ex || t.eq_ignore_ascii_case(ex))
 }
 
 /// 从细纲草稿抽取 lock_terms 清单。
 /// 解析 `lock_terms:` 块行（`- 条目`）；块结束于 causal_notes/tone_hint/beats/ending_hook 等顶层字段。
 /// 无 lock_terms 块时回退抓取 `「」` 引号短语。
+/// 自动排除电梯/手机等通用名词。
 pub fn extract_lock_terms(beats_draft: &str) -> Vec<String> {
     const MAX_TERM: usize = 24;
     let mut out: Vec<String> = Vec::new();
@@ -104,7 +240,10 @@ pub fn extract_lock_terms(beats_draft: &str) -> Vec<String> {
         if let Some(rest) = t.strip_prefix("lock_terms:") {
             in_block = true;
             let item = rest.trim().trim_start_matches('-').trim().to_string();
-            if !item.is_empty() && item.chars().count() <= MAX_TERM {
+            if !item.is_empty()
+                && item.chars().count() <= MAX_TERM
+                && !is_common_lock_term(&item)
+            {
                 out.push(item);
             }
             continue;
@@ -124,7 +263,10 @@ pub fn extract_lock_terms(beats_draft: &str) -> Vec<String> {
                 continue;
             }
             let item = t.trim_start_matches('-').trim().to_string();
-            if !item.is_empty() && item.chars().count() <= MAX_TERM {
+            if !item.is_empty()
+                && item.chars().count() <= MAX_TERM
+                && !is_common_lock_term(&item)
+            {
                 out.push(item);
             }
         }
@@ -140,6 +282,7 @@ pub fn extract_lock_terms(beats_draft: &str) -> Vec<String> {
                 let p = rest[..end].trim().to_string();
                 if !p.is_empty()
                     && p.chars().count() <= MAX_TERM
+                    && !is_common_lock_term(&p)
                     && !seen.iter().any(|x| x == &p)
                 {
                     seen.push(p.clone());
@@ -191,21 +334,52 @@ pub fn render_drive_prose_gen(
     beats_draft: &str,
     lock_terms: &[String],
 ) -> String {
+    render_drive_prose_gen_ex(
+        project_root,
+        chapter_no,
+        brief,
+        beats_draft,
+        lock_terms,
+        "",
+        "",
+    )
+}
+
+/// 正文生成 prompt；可附带上章末状态与细纲黄灯改向。
+pub fn render_drive_prose_gen_ex(
+    project_root: &Path,
+    chapter_no: i64,
+    brief: &str,
+    beats_draft: &str,
+    lock_terms: &[String],
+    prev_chapter_state: &str,
+    yellow_hints: &str,
+) -> String {
     let ctx = json!({
         "chapter_no": chapter_no,
         "brief": brief,
         "beats_draft": beats_draft,
         "lock_terms_block": render_lock_terms_block(lock_terms),
+        "prev_chapter_state": prev_chapter_state,
+        "yellow_hints": yellow_hints,
     });
-    render_named(
-        project_root,
-        "drive_prose_gen.jinja",
-        &ctx,
-        format!(
-            "【drive · 生成第{chapter_no}章正文】\n要求：{brief}\n细纲：\n{beats_draft}\n{}本轮 tools 仅 db_query：可查库核对设定硬锁，禁技法选型；禁自造缺省。请输出【正文】。禁止拟写入。",
-            lock_terms_fallback(lock_terms),
-        ),
-    )
+    let mut fallback = format!(
+        "【drive · 生成第{chapter_no}章正文】\n要求：{brief}\n细纲：\n{beats_draft}\n{}本轮 tools 仅 db_query：可查库核对设定硬锁，禁技法选型；禁自造缺省。请输出【正文】。禁止拟写入。",
+        lock_terms_fallback(lock_terms),
+    );
+    if !prev_chapter_state.trim().is_empty() {
+        fallback.push_str(&format!(
+            "\n\n【上章末状态（衔接硬约束）】\n{}",
+            prev_chapter_state.trim()
+        ));
+    }
+    if !yellow_hints.trim().is_empty() {
+        fallback.push_str(&format!(
+            "\n\n【上轮细纲审计黄灯 · 改向建议（下笔吸收）】\n{}",
+            yellow_hints.trim()
+        ));
+    }
+    render_named(project_root, "drive_prose_gen.jinja", &ctx, fallback)
 }
 
 pub fn render_drive_prose_revise(
@@ -241,9 +415,10 @@ pub fn render_drive_prose_audit_revise(
     prose_draft: &str,
     lock_terms: &[String],
 ) -> String {
+    let condensed = condense_audit_report_for_revise(audit_report);
     let ctx = json!({
         "chapter_no": chapter_no,
-        "audit_report": audit_report,
+        "audit_report": condensed,
         "prose_draft": prose_draft,
         "lock_terms_block": render_lock_terms_block(lock_terms),
     });
@@ -252,7 +427,32 @@ pub fn render_drive_prose_audit_revise(
         "drive_prose_audit_revise.jinja",
         &ctx,
         format!(
-            "【drive · 按审计改正文 · 第{chapter_no}章】\n审计：\n{audit_report}\n原稿：\n{prose_draft}\n{}本轮 tools 仅 db_query：可查库核对设定硬锁，禁技法选型。请【修改】+完整【正文】（勿再调审计）。",
+            "【drive · 按审计改正文 · 第{chapter_no}章】\n审计：\n{condensed}\n原稿：\n{prose_draft}\n{}本轮 tools 仅 db_query：可查库核对设定硬锁，禁技法选型。请【修改】+完整【正文】（勿再调审计）。",
+            lock_terms_fallback(lock_terms),
+        ),
+    )
+}
+
+/// 正文生成期程序化铁律预检改稿 prompt。
+pub fn render_drive_prose_precheck_revise(
+    project_root: &Path,
+    chapter_no: i64,
+    iron_scan_block: &str,
+    prose_draft: &str,
+    lock_terms: &[String],
+) -> String {
+    let ctx = json!({
+        "chapter_no": chapter_no,
+        "iron_scan_block": iron_scan_block,
+        "prose_draft": prose_draft,
+        "lock_terms_block": render_lock_terms_block(lock_terms),
+    });
+    render_named(
+        project_root,
+        "drive_prose_precheck_revise.jinja",
+        &ctx,
+        format!(
+            "【drive · 程序化铁律预检改正文 · 第{chapter_no}章】\n{iron_scan_block}\n原稿：\n{prose_draft}\n{}请定点改正文（先否后肯→陈述；短独段并入；比喻五段至多一）。输出【修改】+完整【正文】。禁止拟写入；勿调审计。",
             lock_terms_fallback(lock_terms),
         ),
     )
@@ -469,6 +669,16 @@ mod tests {
     }
 
     #[test]
+    fn lock_terms_excludes_common_nouns() {
+        let d = "【细纲】\nlock_terms:\n- 非请勿入\n- 电梯\n- 手机\n- 160U\nbeats:\n1. 出场\nending_hook: 石灯\n【细纲结束】";
+        let v = extract_lock_terms(d);
+        assert!(v.contains(&"非请勿入".to_string()));
+        assert!(v.contains(&"160U".to_string()));
+        assert!(!v.iter().any(|s| s == "电梯"));
+        assert!(!v.iter().any(|s| s == "手机"));
+    }
+
+    #[test]
     fn lock_terms_fallback_to_quotes() {
         let d = "【细纲】\nbeats:\n1. 触碰「规则之眼」\nending_hook: 石灯\n【细纲结束】";
         let v = extract_lock_terms(d);
@@ -479,6 +689,38 @@ mod tests {
     fn lock_terms_blank_when_none() {
         let d = "【细纲】\nbeats:\n1. 出场\nending_hook: 石灯\n【细纲结束】";
         assert!(extract_lock_terms(d).is_empty());
+    }
+
+    #[test]
+    fn condense_audit_keeps_fixpoints_drops_green_checklist() {
+        let report = "\
+【审计】\n\
+第 3 章审计\n\
+\n\
+【自拟五维】\n\
+1. 维名：测试 / 灯色：绿\n\
+   证据：无\n\
+\n\
+【清单逐项】\n\
+1) outline_fidelity　判定：绿\n\
+   证据：ok\n\
+\n\
+【AI味定点】\n\
+1. 位置：开篇 / 「喉头发紧」\n\
+   类型：禁用词\n\
+   改写方向：改动作\n\
+\n\
+【重复定点】\n\
+无\n\
+\n\
+总评：黄灯\n\
+【审计结束】";
+        let c = condense_audit_report_for_revise(report);
+        assert!(c.contains("【AI味定点】"), "{c}");
+        assert!(c.contains("喉头发紧"), "{c}");
+        assert!(c.contains("总评：黄灯"), "{c}");
+        assert!(!c.contains("【自拟五维】"), "{c}");
+        assert!(!c.contains("【清单逐项】"), "{c}");
     }
 
     #[test]

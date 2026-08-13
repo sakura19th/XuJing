@@ -408,4 +408,28 @@ mod tests {
         assert!(modes.iter().any(|m| m.id == "outline" && m.needs_task));
         assert_eq!(modes.len(), COMPARE_AGENT_IDS.len() + 1);
     }
+
+    #[test]
+    fn compare_user_outline_injects_novel_reader_block() {
+        let user = render_agent_user("outline", None, "生成第一卷卷纲");
+        assert!(user.contains("网文读者服务"), "outline 应注入网文读者服务块");
+        assert!(user.contains("失得配平"), "outline 应含失得配平");
+        assert!(user.contains("输出结构"), "outline 应含输出结构清单");
+        assert!(user.contains("爽点布局"), "outline 应含爽点布局板块");
+        assert!(user.contains("情绪弧"), "outline 应含每章情绪弧板块");
+    }
+
+    #[test]
+    fn compare_user_maintain_omits_novel_reader_block() {
+        let user = render_agent_user("maintain", None, "维护检查");
+        assert!(
+            !user.contains("网文读者服务"),
+            "maintain 不应注入网文读者服务块"
+        );
+        assert!(
+            !user.contains("失得配平"),
+            "maintain 不应含失得配平"
+        );
+        assert!(user.contains("输出结构"), "maintain 仍应含输出结构清单");
+    }
 }

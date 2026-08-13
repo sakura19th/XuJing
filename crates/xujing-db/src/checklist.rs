@@ -147,7 +147,7 @@ pub fn default_checklist() -> WorldbuildChecklist {
             ChecklistDimension {
                 id: "opening_scene".into(),
                 title: "开场场景".into(),
-                required: true,
+                required: false,
                 satisfy: SatisfyRule {
                     scenes_min: Some(1),
                     exclude_placeholder: Some(true),
@@ -377,7 +377,7 @@ mod tests {
         assert!(prog.dims["opening_scene"]);
         assert!(prog.required_complete(&cl));
         let (done, total) = prog.done_required_count(&cl);
-        assert_eq!((done, total), (8, 8));
+        assert_eq!((done, total), (7, 7));
     }
 
     #[test]

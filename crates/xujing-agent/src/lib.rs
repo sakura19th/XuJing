@@ -34,10 +34,12 @@ pub use agent_compare::{
 pub use body_compare::{build_body_compare_prompt, BodyCompareError, BodyComparePrompt};
 pub use compact::{estimate_transcript_tokens, Compactor, LlmCompactor};
 pub use drive::{
-    extract_beats_draft, extract_lock_terms, extract_prose_draft, parse_drive_beat_summaries,
-    parse_drive_title, render_drive_accept, render_drive_beats_audit_revise,
-    render_drive_beats_gen, render_drive_beats_revise, render_drive_prose_audit_revise,
-    render_drive_prose_gen, render_drive_prose_revise, split_prose_draft, validate_beats_draft,
+    condense_audit_report_for_revise, extract_beats_draft, extract_lock_terms, extract_prose_draft,
+    parse_drive_beat_summaries, parse_drive_title, render_drive_accept,
+    render_drive_beats_audit_revise, render_drive_beats_gen, render_drive_beats_revise,
+    render_drive_prose_audit_revise, render_drive_prose_gen, render_drive_prose_gen_ex,
+    render_drive_prose_precheck_revise, render_drive_prose_revise, split_prose_draft,
+    validate_beats_draft,
 };
 pub use config::AgentConfig;
 pub use earth_name::{
@@ -62,9 +64,13 @@ pub use selection_revise::{
 pub use shared_llm::SharedLlmHandle;
 pub use subagent::{LoreLookupAgent, Subagent, SubagentRegistry};
 pub use tool::{
-    CraftLookupTool, DbQueryTool, DbWriteTool, GlobalCraftsGetTool, GlobalCraftsListTool,
-    OutlineProgressTool, PolishChapterTool, StubCraftLookup, StubDbQuery, StubDbWrite, Tool,
-    ToolError, ToolKind, ToolRegistry, ToolResult, WorldbuildProgressTool, WritingProgressTool,
+    is_collab_tool_name, parse_collab_tool_call, parse_spawn_agent_args, parse_wait_agent_args,
+    CollabToolCall, CollabToolResult, CraftLookupTool, DbQueryTool, DbWriteTool,
+    GlobalCraftsGetTool, GlobalCraftsListTool, ListAgentsTool, OutlineProgressTool,
+    PolishChapterTool, ReferenceReadTool, SpawnAgentArgs, SpawnAgentTool, StubCraftLookup,
+    StubDbQuery, StubDbWrite, Tool, ToolError, ToolKind, ToolRegistry, ToolResult, WaitAgentTool,
+    WorldbuildProgressTool, WritingProgressTool, LIST_AGENTS_TOOL_NAME, SPAWN_AGENT_TOOL_NAME,
+    WAIT_AGENT_TOOL_NAME,
 };
 pub use tool_loop::{run_tool_loop, ToolLoopResult};
 pub use ui_progress::UiProgressBridge;

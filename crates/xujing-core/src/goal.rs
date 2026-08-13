@@ -160,7 +160,7 @@ fn is_zero_u32(n: &u32) -> bool {
 }
 
 /// 会话级持久 Goal（存于 SessionMeta）。
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
 pub struct ThreadGoal {
     pub objective: String,
     #[serde(default)]
@@ -247,6 +247,93 @@ pub struct ThreadGoal {
     pub runtime: ThreadGoalRuntime,
 }
 
+/// 审计域（worldbuild / outline / body）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GoalAuditDomain {
+    Worldbuild,
+    Outline,
+    Body,
+}
+
+impl GoalAuditDomain {
+    /// 从 capability（`worldbuild.audit` 等）或 kind（`worldbuild_audit` 等）解析域。
+    pub fn parse(s: &str) -> Option<Self> {
+        if s.contains("worldbuild") {
+            Some(Self::Worldbuild)
+        } else if s.contains("outline") {
+            Some(Self::Outline)
+        } else if s.contains("body") {
+            Some(Self::Body)
+        } else {
+            None
+        }
+    }
+}
+
+/// 审计摘录/报告全文按域各存一份，防止其它域审计覆盖掉待修补域的摘录
+/// （修补 nudge 与红灯去重收敛只读本域）。
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub struct GoalAuditMemos {
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub worldbuild_excerpt: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub worldbuild_report: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub outline_excerpt: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub outline_report: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub body_excerpt: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub body_report: String,
+}
+
+impl GoalAuditMemos {
+    pub fn is_empty(&self) -> bool {
+        self == &Self::default()
+    }
+
+    /// 取某域最近摘录；域无法解析时返回空。
+    pub fn excerpt_for(&self, capability_or_kind: &str) -> &str {
+        match GoalAuditDomain::parse(capability_or_kind) {
+            Some(GoalAuditDomain::Worldbuild) => &self.worldbuild_excerpt,
+            Some(GoalAuditDomain::Outline) => &self.outline_excerpt,
+            Some(GoalAuditDomain::Body) => &self.body_excerpt,
+            None => "",
+        }
+    }
+
+    /// 取某域最近审计报告全文；域无法解析时返回空。
+    pub fn report_for(&self, capability_or_kind: &str) -> &str {
+        match GoalAuditDomain::parse(capability_or_kind) {
+            Some(GoalAuditDomain::Worldbuild) => &self.worldbuild_report,
+            Some(GoalAuditDomain::Outline) => &self.outline_report,
+            Some(GoalAuditDomain::Body) => &self.body_report,
+            None => "",
+        }
+    }
+
+    /// 写某域摘录与报告全文（报告截断约 6000 字防爆内存）。
+    pub fn set_for(&mut self, capability_or_kind: &str, excerpt: String, report: String) {
+        let report = report.chars().take(6000).collect();
+        match GoalAuditDomain::parse(capability_or_kind) {
+            Some(GoalAuditDomain::Worldbuild) => {
+                self.worldbuild_excerpt = excerpt;
+                self.worldbuild_report = report;
+            }
+            Some(GoalAuditDomain::Outline) => {
+                self.outline_excerpt = excerpt;
+                self.outline_report = report;
+            }
+            Some(GoalAuditDomain::Body) => {
+                self.body_excerpt = excerpt;
+                self.body_report = report;
+            }
+            None => {}
+        }
+    }
+}
+
 /// Goal 编排层易失状态：随 `ThreadGoal` 写入 SessionMeta，`/resume` 与重启后恢复。
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
 pub struct ThreadGoalRuntime {
@@ -292,11 +379,9 @@ pub struct ThreadGoalRuntime {
     pub committed_item_ids: Vec<String>,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub last_commit_evidence: String,
-    #[serde(default, skip_serializing_if = "String::is_empty")]
-    pub last_audit_excerpt: String,
-    /// 最近审计报告全文（style-only 红类判定用；截断约 6000 字；旧 meta 缺省空）。
-    #[serde(default, skip_serializing_if = "String::is_empty")]
-    pub last_audit_report: String,
+    /// 审计摘录/报告全文按域各存一份（worldbuild / outline / body）。
+    #[serde(default, skip_serializing_if = "GoalAuditMemos::is_empty")]
+    pub audit_memos: GoalAuditMemos,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub delivery_fail_rounds: Vec<(String, u32)>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1038,15 +1123,15 @@ mod tests {
         let json = r#"{"objective":"审世界观","body_chapter_limit":0}"#;
         let g: ThreadGoal = serde_json::from_str(json).expect("old meta");
         assert!(g.runtime.is_default());
-        // 旧 meta 无 last_audit_report 字段时为空（兼容）
-        assert!(g.runtime.last_audit_report.is_empty());
+        // 旧 meta 无 audit_memos 字段时为空（兼容）
+        assert!(g.runtime.audit_memos.is_empty());
 
         let mut g2 = ThreadGoal::new_active("审世界观", 0, GoalConfirm::Unattended);
         g2.runtime.worldbuild_audit_done = true;
         g2.runtime.worldbuild_audit_red = true;
         g2.runtime.audit_fix_rounds = vec![("4".into(), 2)];
         g2.runtime.nudge_completed_item_ids = vec!["1".into()];
-        g2.runtime.last_audit_report =
+        g2.runtime.audit_memos.body_report =
             "- [ai_smell] 灯色：红\n总评：红灯".into();
         let s = serde_json::to_string(&g2).expect("ser");
         let g3: ThreadGoal = serde_json::from_str(&s).expect("de");
@@ -1054,7 +1139,7 @@ mod tests {
         assert!(g3.runtime.worldbuild_audit_red);
         assert_eq!(g3.runtime.audit_fix_rounds, vec![("4".into(), 2)]);
         assert_eq!(g3.runtime.nudge_completed_item_ids, vec!["1".to_string()]);
-        assert!(g3.runtime.last_audit_report.contains("ai_smell"));
-        assert!(g3.runtime.last_audit_report.contains("总评：红灯"));
+        assert!(g3.runtime.audit_memos.body_report.contains("ai_smell"));
+        assert!(g3.runtime.audit_memos.body_report.contains("总评：红灯"));
     }
 }

@@ -4,6 +4,7 @@ mod body_nudge;
 mod deai;
 mod engine;
 mod error;
+mod reference_docs;
 mod selection_revise;
 mod style_ref;
 
@@ -16,6 +17,10 @@ pub use deai::{
 };
 pub use engine::TemplateEngine;
 pub use error::TemplateError;
+pub use reference_docs::{
+    list_reference_docs, load_reference_doc, render_reference_block, ReferenceDocEntry,
+    REFERENCE_DIRNAME, REFERENCE_MAX_CHARS,
+};
 pub use selection_revise::render_selection_revise;
 pub use style_ref::{
     default_cn_web_novel_style, load_style_reference, render_style_guidance_block,

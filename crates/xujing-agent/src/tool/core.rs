@@ -23,6 +23,8 @@ pub enum ToolKind {
     WriteIntent,
     /// 需暂停 Tool Loop、向用户弹出问答卡片（如 request_user_input）。
     Elicit,
+    /// 需暂停 Tool Loop、由编排层处理协作委派（spawn/wait/list）。
+    Dispatch,
 }
 
 /// 工具接口；写操作走审批策略，不直接 COMMIT。

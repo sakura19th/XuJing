@@ -149,6 +149,9 @@ pub struct SessionMeta {
     /// Drive 闭环草稿与阶段；旧 meta 缺省为 None。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub drive: Option<crate::drive::DriveRuntime>,
+    /// Main 协作委派子任务表；旧 meta 缺省为 None。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub collab: Option<crate::collab::CollabRuntime>,
 }
 
 impl SessionMeta {
@@ -345,6 +348,7 @@ impl SessionStore for JsonlSessionStore {
             agent_thread: String::new(),
             goal: None,
             drive: None,
+            collab: None,
         };
         self.write_meta(&meta)?;
         Ok(meta)

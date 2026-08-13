@@ -1,6 +1,23 @@
 //! query
 use super::*;
 
+/// 按 label 精确匹配（trim）过滤 variants；None/空列表=不过滤。
+fn filter_variants_by_labels(full: &mut GcEffectWithVariants, labels: Option<&[String]>) {
+    let Some(labels) = labels else {
+        return;
+    };
+    let wanted: Vec<String> = labels
+        .iter()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .collect();
+    if wanted.is_empty() {
+        return;
+    }
+    full.variants
+        .retain(|v| wanted.iter().any(|w| w == v.label.trim()));
+}
+
 impl<'a> GlobalCraftsRepo<'a> {
     pub fn new(conn: &'a Connection) -> Self {
         Self { conn }
@@ -161,10 +178,21 @@ impl<'a> GlobalCraftsRepo<'a> {
     }
 
     /// 按 id 批量取完整卡（同 domain；保持请求顺序，跳过缺失）。
+    /// `variant_labels` 为 Some 时只返回 label 命中的 variants（精确匹配，trim）；None/空=全部。
     pub fn get_effects_by_ids(
         &self,
         domain: &str,
         ids: &[String],
+    ) -> Result<Vec<GcEffectWithVariants>, DbError> {
+        self.get_effects_by_ids_filtered(domain, ids, None)
+    }
+
+    /// 同 [`get_effects_by_ids`]，可按 variant label 局部过滤。
+    pub fn get_effects_by_ids_filtered(
+        &self,
+        domain: &str,
+        ids: &[String],
+        variant_labels: Option<&[String]>,
     ) -> Result<Vec<GcEffectWithVariants>, DbError> {
         let mut out = Vec::new();
         let mut seen = std::collections::HashSet::new();
@@ -173,8 +201,9 @@ impl<'a> GlobalCraftsRepo<'a> {
             if id.is_empty() || !seen.insert(id.to_string()) {
                 continue;
             }
-            if let Some(full) = self.get_effect(id)? {
+            if let Some(mut full) = self.get_effect(id)? {
                 if full.effect.domain == domain {
+                    filter_variants_by_labels(&mut full, variant_labels);
                     out.push(full);
                 }
             }
@@ -187,6 +216,16 @@ impl<'a> GlobalCraftsRepo<'a> {
         &self,
         domain: &str,
         names: &[String],
+    ) -> Result<Vec<GcEffectWithVariants>, DbError> {
+        self.get_effects_by_names_filtered(domain, names, None)
+    }
+
+    /// 同 [`get_effects_by_names`]，可按 variant label 局部过滤。
+    pub fn get_effects_by_names_filtered(
+        &self,
+        domain: &str,
+        names: &[String],
+        variant_labels: Option<&[String]>,
     ) -> Result<Vec<GcEffectWithVariants>, DbError> {
         let mut out = Vec::new();
         let mut seen_ids = std::collections::HashSet::new();
@@ -213,7 +252,9 @@ impl<'a> GlobalCraftsRepo<'a> {
                 continue;
             }
             let variants = self.list_variants(&effect.id)?;
-            out.push(GcEffectWithVariants { effect, variants });
+            let mut full = GcEffectWithVariants { effect, variants };
+            filter_variants_by_labels(&mut full, variant_labels);
+            out.push(full);
         }
         Ok(out)
     }

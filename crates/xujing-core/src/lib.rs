@@ -1,6 +1,7 @@
 //! 虚静核心：沙箱 × 审批、pending 写回、会话相关类型。
 
 pub mod approval;
+pub mod collab;
 pub mod collaboration;
 pub mod config;
 pub mod craft;
@@ -19,9 +20,9 @@ pub mod writeback;
 pub use approval::ApprovalPolicy;
 pub use goal::{
     decide_writeback_with_goal, default_imitate_extract_queue, default_imitate_reverse_queue,
-    parse_goal_body_target, parse_goal_intent, parse_goal_volumes_target, GoalConfirm,
-    GoalItemStatus, GoalPhase, GoalPlanItem, GoalStatus, ParsedBodyTarget, ParsedGoalIntent,
-    ThreadGoal, ThreadGoalRuntime,
+    parse_goal_body_target, parse_goal_intent, parse_goal_volumes_target, GoalAuditMemos,
+    GoalConfirm, GoalItemStatus, GoalPhase, GoalPlanItem, GoalStatus, ParsedBodyTarget,
+    ParsedGoalIntent, ThreadGoal, ThreadGoalRuntime,
 };
 pub use collaboration::{CollaborationHub, CollaborationRegistry, NoopCollaborationHub};
 pub use config::{
@@ -36,7 +37,15 @@ pub use config::{
 pub use craft::{
     craft_diff_summary, CraftExtractKind, CraftProfileRow, PendingCraftUpdate, WritingStyleCraft,
 };
-pub use drive::{DriveRuntime, DriveStage, DRIVE_MAX_AUDIT_FIX_ROUNDS};
+pub use collab::{
+    clamp_wait_timeout_ms, is_collab_spawn_agent, normalize_task_name, CollabRuntime, CollabTask,
+    CollabTaskStatus, ForkTurns, COLLAB_DEFAULT_MAX_CONCURRENT, COLLAB_DEFAULT_WAIT_TIMEOUT_MS,
+    COLLAB_MAX_WAIT_TIMEOUT_MS, COLLAB_MIN_WAIT_TIMEOUT_MS, COLLAB_SPAWN_AGENTS,
+    COLLAB_SUMMARY_MAX_CHARS,
+};
+pub use drive::{
+    DriveRuntime, DriveStage, DRIVE_MAX_AUDIT_FIX_ROUNDS, DRIVE_MAX_PRECHECK_FIX_ROUNDS,
+};
 pub use reverse_kind::ReverseKind;
 pub use evaluator::{EvaluationResult, Evaluator, NoopEvaluator};
 pub use lock::{CliLockInfo, LockError, ProjectLock, LOCK_FILENAME};

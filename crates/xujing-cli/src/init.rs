@@ -53,6 +53,21 @@ pub fn init_project(path: &Path, name: &str) -> Result<()> {
 文风日常参考请用项目根 style_reference.txt（硬加载），不必先 extract。\n",
     )?;
 
+    // 项目参考文档：世界观/设定等按需阅读
+    let reference_dir = path.join("reference");
+    fs::create_dir_all(&reference_dir)?;
+    write_if_missing(
+        &reference_dir.join("README.txt"),
+        "【项目参考文档 · reference/】\n\
+把世界观、势力、时间线、角色设定等参考文档（.txt / .md / .html，UTF-8，GBK 亦可）直接放进本目录。\n\
+html 会自动去除标签后读取。\n\
+\n\
+上下文会自动注入本目录的轻量清单（文件名 + 首行摘要）；\n\
+模型在你提及或写作需要时，会调用 reference_read 读取对应文档全文并分析。\n\
+清单会排除本 README.txt。\n\
+（删除本段说明后，放入你的参考文档即可。）\n",
+    )?;
+
     // 全局指令 + LLM profiles 占位
     let g = ensure_global_dir()?;
     write_if_missing(

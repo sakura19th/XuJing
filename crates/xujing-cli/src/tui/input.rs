@@ -371,7 +371,8 @@ if let UiMode::Generating {
     match key.code {
         KeyCode::Esc => {
             cancel.store(true, Ordering::SeqCst);
-            lines.push(sys("已请求中断…（中断后默认不 commit）"));
+            cancel_collab_with_parent(params);
+            lines.push(sys("已请求中断…（中断后默认不 commit；协作子任务一并取消）"));
         }
         KeyCode::Tab => {
             let q = input.text.trim().to_string();

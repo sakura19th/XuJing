@@ -5,19 +5,26 @@ use crate::{
 };
 use async_trait::async_trait;
 use rusqlite::Connection;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use xujing_core::CraftExtractKind;
 use xujing_db::{craft_body_for_agent, craft_brief, LoreEntry, ProjectRepo};
-use xujing_templates::render_style_guidance_block;
+use xujing_templates::{render_reference_block, render_style_guidance_block};
 
 pub struct SqlTemplateAssembler {
     conn: Arc<Mutex<Connection>>,
+    /// 项目根（用于注入 reference/ 目录清单）；None 时跳过注入。
+    project_root: Option<PathBuf>,
 }
 
 impl SqlTemplateAssembler {
     pub fn new(conn: Arc<Mutex<Connection>>) -> Self {
-        Self { conn }
+        Self::new_with_root(conn, None)
+    }
+
+    /// 带项目根：注入项目参考文档目录清单（reference/）。
+    pub fn new_with_root(conn: Arc<Mutex<Connection>>, project_root: Option<PathBuf>) -> Self {
+        Self { conn, project_root }
     }
 }
 
@@ -424,6 +431,7 @@ impl ContextAssembler for SqlTemplateAssembler {
             },
             crafts_block,
             style_reference_block,
+            reference_block: render_reference_block(self.project_root.as_deref()),
             lore_block: if polish_mode {
                 none_slot.into()
             } else {
@@ -608,6 +616,67 @@ mod tests {
             "应硬加载 style_reference.txt: {}",
             ctx.style_reference_block
         );
+    }
+
+    #[tokio::test]
+    async fn reference_block_injects_catalog_with_root() {
+        let dir = tempdir().unwrap();
+        let ref_dir = dir.path().join("reference");
+        std::fs::create_dir_all(&ref_dir).unwrap();
+        std::fs::write(ref_dir.join("势力.md"), "# 势力\n天渊帝国。")
+            .unwrap();
+        std::fs::write(ref_dir.join("README.txt"), "说明").unwrap();
+        let path = dir.path().join("w.db");
+        let conn = Arc::new(Mutex::new(open_db(&path).unwrap()));
+        let guard = conn.lock().unwrap();
+        let repo = ProjectRepo::new(&guard);
+        let p = repo
+            .create_project("试", dir.path().to_str().unwrap())
+            .unwrap();
+        drop(repo);
+        drop(guard);
+        let pid = p.id.clone();
+
+        let assembler = SqlTemplateAssembler::new_with_root(conn.clone(), Some(dir.path().to_path_buf()));
+        let ctx = assembler
+            .assemble(AssembleRequest {
+                project_instructions: String::new(),
+                project_id: pid.clone(),
+                window_tokens: 128_000,
+                budget_ratio: 0.55,
+                prev_chapters: 10,
+                inject_full_world_delta: true,
+                agent_id: "narrative".into(),
+                chapter_no: None,
+                outline_near: false,
+            })
+            .await
+            .unwrap();
+        assert!(
+            ctx.reference_block.contains("势力.md"),
+            "应注入 reference/ 目录清单: {}",
+            ctx.reference_block
+        );
+        assert!(ctx.reference_block.contains("reference_read"));
+        assert!(!ctx.reference_block.contains("README.txt"));
+
+        // 无项目根时不注入清单（仍保留空占位）
+        let assembler2 = SqlTemplateAssembler::new(conn.clone());
+        let ctx2 = assembler2
+            .assemble(AssembleRequest {
+                project_instructions: String::new(),
+                project_id: pid,
+                window_tokens: 128_000,
+                budget_ratio: 0.55,
+                prev_chapters: 10,
+                inject_full_world_delta: true,
+                agent_id: "narrative".into(),
+                chapter_no: None,
+                outline_near: false,
+            })
+            .await
+            .unwrap();
+        assert!(ctx2.reference_block.contains("reference/"));
     }
 
     #[tokio::test]

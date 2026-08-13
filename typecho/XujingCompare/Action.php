@@ -54,6 +54,9 @@ class Action extends \Typecho\Widget implements \Widget\ActionInterface
             case 'delete':
                 $this->deleteAction();
                 break;
+            case 'delete_candidate':
+                $this->deleteCandidateAction();
+                break;
             case 'restore':
                 $this->restoreAction();
                 break;
@@ -418,6 +421,69 @@ class Action extends \Typecho\Widget implements \Widget\ActionInterface
             $this->notify('删除失败：无法移动文件。', 'error');
         }
         $this->redirect();
+    }
+
+    /**
+     * 删除单个候选：从快照移除并同步更新 ranking / best_index，清理其读者投票。
+     * 立即生效（不经「保存」），删除后留在编辑页。
+     */
+    protected function deleteCandidateAction()
+    {
+        $id = $this->safeId();
+        $path = Plugin::runPath($id);
+        if ($id === '' || !is_file($path)) {
+            $this->notify('删除候选失败：快照不存在。', 'error');
+            $this->redirect();
+        }
+
+        $cand = (int)$this->request->get('cand', -1);
+        if ($cand < 0) {
+            $this->notify('删除候选失败：缺少候选 index。', 'error');
+            $this->redirect('&id=' . urlencode($id));
+        }
+
+        $data = json_decode((string)@file_get_contents($path), true);
+        if (!is_array($data) || empty($data['candidates']) || !is_array($data['candidates'])) {
+            $this->notify('删除候选失败：快照解析失败。', 'error');
+            $this->redirect('&id=' . urlencode($id));
+        }
+
+        $pos = $this->findCandidatePos($data, $cand);
+        if ($pos === null) {
+            $this->notify('删除候选失败：候选不存在。', 'error');
+            $this->redirect('&id=' . urlencode($id));
+        }
+        if (count($data['candidates']) <= 1) {
+            $this->notify('删除候选失败：至少需保留一个候选。', 'error');
+            $this->redirect('&id=' . urlencode($id));
+        }
+
+        array_splice($data['candidates'], $pos, 1);
+
+        // 排名中剔除该 index
+        if (isset($data['ranking']) && is_array($data['ranking'])) {
+            $data['ranking'] = array_values(array_filter(
+                $data['ranking'],
+                function ($idx) use ($cand) {
+                    return (int)$idx !== $cand;
+                }
+            ));
+        }
+        // 删除的若是最佳，则清空 best_index
+        if (isset($data['best_index']) && (int)$data['best_index'] === $cand) {
+            $data['best_index'] = null;
+        }
+
+        $ok = @file_put_contents($path, self::encode(Plugin::normalizeSnapshot($data))) !== false;
+        if (!$ok) {
+            $this->notify('删除候选失败：写入失败，请检查目录权限。', 'error');
+            $this->redirect('&id=' . urlencode($id));
+        }
+
+        Votes::deleteCandidate($id, $cand);
+
+        $this->notify('已删除候选 ' . $cand . '（读者投票已同步清理）', 'success');
+        $this->redirect('&id=' . urlencode($id));
     }
 
     /**

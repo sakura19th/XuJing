@@ -36,7 +36,7 @@ use xujing_agent::{
     parse_goal_item_done_json, parse_goal_plan_json, parse_goal_verify_json,
     render_audit_fix_nudge, render_domain_nudge, render_drive_accept,
     render_drive_beats_audit_revise, render_drive_beats_gen, render_drive_beats_revise,
-    render_drive_prose_audit_revise, render_drive_prose_gen, render_drive_prose_revise,
+    render_drive_prose_audit_revise, render_drive_prose_revise,
     render_goal_gate_prompt, render_goal_item_done_prompt,
     render_goal_plan_prompt, render_goal_verify_prompt, resolve_body_audit_chapter_no,
     transcript_to_chat_history, yes_no_request, Compactor, DomainSnapshot, FixRouteItem,
@@ -50,11 +50,11 @@ use xujing_context::{AssembleRequest, ContextAssembler};
 use xujing_core::{
     clamp_session_selection, craft_diff_summary, decide_writeback_with_goal, format_session_time,
     move_session_selection, pending_diff_summary, session_has_substance, truncate_user_preview,
-    ApprovalPolicy, CraftExtractKind, DbSandbox, DriveRuntime, DriveStage, GoalConfirm,
-    DRIVE_MAX_AUDIT_FIX_ROUNDS,
-    GoalItemStatus, GoalPhase, GoalPlanItem, GoalStatus, JsonlSessionStore, PendingCraftUpdate,
-    PendingWriteback, ReverseKind, SessionMeta, SessionStore, ThreadGoal, ThreadGoalRuntime,
-    TranscriptEvent, TranscriptKind, WorldSnapshotStore, WriteOpKind, WritebackDecision,
+    ApprovalPolicy, CraftExtractKind, DbSandbox, DriveRuntime, DriveStage, GoalAuditMemos,
+    GoalConfirm, DRIVE_MAX_AUDIT_FIX_ROUNDS, DRIVE_MAX_PRECHECK_FIX_ROUNDS, GoalItemStatus,
+    GoalPhase, GoalPlanItem, GoalStatus, JsonlSessionStore, PendingCraftUpdate, PendingWriteback,
+    ReverseKind, SessionMeta, SessionStore, ThreadGoal, ThreadGoalRuntime, TranscriptEvent,
+    TranscriptKind, WorldSnapshotStore, WriteOpKind, WritebackDecision,
 };
 use xujing_craft::{
     audit_report_summary_for, default_craft_types, latest_incomplete_run_where,
@@ -94,6 +94,7 @@ mod editor;
 mod status;
 mod drive;
 mod generation;
+mod collab;
 mod chat_util;
 mod gen_pump;
 mod frame;
@@ -108,6 +109,7 @@ pub(crate) use editor::*;
 pub(crate) use status::*;
 pub(crate) use drive::*;
 pub(crate) use generation::*;
+pub(crate) use collab::*;
 pub(crate) use chat_util::*;
 pub(crate) use gen_pump::*;
 pub(crate) use frame::*;

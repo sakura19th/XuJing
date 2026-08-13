@@ -33,6 +33,13 @@ class EditPanel
                 \Typecho\Common::url('index.php', $options->rootUrl)
             ) . '?do=save&id=' . urlencode($id)
         );
+        $deleteCandUrl = \Widget\Security::alloc()->getTokenUrl(
+            \Typecho\Router::url(
+                'do',
+                array('action' => Action::ACTION_NAME),
+                \Typecho\Common::url('index.php', $options->rootUrl)
+            ) . '?do=delete_candidate&id=' . urlencode($id)
+        );
         $panelUrl = \Helper::url('XujingCompare/Panel.php');
         $hasOriginal = is_file(Plugin::runPath($id . '.original'));
 
@@ -110,6 +117,11 @@ class EditPanel
                     <?php echo $field($c, 'profile'); ?>
                     <?php if (!empty($c['model'])): ?> · <?php echo $field($c, 'model'); ?><?php endif; ?>
                 </span>
+                <?php if (count($candidates) > 1): ?>
+                <a class="btn btn-sm btn-danger" style="float:right;"
+                   href="<?php echo htmlspecialchars($deleteCandUrl . '&cand=' . $idx); ?>"
+                   onclick="return confirm('删除该候选？将立即从快照中移除并清理其读者投票。');">删除候选</a>
+                <?php endif; ?>
             </h3>
         </div>
         <div class="typecho-table-wrap">

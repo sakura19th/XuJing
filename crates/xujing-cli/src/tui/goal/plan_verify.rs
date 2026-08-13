@@ -37,7 +37,7 @@ pub(crate) fn start_goal_llm_turn(
                 goal,
                 item,
                 &summary,
-                &params.goal_last_audit_excerpt,
+                params.goal_audit_memos.excerpt_for(&item.capability),
                 &params.goal_last_commit_evidence,
                 MAX_ITEM_JUDGE_ROUNDS,
                 &audit_light_for_item(params, item),
@@ -444,7 +444,7 @@ pub(crate) fn apply_goal_item_done_result(
                         < params.goal_max_audit_fix_rounds.max(1);
                     let unattended_style_only = item.capability == "body.audit"
                         && goal_unattended(params)
-                        && audit_red_is_style_only(&params.goal_last_audit_report);
+                        && audit_red_is_style_only(params.goal_audit_memos.report_for("body"));
                     if let Some(note) = override_audit_item_done_verdict(
                         &mut parsed.done,
                         &mut parsed.retry,

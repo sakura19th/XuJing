@@ -4,6 +4,8 @@ use xujing_core::{PendingWriteback, StateChanges};
 #[derive(Debug, Clone)]
 pub struct ToolCallSummary {
     pub text: String,
+    /// 触发本次调用的工具名（如 `outline_audit`）；供消费方区分审计工具结果与普通叙事/工具输出。
+    pub tool: Option<String>,
 }
 
 pub trait OutputHandler: Send + Sync {

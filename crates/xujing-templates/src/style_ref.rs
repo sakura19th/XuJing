@@ -25,7 +25,7 @@ pub struct StyleReferenceLoad {
 }
 
 /// 解码：去 BOM 后 UTF-8，失败回退 GBK（与 extract 读小说一致）。
-fn decode_text_bytes(bytes: &[u8]) -> Result<String, String> {
+pub(crate) fn decode_text_bytes(bytes: &[u8]) -> Result<String, String> {
     let bytes = if bytes.starts_with(&[0xEF, 0xBB, 0xBF]) {
         &bytes[3..]
     } else {

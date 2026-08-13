@@ -297,6 +297,12 @@ mod tests {
                 |p| phases.push(p),
                 |_| {},
                 |_| async { None },
+                |_| async {
+                    crate::tool::CollabToolResult {
+                        summary: "协作未启用".into(),
+                    }
+                },
+                true,
                 None,
                 None,
             )
@@ -352,6 +358,12 @@ mod tests {
                 |_| {},
                 |_| {},
                 |_| async { None },
+                |_| async {
+                    crate::tool::CollabToolResult {
+                        summary: "协作未启用".into(),
+                    }
+                },
+                true,
                 None,
                 None,
             )
@@ -428,6 +440,12 @@ mod tests {
                 },
                 |_| {},
                 |_| async { None },
+                |_| async {
+                    crate::tool::CollabToolResult {
+                        summary: "协作未启用".into(),
+                    }
+                },
+                true,
                 None,
                 None,
             )
@@ -505,6 +523,12 @@ mod tests {
                 |_| {},
                 |_| {},
                 |_| async { None },
+                |_| async {
+                    crate::tool::CollabToolResult {
+                        summary: "协作未启用".into(),
+                    }
+                },
+                true,
                 Some(&[]),
                 Some(&ov),
             )

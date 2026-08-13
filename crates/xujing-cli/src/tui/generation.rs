@@ -106,6 +106,20 @@ pub(crate) fn start_generation(
             None
         };
 
+    let is_main = params.status.agent_thread == "main"
+        || params.status.agent_thread.is_empty()
+        || params.status.agent_thread == "narrative";
+    let collab_ctx = if is_main {
+        Some(build_collab_spawn_context(
+            params,
+            gen_tx,
+            cancel.clone(),
+            chat_history.clone(),
+        ))
+    } else {
+        None
+    };
+
     tokio::spawn(async move {
         let chunk_tx = tx.clone();
         let phase_tx = tx.clone();
@@ -158,6 +172,18 @@ pub(crate) fn start_generation(
                         resp_rx.await.ok().flatten()
                     })
                 },
+                move |call| {
+                    let ctx = collab_ctx.clone();
+                    Box::pin(async move {
+                        match ctx {
+                            Some(c) => handle_collab_tool(&c, call).await,
+                            None => xujing_agent::CollabToolResult {
+                                summary: "协作委派仅 main 线程可用".into(),
+                            },
+                        }
+                    })
+                },
+                true, // 用户当前线程可 elicit；协作子轮在 collab.rs 传 false
                 allow_ref,
                 sampling_ref,
             )
@@ -330,6 +356,7 @@ pub(crate) async fn handle_gen_done(
             );
 
             if turn_result.cancelled {
+                cancel_collab_with_parent(params);
                 lines.push(sys(
                     "已中断：正文保留为草稿 pending，默认不 commit。可用 /mode 后重新生成。",
                 ));
@@ -338,14 +365,22 @@ pub(crate) async fn handle_gen_done(
                     &TranscriptEvent::new(gen_turn, TranscriptKind::System, "生成已中断，未 commit"),
                 );
                 drain_queue(queue, ui_mode, lines, turn, params, tools, gen_tx, follow_bottom);
+                try_enter_collab_pending_gate(
+                    params,
+                    lines,
+                    ui_mode,
+                    gen_tx,
+                    follow_bottom,
+                    gen_turn,
+                );
                 return;
             }
 
             // Goal tools 可能已改状态；同步 meta，并记录审计迹象
             sync_meta_from_shared_goal(params);
-            note_goal_audits_from_text(params, &turn_result.narrative);
+            note_goal_audits_from_text(params, &turn_result.narrative, None);
             for s in &turn_result.tool_summaries {
-                note_goal_audits_from_text(params, &s.text);
+                note_goal_audits_from_text(params, &s.text, s.tool.as_deref());
             }
             if params.session_meta.goal.is_some() {
                 persist_goal(params);
@@ -704,6 +739,7 @@ pub(crate) async fn handle_gen_done(
                         UserInputPurpose::PendingWriteback {
                             pending,
                             turn: gen_turn,
+                            collab_task: None,
                         },
                     );
                     return; // 确认前不 drain queue
@@ -747,7 +783,12 @@ pub(crate) async fn handle_gen_done(
     }
 
     drain_queue(queue, ui_mode, lines, turn, params, tools, gen_tx, follow_bottom);
-    maybe_continue_goal(ui_mode, lines, turn, params, tools, gen_tx, follow_bottom);
+    if matches!(ui_mode, UiMode::Idle) {
+        try_enter_collab_pending_gate(params, lines, ui_mode, gen_tx, follow_bottom, gen_turn);
+    }
+    if matches!(ui_mode, UiMode::Idle) {
+        maybe_continue_goal(ui_mode, lines, turn, params, tools, gen_tx, follow_bottom);
+    }
 }
 
 pub(crate) fn drain_queue(

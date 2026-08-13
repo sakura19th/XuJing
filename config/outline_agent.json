@@ -4,7 +4,7 @@
   "assembler": "sql_template",
   "provider": "stub",
   "model": "stub-model",
-  "tools": ["db_query", "outline_progress", "outline_audit", "generate_earth_names", "global_crafts_list", "global_crafts_get"],
+  "tools": ["db_query", "outline_progress", "outline_audit", "generate_earth_names", "reference_read", "global_crafts_list", "global_crafts_get"],
   "output_handler": "phase2_json",
   "system_prompt_template": "outline_system.jinja"
 }

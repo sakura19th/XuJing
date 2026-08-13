@@ -124,12 +124,25 @@ pub(crate) fn build_domain_snapshot(params: &RunParams) -> DomainSnapshot {
 
 pub(crate) fn snapshot_summary_text(params: &RunParams) -> String {
     let snap = build_domain_snapshot(params);
+    // 当前活动项 capability（写库门闩/裁判用；无则空）。
+    let current_item_cap = params
+        .session_meta
+        .goal
+        .as_ref()
+        .and_then(|g| {
+            params
+                .goal_active_item_id
+                .as_ref()
+                .and_then(|id| g.items.iter().find(|i| i.id == *id))
+        })
+        .map(|i| i.capability.as_str())
+        .unwrap_or("");
     format!(
         "worldbuild={} worldbuild_audit_done={} worldbuild_audit_red={} worldbuild_audit_green={} \
 outline={} outline_required_complete={} outline_audit_done={} outline_audit_red={} \
 outline_audit_green={} current_chapter={} has_body={} chapters_with_body={:?} body_audited={:?} \
 body_audit_red={} body_audit_green={} max_outline_chapter={} crafts_present={} \
-max_audit_fix_rounds={} audit_fix_rounds={:?} audit_fix_active={}",
+max_audit_fix_rounds={} audit_fix_rounds={:?} audit_fix_active={} current_item_cap={}",
         snap.worldbuild_status,
         snap.worldbuild_audit_done,
         snap.worldbuild_audit_red,
@@ -149,7 +162,8 @@ max_audit_fix_rounds={} audit_fix_rounds={:?} audit_fix_active={}",
         snap.crafts_present,
         snap.max_audit_fix_rounds,
         snap.audit_fix_rounds,
-        params.goal_audit_fix_active.is_some()
+        params.goal_audit_fix_active.is_some(),
+        current_item_cap
     )
 }
 
@@ -193,34 +207,57 @@ pub(crate) fn crafts_present_for_source(repo: &ProjectRepo<'_>, project_id: &str
     true
 }
 
-pub(crate) fn note_goal_audits_from_text(params: &mut RunParams, text: &str) {
-    // 必须能解析出总评灯色才打勾；禁止仅因出现 outline_audit 字样就 done=true
-    if audit_report_light(text).is_none() {
-        return;
+/// 从「真实工具名 / 叙事复述文本」解析审计域 kind。
+/// 工具摘要：按工具名分域，杜绝跨域污染（三类审计模板共用【审计】起止标记，
+/// 裸文本启发式会把别的域审计报告误当本域旗标——建设定红灯污染大纲红灯的根因）。
+/// 叙事复述（tool=None）：只认明确域标记；**删除裸【审计】、【审计】+章、世界观+【审计】的跨域兜底**。
+pub(crate) fn audit_kind_from_tool_and_text(
+    tool: Option<&str>,
+    text: &str,
+) -> Option<&'static str> {
+    match tool {
+        Some("worldbuild_audit") => return Some("worldbuild_audit"),
+        Some("outline_audit") => return Some("outline_audit"),
+        Some("body_audit") => return Some("body_audit"),
+        Some(_) => return None,
+        None => {}
     }
     if text.contains("worldbuild_audit")
         || text.contains("建设定审计")
         || text.contains("设定一致性审计")
-        || (text.contains("世界观") && text.contains("【审计】"))
     {
-        apply_audit_flags_from_report(params, "worldbuild_audit", text, None);
+        return Some("worldbuild_audit");
     }
-    if text.contains("outline_audit")
-        || text.contains("大纲审计")
-        || text.contains("【大纲审计】")
-        || text.contains("【审计】")
+    if text.contains("outline_audit") || text.contains("大纲审计") || text.contains("【大纲审计】")
     {
-        apply_audit_flags_from_report(params, "outline_audit", text, None);
+        return Some("outline_audit");
     }
-    if text.contains("body_audit")
-        || text.contains("正文审计")
-        || text.contains("【正文审计】")
-        || (text.contains("【审计】") && text.contains("章"))
+    if text.contains("body_audit") || text.contains("正文审计") || text.contains("【正文审计】")
     {
-        let ch = parse_chapter_no_from_text(text)
-            .or_else(|| build_domain_snapshot(params).latest_chapter_with_body());
-        apply_audit_flags_from_report(params, "body_audit", text, ch);
+        return Some("body_audit");
     }
+    None
+}
+
+pub(crate) fn note_goal_audits_from_text(
+    params: &mut RunParams,
+    text: &str,
+    tool: Option<&str>,
+) {
+    // 必须能解析出总评灯色才打勾；禁止仅因出现 outline_audit 字样就 done=true
+    if audit_report_light(text).is_none() {
+        return;
+    }
+    let Some(kind) = audit_kind_from_tool_and_text(tool, text) else {
+        return;
+    };
+    let ch = if kind == "body_audit" {
+        parse_chapter_no_from_text(text)
+            .or_else(|| build_domain_snapshot(params).latest_chapter_with_body())
+    } else {
+        None
+    };
+    apply_audit_flags_from_report(params, kind, text, ch);
 }
 
 /// 从「跳过失败 <entity>/<action>: …」/「跳过过短 …」提示中提取 entity 前缀。
@@ -427,6 +464,12 @@ pub(crate) fn start_goal_nudge_turn(
                         resp_rx.await.ok().flatten()
                     })
                 },
+                |_call| async {
+                    xujing_agent::CollabToolResult {
+                        summary: "协作编排未注入（请用 main 线程 spawn）".into(),
+                    }
+                },
+                true,
                 allow_ref,
                 sampling_ref,
             )
@@ -491,6 +534,35 @@ pub(crate) fn resolve_goal_source_path(params: &RunParams, source: &str) -> Resu
     resolve_extract_target(&extractor_root, source)
 }
 
+/// 逻辑不可能态自愈：审计旗标 `done=true` 但对应产物不存在 → 清除旗标，
+/// 让规划层重新 ForceAudit。防跨域污染残留的假红灯卡死写库门闩
+/// （如建设定红灯报告被误写为 outline 审计红灯，而库里根本没有大纲章节）。
+/// 返回是否发生了自愈。
+pub(crate) fn heal_impossible_audit_flags(params: &mut RunParams) -> bool {
+    let snap = build_domain_snapshot(params);
+    let mut changed = false;
+    // outline：审计已打 done 但库中没有任何大纲章节，必然不可能（大纲审计至少需有章节）。
+    if params.goal_outline_audit_done && snap.max_outline_chapter_no == 0 {
+        params.goal_outline_audit_done = false;
+        params.goal_outline_audit_red = false;
+        params.goal_outline_audit_green = false;
+        params.goal_audit_memos.outline_excerpt.clear();
+        params.goal_audit_memos.outline_report.clear();
+        changed = true;
+    }
+    // body：全局已审旗标置位但没有任何章被记录过审计，同样不可能。
+    if params.goal_body_audit_done && params.goal_body_audited_chapters.is_empty() {
+        params.goal_body_audit_done = false;
+        params.goal_body_audit_red = false;
+        params.goal_body_audit_green = false;
+        changed = true;
+    }
+    if changed {
+        persist_goal(params);
+    }
+    changed
+}
+
 /// Goal 空闲续跑：仅在 UiMode::Idle 且 Goal Active 时推进。
 pub(crate) fn maybe_continue_goal(
     ui_mode: &mut UiMode,
@@ -521,6 +593,11 @@ pub(crate) fn maybe_continue_goal(
 
     refresh_worldbuild_status(params);
     refresh_outline_status(params);
+    if heal_impossible_audit_flags(params) {
+        lines.push(sys(
+            "Goal · 检测到不可能的大纲/正文审计旗标（对应产物不存在），已清除污染旗标，重新审计。",
+        ));
+    }
     let snap = build_domain_snapshot(params);
     let step = GoalRuntime::next(&goal, &snap);
     match step {
@@ -597,13 +674,17 @@ pub(crate) fn maybe_continue_goal(
             let nudge = if audit_fix {
                 lines.push(sys("Goal · 审计红灯，自动派修补写库…"));
                 let current_body = chapter.and_then(|no| load_chapter_body_text(params, no));
+                let audit_cap = plan_item
+                    .as_ref()
+                    .map(|i| i.capability.as_str())
+                    .unwrap_or("");
                 render_audit_fix_nudge(
                     &params.project_root,
                     &goal,
                     domain,
                     chapter,
                     plan_item.as_ref(),
-                    &params.goal_last_audit_excerpt,
+                    params.goal_audit_memos.excerpt_for(audit_cap),
                     &mode,
                     current_body.as_deref(),
                 )
@@ -737,7 +818,7 @@ pub(crate) fn maybe_continue_goal(
                             NudgeDomain::Body,
                             Some(chapter_no),
                             plan_item.as_ref(),
-                            &params.goal_last_audit_excerpt,
+                            params.goal_audit_memos.excerpt_for("body"),
                             &mode,
                             current_body.as_deref(),
                         )

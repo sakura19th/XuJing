@@ -184,8 +184,8 @@ pub(crate) fn apply_audit_flags_from_report(
     let is_worldbuild = kind.contains("worldbuild");
     let is_outline = kind.contains("outline");
     let is_body = kind.contains("body") || kind == "body_audit";
-    // 保存上一轮审计报告全文，用于红灯去重收敛判断（下方会覆盖本字段）。
-    let prev_audit_report = params.goal_last_audit_report.clone();
+    // 保存上一轮同域审计报告全文，用于红灯去重收敛判断（下方会覆盖本域记录）。
+    let prev_audit_report = params.goal_audit_memos.report_for(kind).to_string();
     // ai_smell 段红 → 升级总评红灯（用户确认 hard_red），保证触发修补轮
     let mut effective_light = light;
     if is_body && !matches!(effective_light, Some(AuditLight::Red)) && body_ai_smell_red(report) {
@@ -195,8 +195,9 @@ pub(crate) fn apply_audit_flags_from_report(
     // 替代「报告前 1800 字」——后者常截断在自拟五维，看不到矛盾定点清单。
     let excerpt: String = audit_excerpt_for_fix(report);
     if is_worldbuild || is_outline || is_body {
-        params.goal_last_audit_excerpt = excerpt;
-        params.goal_last_audit_report = report.chars().take(6000).collect();
+        params
+            .goal_audit_memos
+            .set_for(kind, excerpt, report.to_string());
     }
     if light.is_none() {
         // 无固定总评行：不置 done，交由 handle_goal_audit_report_outcome 计数

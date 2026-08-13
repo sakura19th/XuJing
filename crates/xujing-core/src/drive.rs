@@ -57,7 +57,7 @@ impl DriveStage {
     }
 
     /// 本阶段允许暴露给模型的工具名（与 agent tools 求交）。
-    /// 正文 gen/revise：仅 db_query（查设定核对硬锁，禁技法选型）；采纳：空列表。
+    /// 正文 gen/revise：db_query + reference_read（查设定核对硬锁/参考文档，禁技法选型）；采纳：空列表。
     pub fn allowed_tools(self) -> &'static [&'static str] {
         match self {
             Self::Idle
@@ -70,12 +70,13 @@ impl DriveStage {
                 "global_crafts_get",
                 "craft_lookup",
                 "db_query",
+                "reference_read",
                 "writing_progress",
             ],
-            // 细纲改稿轮禁技法选型：只保留查库核对
-            Self::ReviseBeats => &["db_query"],
+            // 细纲改稿轮禁技法选型：只保留查库/参考文档核对
+            Self::ReviseBeats => &["db_query", "reference_read"],
             Self::AuditBeats => &["drive_beats_audit", "db_query"],
-            Self::GenProse | Self::ReviseProse => &["db_query"],
+            Self::GenProse | Self::ReviseProse => &["db_query", "reference_read"],
             Self::AuditProse => &["body_audit"],
             Self::Accepting => &[],
         }
@@ -103,12 +104,12 @@ mod tests {
     use super::*;
 
     #[test]
-    fn prose_gen_only_db_query() {
+    fn prose_gen_only_db_query_and_reference() {
         let t = DriveStage::GenProse.allowed_tools();
-        assert_eq!(t, &["db_query"]);
+        assert_eq!(t, &["db_query", "reference_read"]);
         assert!(!t.iter().any(|n| n.contains("global_crafts")));
         let r = DriveStage::ReviseProse.allowed_tools();
-        assert_eq!(r, &["db_query"]);
+        assert_eq!(r, &["db_query", "reference_read"]);
         assert!(!r.iter().any(|n| n.contains("global_crafts")));
     }
 
@@ -117,6 +118,7 @@ mod tests {
         let t = DriveStage::GenBeats.allowed_tools();
         assert!(t.contains(&"global_crafts_list"));
         assert!(t.contains(&"global_crafts_get"));
+        assert!(t.contains(&"reference_read"));
         assert!(!t.contains(&"body_audit"));
         assert!(!t.contains(&"drive_beats_audit"));
     }
@@ -133,7 +135,7 @@ mod tests {
     #[test]
     fn revise_beats_no_global_crafts() {
         let t = DriveStage::ReviseBeats.allowed_tools();
-        assert_eq!(t, &["db_query"]);
+        assert_eq!(t, &["db_query", "reference_read"]);
         assert!(!t.contains(&"global_crafts_list"));
         assert!(!t.contains(&"global_crafts_get"));
         assert!(!t.contains(&"craft_lookup"));
@@ -144,7 +146,10 @@ mod tests {
         let rt = DriveRuntime::start(3, "写第三章");
         assert_eq!(rt.beats_audit_fix_count, 0);
         assert_eq!(rt.prose_audit_fix_count, 0);
+        assert_eq!(rt.prose_precheck_fix_count, 0);
+        assert!(rt.last_audit_yellow_hints.is_empty());
         assert_eq!(DRIVE_MAX_AUDIT_FIX_ROUNDS, 2);
+        assert_eq!(DRIVE_MAX_PRECHECK_FIX_ROUNDS, 2);
     }
 }
 
@@ -166,6 +171,9 @@ pub struct DriveRuntime {
     pub lock_terms: Vec<String>,
     #[serde(default)]
     pub last_audit: String,
+    /// 细纲审计黄灯改向要点（压缩）；注入正文生成 prompt 一次后可清空。
+    #[serde(default)]
+    pub last_audit_yellow_hints: String,
     /// Goal 计划项 id（人手 /drive 时为空）。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub goal_item_id: Option<String>,
@@ -175,10 +183,15 @@ pub struct DriveRuntime {
     /// 正文：审计红/黄后自动改稿次数。
     #[serde(default)]
     pub prose_audit_fix_count: u32,
+    /// 正文：生成期程序化铁律预检改稿次数（独立于审计改稿轮，不挤占）。
+    #[serde(default)]
+    pub prose_precheck_fix_count: u32,
 }
 
 /// Drive 审计后自动改稿上限（每域；达上限后开门闩）。
 pub const DRIVE_MAX_AUDIT_FIX_ROUNDS: u32 = 2;
+/// 正文生成期程序化铁律预检改稿上限。
+pub const DRIVE_MAX_PRECHECK_FIX_ROUNDS: u32 = 2;
 
 impl DriveRuntime {
     pub fn is_active(&self) -> bool {
@@ -194,9 +207,11 @@ impl DriveRuntime {
             prose_draft: String::new(),
             lock_terms: Vec::new(),
             last_audit: String::new(),
+            last_audit_yellow_hints: String::new(),
             goal_item_id: None,
             beats_audit_fix_count: 0,
             prose_audit_fix_count: 0,
+            prose_precheck_fix_count: 0,
         }
     }
 

@@ -1,10 +1,21 @@
 {
   "agent_id": "narrative",
-  "role_definition": "虚静叙事引擎：陶钧文思，贵在虚静。",
+  "role_definition": "虚静主助手（创作导演/结对）：边聊边澄清，不确定就问用户；创作任务按需异步委派域 Agent。亦可直接短答与轻量叙事。",
   "assembler": "sql_template",
   "provider": "stub",
   "model": "stub-model",
-  "tools": ["db_query", "craft_lookup", "generate_earth_names", "get_goal", "update_goal"],
+  "tools": [
+    "db_query",
+    "craft_lookup",
+    "generate_earth_names",
+    "reference_read",
+    "get_goal",
+    "update_goal",
+    "request_user_input",
+    "spawn_agent",
+    "wait_agent",
+    "list_agents"
+  ],
   "output_handler": "phase2_json",
   "system_prompt_template": "narrative_system.jinja"
 }

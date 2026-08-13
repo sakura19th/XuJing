@@ -603,6 +603,65 @@ class Votes
     }
 
     /**
+     * 删除单候选的投票：移除候选汇总，并从所有 ballot 的 scores 中剔除该候选。
+     * 无投票文件时直接返回 true。
+     */
+    public static function deleteCandidate($runId, $candIndex)
+    {
+        $runId = self::safeId($runId);
+        if ($runId === '' || !is_file(self::votesPath($runId))) {
+            return true;
+        }
+        $candKey = (string)(int)$candIndex;
+
+        $path = self::votesPath($runId);
+        $opened = self::openVoteFile($path);
+        if (is_array($opened)) {
+            return false;
+        }
+        $fh = $opened;
+        if (!@flock($fh, LOCK_EX)) {
+            // 部分主机 flock 不可用：降级继续写（小站可接受）
+        }
+
+        try {
+            rewind($fh);
+            $raw = stream_get_contents($fh);
+            $data = ($raw !== false && $raw !== '') ? json_decode($raw, true) : null;
+            $store = is_array($data) ? self::normalizeStore($data, $runId) : self::emptyStore($runId);
+
+            $changed = false;
+            if (isset($store['candidates'][$candKey])) {
+                unset($store['candidates'][$candKey]);
+                $changed = true;
+            }
+            foreach ($store['ballots'] as $bid => &$ballot) {
+                if (is_array($ballot)
+                    && isset($ballot['scores'])
+                    && is_array($ballot['scores'])
+                    && array_key_exists($candKey, $ballot['scores'])) {
+                    unset($ballot['scores'][$candKey]);
+                    $changed = true;
+                }
+            }
+            unset($ballot);
+
+            if ($changed) {
+                $store['updated_at'] = time();
+                $json = json_encode($store, JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT);
+                ftruncate($fh, 0);
+                rewind($fh);
+                fwrite($fh, $json);
+                fflush($fh);
+            }
+        } finally {
+            flock($fh, LOCK_UN);
+            fclose($fh);
+        }
+        return true;
+    }
+
+    /**
      * 清空投票（保留空文件结构）。
      */
     public static function clear($runId)

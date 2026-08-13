@@ -46,10 +46,12 @@ impl NarrativeAgent {
     /// `on_tool_summary` 在 Tool Loop 每次工具完成后回调。
     /// `on_phase` 在进入阶段时回调。
     /// `on_user_input`：处理 `request_user_input` 弹出卡片；返回 None 表示取消。
+    /// `on_collab`：处理 spawn/wait/list；子 agent 应返回拒绝摘要。
+    /// `allow_user_input`：false 时拒绝 request_user_input（协作子线程）。
     /// `max_tool_rounds`：Tool Loop 上限（1..=32）。
     /// `tool_allowlist`：若提供，与 `cfg.tools` 求交后再 `specs_for`（Drive 阶段白名单）。
     /// `sampling_override`：本轮覆盖 model/temperature/extra_body（如 Drive 正文用 `drive_prose`）。
-    pub async fn run_turn<F, P, Ts, U, UFut>(
+    pub async fn run_turn<F, P, Ts, U, UFut, C, CFut>(
         &self,
         user_input: &str,
         history: &[ChatMessage],
@@ -63,6 +65,8 @@ impl NarrativeAgent {
         mut on_phase: P,
         mut on_tool_summary: Ts,
         on_user_input: U,
+        on_collab: C,
+        allow_user_input: bool,
         tool_allowlist: Option<&[String]>,
         sampling_override: Option<&TurnSampling>,
     ) -> Result<NarrativeTurnResult, String>
@@ -72,6 +76,8 @@ impl NarrativeAgent {
         Ts: FnMut(&str),
         U: FnMut(crate::UserInputRequest) -> UFut,
         UFut: std::future::Future<Output = Option<crate::UserInputResponse>> + Send,
+        C: FnMut(crate::tool::CollabToolCall) -> CFut,
+        CFut: std::future::Future<Output = crate::tool::CollabToolResult> + Send,
     {
         let mut cfg = self.config();
         if let Some(ov) = sampling_override {
@@ -127,6 +133,8 @@ impl NarrativeAgent {
                 &mut on_phase,
                 &mut on_tool_summary,
                 on_user_input,
+                on_collab,
+                allow_user_input,
             )
             .await?;
             tool_summaries = loop_res.tool_summaries;

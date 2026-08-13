@@ -1,18 +1,41 @@
 //! Drive 闭环：细纲/正文门闩与采纳写库。
 //! 审计与改稿分轮：审计轮只调 audit tool 出建议；改稿轮由正文/细纲模型按审计改稿。
 use super::*;
-use xujing_agent::{extract_lock_terms, split_prose_draft, validate_beats_draft, ToolCallSummary};
+use xujing_agent::{
+    extract_lock_terms, render_drive_prose_gen_ex, render_drive_prose_precheck_revise,
+    split_prose_draft, validate_beats_draft, ToolCallSummary,
+};
 use xujing_core::StateChange;
+use xujing_templates::render_iron_scan_block;
 
-/// 从 tool_summaries 提取审计完整报告：优先带标准「总评」行的，其次任意含【审计】的。
+/// 从 tool_summaries 提取审计完整报告：优先审计工具摘要里带标准「总评」行的，
+/// 其次审计工具摘要里任意含【审计】的；老摘要无 tool 字段时回退到文本启发式。
 pub(crate) fn audit_report_from_tool_summaries(tool_summaries: &[ToolCallSummary]) -> Option<String> {
-    tool_summaries
+    let audit_tool_texts: Vec<&str> = tool_summaries
         .iter()
+        .filter(|s| {
+            s.tool
+                .as_deref()
+                .map(|t| t.ends_with("_audit"))
+                .unwrap_or(false)
+        })
         .map(|s| s.text.as_str())
-        .find(|t| t.contains("【审计】") && t.contains("总评"))
+        .collect();
+    let pick = |find: fn(&str) -> bool| audit_tool_texts.iter().copied().find(|t| find(t));
+    pick(|t| t.contains("【审计】") && t.contains("总评"))
+        .or_else(|| pick(|t| t.contains("【审计】")))
+        // 回退：仅对无 tool 字段的历史摘要/测试摘要按文本找；带工具名的摘要一律按工具名判定
         .or_else(|| {
             tool_summaries
                 .iter()
+                .filter(|s| s.tool.is_none())
+                .map(|s| s.text.as_str())
+                .find(|t| t.contains("【审计】") && t.contains("总评"))
+        })
+        .or_else(|| {
+            tool_summaries
+                .iter()
+                .filter(|s| s.tool.is_none())
                 .map(|s| s.text.as_str())
                 .find(|t| t.contains("【审计】"))
         })
@@ -67,32 +90,140 @@ pub(crate) fn maybe_rewrite_drive_user_text(params: &mut RunParams, text: String
 
 /// 细纲是否已审计且总评非红（允许进入正文）。
 /// 保守：解析不出灯色（None）时返回 false，绝不把解析失败当成通过。
+/// 边界项黄灯（outline_fidelity / chapter_continuity / world_consistency）视为未通过。
 pub(crate) fn drive_beats_audit_ok(last_audit: &str) -> bool {
     let t = last_audit.trim();
     if t.is_empty() || !t.contains("【审计】") {
         return false;
     }
-    matches!(audit_report_light(t), Some(AuditLight::Green) | Some(AuditLight::Yellow))
+    match audit_report_light(t) {
+        Some(AuditLight::Green) => true,
+        Some(AuditLight::Yellow) => !audit_yellow_has_boundary_issue(t),
+        _ => false,
+    }
 }
 
 /// 正文审计总评是否非红。
 /// 保守：解析不出灯色（None）时返回 false，绝不把解析失败当成通过。
+/// 边界项黄灯视为未通过（须改稿后再采纳）。
 pub(crate) fn drive_prose_audit_ok(last_audit: &str) -> bool {
     let t = last_audit.trim();
     if t.is_empty() || !t.contains("【审计】") {
         return false;
     }
-    matches!(audit_report_light(t), Some(AuditLight::Green) | Some(AuditLight::Yellow))
+    match audit_report_light(t) {
+        Some(AuditLight::Green) => true,
+        Some(AuditLight::Yellow) => !audit_yellow_has_boundary_issue(t),
+        _ => false,
+    }
 }
 
-/// 审计是否需要改稿：仅红灯。
-/// 黄灯（含无人值守）**不**强制改稿：正文黄灯直接进采纳门闩，避免「AI 味」反复改稿空转。
+/// 边界清单项 id：黄灯也强制改稿（锁字保真 / 跨章连续 / 世界一致）。
+const BOUNDARY_CHECK_IDS: &[&str] = &[
+    "outline_fidelity",
+    "chapter_continuity",
+    "world_consistency",
+];
+
+/// 审计报告【清单逐项】中边界项是否判定非绿（黄/红）。
+/// 匹配形如 `outline_fidelity　判定：黄` / `6) chapter_continuity　判定：黄灯`。
+pub(crate) fn audit_yellow_has_boundary_issue(report: &str) -> bool {
+    let t = report.trim();
+    if t.is_empty() {
+        return false;
+    }
+    for line in t.lines() {
+        let s = line.trim();
+        // 清单行通常含 id 与「判定」
+        if !s.contains("判定") {
+            continue;
+        }
+        let hit_id = BOUNDARY_CHECK_IDS.iter().any(|id| s.contains(id));
+        if !hit_id {
+            continue;
+        }
+        // 非绿：黄/红（含「黄灯」「红灯」「黄」「红」）
+        let is_green = s.contains("判定：绿")
+            || s.contains("判定:绿")
+            || s.contains("判定： 绿")
+            || s.contains("判定：绿灯")
+            || s.contains("判定:绿灯");
+        if !is_green {
+            return true;
+        }
+    }
+    false
+}
+
+/// 审计是否需要改稿：红灯，或黄灯且含边界项。
+/// 纯文风/对白密度等质量黄灯不强制改稿，避免 AI 味空转。
 fn drive_audit_needs_fix(last_audit: &str, _unattended: bool) -> bool {
     let t = last_audit.trim();
     if t.is_empty() || !t.contains("【审计】") {
         return false;
     }
-    matches!(audit_report_light(t), Some(AuditLight::Red))
+    match audit_report_light(t) {
+        Some(AuditLight::Red) => true,
+        Some(AuditLight::Yellow) => audit_yellow_has_boundary_issue(t),
+        _ => false,
+    }
+}
+
+/// 组装「上章末状态」块：上章正文末尾 + 人物最新状态（source < 本章）。
+/// 第 1 章或无上章正文时返回空串。
+pub(crate) fn build_prev_chapter_state_block(params: &RunParams, chapter_no: i64) -> String {
+    if chapter_no <= 1 {
+        return String::new();
+    }
+    let mut parts: Vec<String> = Vec::new();
+    if let Some(body) = load_chapter_body_text(params, chapter_no - 1) {
+        let tail = tail_chars(&body, 220);
+        if !tail.trim().is_empty() {
+            parts.push(format!(
+                "上章（第{}章）正文末尾：\n{}",
+                chapter_no - 1,
+                tail.trim()
+            ));
+        }
+    }
+    if let Ok(conn) = params.conn.lock() {
+        let repo = ProjectRepo::new(&conn);
+        if let Ok(chars) =
+            repo.list_characters_with_state_before(&params.project_id, Some(chapter_no))
+        {
+            let mut lines: Vec<String> = Vec::new();
+            for c in chars.iter().take(8) {
+                let st = c.current_state.trim();
+                if st.is_empty() {
+                    continue;
+                }
+                let label = if c.label.trim().is_empty() {
+                    String::new()
+                } else {
+                    format!("（{}）", c.label.trim())
+                };
+                let clipped: String = st.chars().take(120).collect();
+                lines.push(format!("- {}{}：{}", c.character.name, label, clipped));
+            }
+            if !lines.is_empty() {
+                parts.push(format!(
+                    "人物最新状态（截至第{}章开写前）：\n{}",
+                    chapter_no,
+                    lines.join("\n")
+                ));
+            }
+        }
+    }
+    parts.join("\n\n")
+}
+
+fn tail_chars(s: &str, max: usize) -> String {
+    let n = s.chars().count();
+    if n <= max {
+        return s.to_string();
+    }
+    let skip = n - max;
+    s.chars().skip(skip).collect()
 }
 
 /// 启动细纲审计轮：只调 `drive_beats_audit`，禁止同轮改稿。
@@ -220,17 +351,76 @@ pub(crate) fn start_drive_prose_gen(
     if let Some(d) = params.session_meta.drive.as_mut() {
         d.stage = DriveStage::GenProse;
         d.prose_audit_fix_count = 0;
+        d.prose_precheck_fix_count = 0;
     }
     persist_drive_runtime(params);
     lines.push(sys(format!(
         "Drive · 第{}章 · 按已审细纲写正文（drive_prose 模型）…",
         drive.chapter_no
     )));
-    let nudge = render_drive_prose_gen(
+    let prev_state = build_prev_chapter_state_block(params, drive.chapter_no);
+    let yellow_hints = drive.last_audit_yellow_hints.clone();
+    let nudge = render_drive_prose_gen_ex(
         &params.project_root,
         drive.chapter_no,
         &drive.brief,
         &drive.beats_draft,
+        &drive.lock_terms,
+        &prev_state,
+        &yellow_hints,
+    );
+    // 黄灯要点只注入一次
+    if let Some(d) = params.session_meta.drive.as_mut() {
+        d.last_audit_yellow_hints.clear();
+    }
+    persist_drive_runtime(params);
+    start_generation(
+        nudge,
+        ui_mode,
+        lines,
+        turn,
+        params,
+        tools,
+        gen_tx,
+        follow_bottom,
+    );
+    true
+}
+
+/// 程序化铁律预检改稿轮（生成后、进 body_audit 前）。
+pub(crate) fn start_drive_prose_precheck_revise(
+    params: &mut RunParams,
+    ui_mode: &mut UiMode,
+    lines: &mut Vec<ChatLine>,
+    turn: &mut u32,
+    tools: &Arc<ToolRegistry>,
+    gen_tx: &mpsc::UnboundedSender<GenMsg>,
+    follow_bottom: &mut bool,
+    iron_scan_block: &str,
+) {
+    let Some(drive) = params.session_meta.drive.clone() else {
+        lines.push(err("Drive 状态丢失"));
+        return;
+    };
+    if let Some(d) = params.session_meta.drive.as_mut() {
+        d.stage = DriveStage::ReviseProse;
+        d.prose_precheck_fix_count = d.prose_precheck_fix_count.saturating_add(1);
+    }
+    persist_drive_runtime(params);
+    let round = params
+        .session_meta
+        .drive
+        .as_ref()
+        .map(|d| d.prose_precheck_fix_count)
+        .unwrap_or(1);
+    lines.push(sys(format!(
+        "Drive · 程序化铁律预检未过 · 改正文（第 {round}/{DRIVE_MAX_PRECHECK_FIX_ROUNDS} 轮，drive_prose）…"
+    )));
+    let nudge = render_drive_prose_precheck_revise(
+        &params.project_root,
+        drive.chapter_no,
+        iron_scan_block,
+        &drive.prose_draft,
         &drive.lock_terms,
     );
     start_generation(
@@ -243,7 +433,6 @@ pub(crate) fn start_drive_prose_gen(
         gen_tx,
         follow_bottom,
     );
-    true
 }
 
 /// 启动正文审计轮：只调 `body_audit`，禁止同轮改稿。
@@ -437,7 +626,12 @@ pub(crate) fn maybe_enter_drive_gate_after_turn(
             let audit_text = audit_report_from_tool_summaries(tool_summaries)
                 .unwrap_or_else(|| narrative.to_string());
             if audit_text.contains("【审计】") {
-                drive.last_audit = audit_text;
+                drive.last_audit = audit_text.clone();
+                // 黄灯改向要点：钉入后续正文生成 prompt
+                let hints = extract_audit_yellow_hints(&audit_text);
+                if !hints.is_empty() {
+                    drive.last_audit_yellow_hints = hints;
+                }
             }
         } else {
             let draft = extract_beats_draft(narrative);
@@ -602,8 +796,45 @@ pub(crate) fn maybe_enter_drive_gate_after_turn(
         let fix_count = drive.prose_audit_fix_count;
         persist_drive_runtime(params);
 
-        // 正文 gen/revise 后：无人值守默认审计；人手开门闩
+        // 正文 gen/revise 后：先程序化铁律预检；未过且未达上限 → 预检改稿轮；否则无人值守默认审计 / 人手开门闩
         if matches!(stage, DriveStage::GenProse | DriveStage::ReviseProse) {
+            let prose_draft = params
+                .session_meta
+                .drive
+                .as_ref()
+                .map(|d| d.prose_draft.clone())
+                .unwrap_or_default();
+            let precheck_count = params
+                .session_meta
+                .drive
+                .as_ref()
+                .map(|d| d.prose_precheck_fix_count)
+                .unwrap_or(0);
+            let (_, body_only) = split_prose_draft(&prose_draft);
+            let body_for_scan = if body_only.trim().is_empty() {
+                prose_draft.clone()
+            } else {
+                body_only
+            };
+            let iron = scan_iron_violations(&body_for_scan);
+            if !iron.passed() && precheck_count < DRIVE_MAX_PRECHECK_FIX_ROUNDS {
+                let block = render_iron_scan_block(&body_for_scan, "strict");
+                lines.push(sys(format!(
+                    "Drive · 第{chapter_no}章正文未过程序化铁律预检（{} 处），先改再审…",
+                    iron.violations.len()
+                )));
+                start_drive_prose_precheck_revise(
+                    params,
+                    ui_mode,
+                    lines,
+                    turn,
+                    tools,
+                    gen_tx,
+                    follow_bottom,
+                    &block,
+                );
+                return true;
+            }
             if unattended {
                 lines.push(sys(format!(
                     "Drive · 第{chapter_no}章正文就绪 · 无人值守自动审计…"

@@ -156,10 +156,8 @@ pub struct RunParams {
     pub goal_committed_item_ids: Vec<String>,
     /// 最近一次 Goal 相关成功写库证据（注入项完成裁判）。
     pub goal_last_commit_evidence: String,
-    /// 最近一次建设定/大纲/正文审计报告摘录（注入项完成裁判与修补派发）。
-    pub goal_last_audit_excerpt: String,
-    /// 最近一次审计报告全文（style-only 红类判定用；截断至约 6000 字防爆内存）。
-    pub goal_last_audit_report: String,
+    /// 最近一次建设定/大纲/正文审计摘录与报告全文（按域各存一份；注入裁判/修补派发/红灯收敛）。
+    pub goal_audit_memos: GoalAuditMemos,
     /// Goal 写项交付失败次数（空响应 / 拟写入未闭合 / 无拟写入）；item_id → rounds。
     pub goal_delivery_fail_rounds: Vec<(String, u32)>,
     /// 下轮 Goal nudge 注入的交付失败提示（用后清空）。
@@ -173,6 +171,8 @@ pub struct RunParams {
     /// 红灯修补未收敛：同一红项跨轮重复出现（本轮签名与上轮重叠），
     /// 置位后不再自动空转修补，直接转用户介入。
     pub goal_audit_fix_stalled: bool,
+    /// Main 协作委派中枢（进程内；摘要同步 SessionMeta.collab）。
+    pub collab_hub: Arc<super::collab::CollabHub>,
 }
 
 /// Editor 轻派修阶段：草案 → 汇总问答 → 最终稿/入库建议 → 写库。
@@ -206,6 +206,8 @@ pub(crate) enum UserInputPurpose {
     PendingWriteback {
         pending: PendingWriteback,
         turn: u32,
+        /// 协作子任务的 task_name（普通写库门闩为 None）。
+        collab_task: Option<String>,
     },
     CraftConfirm {
         pending: PendingCraftUpdate,
@@ -536,6 +538,24 @@ pub(crate) enum GenMsg {
         request: UserInputRequest,
         response_tx: tokio::sync::oneshot::Sender<Option<UserInputResponse>>,
     },
+    /// 协作子任务流式增量（带前缀，避免与 main 混行）。
+    CollabChunk {
+        task_name: String,
+        prefix: String,
+        delta: String,
+    },
+    CollabPhase {
+        task_name: String,
+        phase: TurnPhase,
+    },
+    CollabToolSummary {
+        task_name: String,
+        summary: String,
+    },
+    CollabEvent {
+        task_name: String,
+        kind: CollabEventKind,
+    },
     Done(Result<NarrativeTurnResult, String>),
     ExtractProgress(ExtractProgress),
     ExtractDone(Result<WritingStyleExtractResult, String>),
@@ -579,4 +599,18 @@ pub(crate) enum GoalLlmKind {
     Plan,
     Verify,
     ItemDone { item_id: String },
+}
+
+/// 协作子任务生命周期事件（上屏 + 同步 meta）。
+#[derive(Debug, Clone)]
+pub(crate) enum CollabEventKind {
+    Spawned {
+        agent: String,
+        chapter_no: Option<i64>,
+    },
+    Done {
+        status: xujing_core::CollabTaskStatus,
+        summary: String,
+        has_pending: bool,
+    },
 }

@@ -234,6 +234,51 @@ mod tests {
     }
 
     #[test]
+    fn worldbuild_numeric_vagueness_and_audit_focus_prompts_present() {
+        let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../templates");
+        let eng = TemplateEngine::from_dir(&dir).expect("load templates");
+        // 建设定生成侧：默认模糊 + 引入须自洽 + 留白允许
+        let wb = eng
+            .render("worldbuild_system.jinja", &system_template_ctx())
+            .unwrap_or_else(|e| panic!("worldbuild_system.jinja: {e}"));
+        for needle in ["数值与留白", "默认模糊", "暂未明确的项记待议清单即可"] {
+            assert!(wb.contains(needle), "worldbuild_system 缺「{needle}」: {wb}");
+        }
+        // 审计姿态：strict/minimal 都须含「待议不引申」类约束
+        for name in ["audit_strict_preamble.jinja", "audit_minimal_preamble.jinja"] {
+            let out = eng
+                .render(name, &serde_json::json!({}))
+                .unwrap_or_else(|e| panic!("{name}: {e}"));
+            assert!(
+                out.contains("暂未明确"),
+                "{name} 缺待议不引申约束: {out}"
+            );
+        }
+        // 建设定审计模板：输出要求含待议不引申
+        let ctx = system_template_ctx();
+        let wa = eng
+            .render("worldbuild_audit.jinja", &ctx)
+            .unwrap_or_else(|e| panic!("worldbuild_audit.jinja: {e}"));
+        assert!(wa.contains("待议不引申"), "worldbuild_audit 缺待议不引申: {wa}");
+        // 修补轮：禁止借修补补造新设定/新数值
+        let fix_ctx = json!({
+            "domain": "worldbuild",
+            "domain_label": "建设定",
+            "chapter_no": 1,
+            "item_task": "",
+            "audit_excerpt": "总评：红灯",
+            "audit_mode": "strict",
+            "current_body": "（库中暂无旧稿正文。）",
+        });
+        let fix = eng
+            .render("goal_nudge_audit_fix.jinja", &fix_ctx)
+            .unwrap_or_else(|e| panic!("goal_nudge_audit_fix.jinja: {e}"));
+        for needle in ["暂未明确非修补对象", "禁止借修补轮补造新设定"] {
+            assert!(fix.contains(needle), "goal_nudge_audit_fix 缺「{needle}」: {fix}");
+        }
+    }
+
+    #[test]
     fn templates_include_plain_reader_level() {
         let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../templates");
         let eng = TemplateEngine::from_dir(&dir).expect("load templates");

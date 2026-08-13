@@ -458,6 +458,28 @@ mod tests {
     }
 
     #[test]
+    fn outline_progress_judge_rounds_exhausted_halts_even_when_nudge_done() {
+        // 回归：`outline.progress` 正常交付但写库被（假）红灯反复拦截时，
+        // nudge 每次都会 done 并重新就绪；裁判轮次耗尽必须 Halt，禁止无限 JudgeItem。
+        let mut g = base_goal();
+        g.phase = GoalPhase::Executing;
+        let mut item = pending_item("2", "扩展第一卷大纲", "outline.progress", None);
+        item.thread = Some("outline".into());
+        item.judge_rounds = 2;
+        g.items = vec![item];
+        let step = plan_next(
+            &g,
+            &DomainSnapshot {
+                outline_required_complete: true,
+                nudge_completed_item_ids: vec!["2".into()],
+                max_item_judge_rounds: 2,
+                ..Default::default()
+            },
+        );
+        assert!(matches!(step, PlanStep::Halt { .. }), "got {step:?}");
+    }
+
+    #[test]
     fn no_instant_complete_on_existing_body() {
         let mut g = ThreadGoal::new_active("随便", 1, xujing_core::GoalConfirm::Unattended);
         g.phase = GoalPhase::Planning;
