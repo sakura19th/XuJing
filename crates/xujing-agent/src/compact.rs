@@ -52,22 +52,23 @@ impl Compactor for LlmCompactor {
             .collect::<Vec<_>>()
             .join("\n");
 
+        let request = LlmRequest {
+            messages: vec![
+                ChatMessage::system(
+                    "你是会话压缩器。用中文简洁摘要下列较早回合，保留关键剧情与状态线索。"
+                        .to_string(),
+                ),
+                ChatMessage::user(blob),
+            ],
+            model: model.to_string(),
+            stream: false,
+            tools: None,
+            temperature: None,
+            extra_body: None,
+        };
         let summary = self
             .provider
-            .complete(LlmRequest {
-                messages: vec![
-                    ChatMessage::system(
-                        "你是会话压缩器。用中文简洁摘要下列较早回合，保留关键剧情与状态线索。"
-                            .to_string(),
-                    ),
-                    ChatMessage::user(blob),
-                ],
-                model: model.to_string(),
-                stream: false,
-                tools: None,
-                temperature: None,
-                extra_body: None,
-            })
+            .complete(&request)
             .await
             .map_err(|e| e.to_string())?
             .content;

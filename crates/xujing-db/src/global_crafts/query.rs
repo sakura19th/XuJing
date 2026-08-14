@@ -1,6 +1,11 @@
 //! query
 use super::*;
 
+/// 转义用户输入中的 SQL LIKE 通配符（`%`、`_`、`\`），防止用户搜索内容被误认为通配符。
+fn escape_like(input: &str) -> String {
+    input.replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_")
+}
+
 /// 按 label 精确匹配（trim）过滤 variants；None/空列表=不过滤。
 fn filter_variants_by_labels(full: &mut GcEffectWithVariants, labels: Option<&[String]>) {
     let Some(labels) = labels else {
@@ -66,13 +71,13 @@ impl<'a> GlobalCraftsRepo<'a> {
         let domain = domain.unwrap_or(DOMAIN_PARAGRAPH_EFFECT);
         let q = q.map(|s| s.trim().to_lowercase()).filter(|s| !s.is_empty());
         if let Some(ref query) = q {
-            let like = format!("%{query}%");
+            let like = format!("%{}%", escape_like(query));
             let mut stmt = self.conn.prepare(
                 "SELECT id, domain, slug, name, when_to_use, prompt_block, profile_json, version
                  FROM gc_effects
                  WHERE domain = ?1
-                   AND (lower(name) LIKE ?2 OR lower(slug) LIKE ?2
-                        OR lower(when_to_use) LIKE ?2 OR lower(prompt_block) LIKE ?2)
+                   AND (lower(name) LIKE ?2 ESCAPE '\\' OR lower(slug) LIKE ?2 ESCAPE '\\'
+                        OR lower(when_to_use) LIKE ?2 ESCAPE '\\' OR lower(prompt_block) LIKE ?2 ESCAPE '\\')
                  ORDER BY updated_at DESC LIMIT ?3 OFFSET ?4",
             )?;
             let rows = stmt.query_map(params![domain, like, lim, off], map_effect_row)?;
@@ -94,13 +99,13 @@ impl<'a> GlobalCraftsRepo<'a> {
         let domain = domain.unwrap_or(DOMAIN_PARAGRAPH_EFFECT);
         let q = q.map(|s| s.trim().to_lowercase()).filter(|s| !s.is_empty());
         if let Some(ref query) = q {
-            let like = format!("%{query}%");
+            let like = format!("%{}%", escape_like(query));
             self.conn
                 .query_row(
                     "SELECT COUNT(*) FROM gc_effects
                      WHERE domain = ?1
-                       AND (lower(name) LIKE ?2 OR lower(slug) LIKE ?2
-                            OR lower(when_to_use) LIKE ?2 OR lower(prompt_block) LIKE ?2)",
+                       AND (lower(name) LIKE ?2 ESCAPE '\\' OR lower(slug) LIKE ?2 ESCAPE '\\'
+                            OR lower(when_to_use) LIKE ?2 ESCAPE '\\' OR lower(prompt_block) LIKE ?2 ESCAPE '\\')",
                     params![domain, like],
                     |r| r.get(0),
                 )
@@ -144,16 +149,7 @@ impl<'a> GlobalCraftsRepo<'a> {
             .map_err(DbError::from)
     }
 
-    pub fn count_variants(&self, effect_id: &str) -> Result<usize, DbError> {
-        let n: i64 = self.conn.query_row(
-            "SELECT COUNT(*) FROM gc_variants WHERE effect_id = ?1",
-            params![effect_id],
-            |r| r.get(0),
-        )?;
-        Ok(n.max(0) as usize)
-    }
-
-    /// 轻量目录（供 `global_crafts_list`）。
+    /// 轻量目录（供 `global_crafts_list`）。批量查 variant 计数避免 N+1。
     pub fn list_effects_catalog(
         &self,
         domain: &str,
@@ -162,9 +158,33 @@ impl<'a> GlobalCraftsRepo<'a> {
         offset: usize,
     ) -> Result<Vec<GcEffectListItem>, DbError> {
         let rows = self.list_effects(Some(domain), q, limit, offset)?;
+        if rows.is_empty() {
+            return Ok(Vec::new());
+        }
+        // 单查询批量取 variant 计数
+        let ids: Vec<&str> = rows.iter().map(|e| e.id.as_str()).collect();
+        let placeholders = ids.iter().map(|_| "?").collect::<Vec<_>>().join(",");
+        let sql = format!(
+            "SELECT effect_id, COUNT(*) FROM gc_variants WHERE effect_id IN ({placeholders}) GROUP BY effect_id"
+        );
+        let mut counts: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
+        let mut stmt = self.conn.prepare(&sql)?;
+        let params: Vec<&dyn rusqlite::ToSql> = ids
+            .iter()
+            .map(|id| id as &dyn rusqlite::ToSql)
+            .collect();
+        let rows_iter = stmt.query_map(params.as_slice(), |r| {
+            let id: String = r.get(0)?;
+            let n: i64 = r.get(1)?;
+            Ok((id, n.max(0) as usize))
+        })?;
+        for row in rows_iter {
+            let (id, n) = row?;
+            counts.insert(id, n);
+        }
         let mut out = Vec::with_capacity(rows.len());
         for e in rows {
-            let variant_count = self.count_variants(&e.id)?;
+            let variant_count = counts.get(&e.id).copied().unwrap_or(0);
             out.push(GcEffectListItem {
                 id: e.id,
                 domain: e.domain,

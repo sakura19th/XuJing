@@ -1,0 +1,421 @@
+//! Drive 子模块。
+use super::*;
+
+pub(crate) fn maybe_rewrite_drive_user_text(params: &mut RunParams, text: String) -> String {
+    let Some(drive) = params.session_meta.drive.as_ref() else {
+        return text;
+    };
+    let stage = drive.stage;
+    let chapter_no = drive.chapter_no;
+    let beats = drive.beats_draft.clone();
+    let prose = drive.prose_draft.clone();
+    let last_audit = drive.last_audit.clone();
+    let lock_terms = drive.lock_terms.clone();
+    match stage {
+        DriveStage::WaitingModifyBeats => {
+            if let Some(d) = params.session_meta.drive.as_mut() {
+                d.stage = DriveStage::ReviseBeats;
+            }
+            persist_drive_runtime(params);
+            render_drive_beats_revise(
+                &params.project_root,
+                chapter_no,
+                &text,
+                &beats,
+                &last_audit,
+            )
+        }
+        DriveStage::WaitingModifyProse => {
+            if let Some(d) = params.session_meta.drive.as_mut() {
+                d.stage = DriveStage::ReviseProse;
+            }
+            persist_drive_runtime(params);
+            render_drive_prose_revise(
+                &params.project_root,
+                chapter_no,
+                &text,
+                &prose,
+                &last_audit,
+                &lock_terms,
+            )
+        }
+        _ => text,
+    }
+}
+
+pub(crate) fn show_drive_beats_gate(
+    params: &mut RunParams,
+    ui_mode: &mut UiMode,
+    lines: &mut Vec<ChatLine>,
+    gen_tx: &mpsc::UnboundedSender<GenMsg>,
+    follow_bottom: &mut bool,
+    audited: bool,
+) {
+    let tip = if audited {
+        "Drive 细纲已审计。请选择：修改 / 再审计 / 生成正文。"
+    } else {
+        "Drive 细纲稿已就绪。请选择：修改 / 审计 / 生成正文。"
+    };
+    lines.push(sys(tip));
+    let audit_label = if audited { "再审计" } else { "审计" };
+    enter_or_llm_gate(
+        ui_mode,
+        lines,
+        params,
+        gen_tx,
+        follow_bottom,
+        choice3_request(
+            "drive_beats",
+            "细纲门闩",
+            "本章细纲如何处理？",
+            "修改",
+            "输入修改意见后改细纲",
+            audit_label,
+            "对照库审计（只出建议；改稿另轮）",
+            "生成正文",
+            "须审计非红后按细纲写正文",
+        ),
+        UserInputPurpose::DriveBeatsGate,
+    );
+}
+
+pub(crate) fn show_drive_prose_gate(
+    params: &mut RunParams,
+    ui_mode: &mut UiMode,
+    lines: &mut Vec<ChatLine>,
+    gen_tx: &mpsc::UnboundedSender<GenMsg>,
+    follow_bottom: &mut bool,
+    audited: bool,
+) {
+    let tip = if audited {
+        "Drive 正文已审计。请选择：修改 / 再审计 / 采纳。"
+    } else {
+        "Drive 正文稿已就绪。请选择：修改 / 审计 / 采纳。"
+    };
+    lines.push(sys(tip));
+    let audit_label = if audited { "再审计" } else { "审计" };
+    enter_or_llm_gate(
+        ui_mode,
+        lines,
+        params,
+        gen_tx,
+        follow_bottom,
+        choice3_request(
+            "drive_prose",
+            "正文门闩",
+            "本章正文如何处理？",
+            "修改",
+            "输入修改意见后改正文",
+            audit_label,
+            "对照库审计（只出建议；改稿由正文模型另轮）",
+            "采纳",
+            "写入正文+细纲+世界增量",
+        ),
+        UserInputPurpose::DriveProseGate,
+    );
+}
+
+pub(crate) fn handle_drive_slash(
+    arg: &str,
+    ui_mode: &mut UiMode,
+    lines: &mut Vec<ChatLine>,
+    turn: &mut u32,
+    params: &mut RunParams,
+    tools: &Arc<ToolRegistry>,
+    gen_tx: &mpsc::UnboundedSender<GenMsg>,
+    follow_bottom: &mut bool,
+) {
+    if arg.is_empty() || arg == "status" {
+        if let Some(d) = params.session_meta.drive.as_ref() {
+            lines.push(sys(format!(
+                "Drive · 第{}章 · stage={} · 拍={}/{} · 细纲{}字 · 正文{}字 · 已存拍{}",
+                d.chapter_no,
+                d.stage.as_str(),
+                d.shot_index,
+                d.shot_total,
+                d.beats_draft.chars().count(),
+                d.prose_draft.chars().count(),
+                d.shot_bodies.iter().filter(|b| !b.trim().is_empty()).count(),
+            )));
+        } else {
+            lines.push(sys("Drive 未启动。用法：/drive <章号> [写作要求]"));
+        }
+        return;
+    }
+    let mut parts = arg.splitn(2, char::is_whitespace);
+    let first = parts.next().unwrap_or("").trim();
+    let rest = parts.next().unwrap_or("").trim();
+    let Ok(chapter_no) = first.parse::<i64>() else {
+        lines.push(err("用法：/drive <章号> [写作要求] 或 /drive status"));
+        return;
+    };
+    if chapter_no < 1 {
+        lines.push(err("章号须 ≥ 1"));
+        return;
+    }
+    let brief = if rest.is_empty() {
+        format!("写第{chapter_no}章")
+    } else {
+        rest.to_string()
+    };
+    if let Err(e) = begin_drive_chapter(
+        params,
+        chapter_no,
+        &brief,
+        None,
+        ui_mode,
+        lines,
+        turn,
+        tools,
+        gen_tx,
+        follow_bottom,
+    ) {
+        lines.push(err(e));
+    }
+}
+
+pub(crate) fn begin_drive_chapter(
+    params: &mut RunParams,
+    chapter_no: i64,
+    brief: &str,
+    goal_item_id: Option<String>,
+    ui_mode: &mut UiMode,
+    lines: &mut Vec<ChatLine>,
+    turn: &mut u32,
+    tools: &Arc<ToolRegistry>,
+    gen_tx: &mpsc::UnboundedSender<GenMsg>,
+    follow_bottom: &mut bool,
+) -> Result<(), String> {
+    set_writing_chapter(params, chapter_no)?;
+    // 幂等守卫：手动路径（无 goal_item_id）且该章已有正文 → 弹确认，防误覆盖已写章
+    if goal_item_id.is_none() && chapter_has_body_in_db(params, chapter_no)? {
+        if let Some(d) = params.session_meta.drive.as_mut() {
+            d.stage = DriveStage::WaitingRewriteConfirm;
+            d.chapter_no = chapter_no;
+            d.brief = brief.to_string();
+            d.goal_item_id = goal_item_id.clone();
+        }
+        persist_drive_runtime(params);
+        lines.push(sys(format!(
+            "Drive · 第{chapter_no}章已有正文。重写采纳后将覆盖原稿，请确认…"
+        )));
+        enter_or_llm_gate(
+            ui_mode,
+            lines,
+            params,
+            gen_tx,
+            follow_bottom,
+            yes_no_request(
+                "drive_rewrite",
+                "重写确认",
+                &format!("第{chapter_no}章已有正文，是否重写覆盖？"),
+                "继续重写",
+                "清空草稿，重新走 细纲→审计→正文→采纳 闭环",
+                "取消",
+                "不启动 Drive，保持现状",
+            ),
+            UserInputPurpose::DriveRewriteConfirm,
+        );
+        return Ok(());
+    }
+    params.status.agent_thread = "drive".into();
+    params.session_force_main = false;
+    persist_agent_thread(params);
+    let mut rt = DriveRuntime::start(chapter_no, brief);
+    rt.goal_item_id = goal_item_id;
+    params.session_meta.drive = Some(rt);
+    persist_drive_runtime(params);
+    let nudge = render_drive_beats_gen(&params.project_root, chapter_no, brief);
+    lines.push(sys(format!(
+        "Drive · 第{chapter_no}章 · 生成细纲（草稿不入库）…"
+    )));
+    start_generation(
+        nudge,
+        ui_mode,
+        lines,
+        turn,
+        params,
+        tools,
+        gen_tx,
+        follow_bottom,
+    );
+    Ok(())
+}
+
+/// 该章是否已有入库正文（幂等守卫查询；doc 缺失时按 project+chapter 兜底）。
+fn chapter_has_body_in_db(params: &RunParams, chapter_no: i64) -> Result<bool, String> {
+    let conn = params.conn.lock().map_err(|e| e.to_string())?;
+    let repo = ProjectRepo::new(&conn);
+    let doc_id = match repo.get_outline_state(&params.project_id) {
+        Ok(Some(ol)) => ol.active_doc_id,
+        _ => None,
+    };
+    if let Some(did) = doc_id {
+        if let Ok(Some(ch)) = repo.get_chapter_by_no(&params.project_id, &did, chapter_no) {
+            return Ok(!ch.body.trim().is_empty());
+        }
+    }
+    let row: Option<String> = conn
+        .query_row(
+            "SELECT body FROM chapters WHERE project_id=?1 AND chapter_no=?2
+             ORDER BY updated_at DESC LIMIT 1",
+            rusqlite::params![params.project_id, chapter_no],
+            |r| r.get(0),
+        )
+        .ok();
+    Ok(row.map(|b| !b.trim().is_empty()).unwrap_or(false))
+}
+
+/// 重写确认门闩：继续重写 → 清草稿重走闭环；取消 → 保持现状。
+pub(crate) fn handle_drive_rewrite_gate(
+    resp: &UserInputResponse,
+    ui_mode: &mut UiMode,
+    lines: &mut Vec<ChatLine>,
+    params: &mut RunParams,
+    turn: &mut u32,
+    tools: &Arc<ToolRegistry>,
+    gen_tx: &mpsc::UnboundedSender<GenMsg>,
+    follow_bottom: &mut bool,
+) {
+    let label = resp.selected_label("drive_rewrite").unwrap_or("");
+    let (chapter_no, brief, goal_item_id) = params
+        .session_meta
+        .drive
+        .as_ref()
+        .map(|d| (d.chapter_no, d.brief.clone(), d.goal_item_id.clone()))
+        .unwrap_or((0, String::new(), None));
+    if !label.contains("重写") {
+        lines.push(sys(format!(
+            "已取消重写。第{chapter_no}章保持现状，Drive 未启动。"
+        )));
+        params.session_meta.drive = None;
+        persist_drive_runtime(params);
+        return;
+    }
+    params.status.agent_thread = "drive".into();
+    params.session_force_main = false;
+    persist_agent_thread(params);
+    let mut rt = DriveRuntime::start(chapter_no, &brief);
+    rt.goal_item_id = goal_item_id;
+    params.session_meta.drive = Some(rt);
+    persist_drive_runtime(params);
+    let nudge = render_drive_beats_gen(&params.project_root, chapter_no, &brief);
+    lines.push(sys(format!(
+        "Drive · 第{chapter_no}章 · 重新生成细纲（草稿不入库）…"
+    )));
+    start_generation(
+        nudge,
+        ui_mode,
+        lines,
+        turn,
+        params,
+        tools,
+        gen_tx,
+        follow_bottom,
+    );
+}
+
+pub(crate) fn handle_drive_beats_gate(
+    resp: &UserInputResponse,
+    ui_mode: &mut UiMode,
+    lines: &mut Vec<ChatLine>,
+    params: &mut RunParams,
+    turn: &mut u32,
+    tools: &Arc<ToolRegistry>,
+    gen_tx: &mpsc::UnboundedSender<GenMsg>,
+    follow_bottom: &mut bool,
+) {
+    let label = resp.selected_label("drive_beats").unwrap_or("");
+    if label.contains("修改") {
+        if let Some(d) = params.session_meta.drive.as_mut() {
+            d.stage = DriveStage::WaitingModifyBeats;
+        }
+        persist_drive_runtime(params);
+        lines.push(sys("请输入细纲修改意见后发送。"));
+        return;
+    }
+    if label.contains("审计") {
+        start_drive_beats_audit(
+            params,
+            ui_mode,
+            lines,
+            turn,
+            tools,
+            gen_tx,
+            follow_bottom,
+        );
+        return;
+    }
+    // 生成正文：须细纲审计非红 → 按拍循环
+    let _ = start_drive_shot_loop(
+        params,
+        ui_mode,
+        lines,
+        turn,
+        tools,
+        gen_tx,
+        follow_bottom,
+    );
+}
+
+pub(crate) fn handle_drive_prose_gate(
+    resp: &UserInputResponse,
+    ui_mode: &mut UiMode,
+    lines: &mut Vec<ChatLine>,
+    params: &mut RunParams,
+    turn: &mut u32,
+    tools: &Arc<ToolRegistry>,
+    gen_tx: &mpsc::UnboundedSender<GenMsg>,
+    follow_bottom: &mut bool,
+) {
+    let label = resp.selected_label("drive_prose").unwrap_or("");
+    if label.contains("修改") {
+        if let Some(d) = params.session_meta.drive.as_mut() {
+            d.stage = DriveStage::WaitingModifyProse;
+        }
+        persist_drive_runtime(params);
+        lines.push(sys("请输入正文修改意见后发送。"));
+        return;
+    }
+    if label.contains("审计") {
+        // 已拼接章：stitch 审计；仍在拍循环：镜级审计
+        if params
+            .session_meta
+            .drive
+            .as_ref()
+            .map(|d| d.in_shot_loop())
+            .unwrap_or(false)
+        {
+            start_drive_shot_audit(
+                params,
+                ui_mode,
+                lines,
+                turn,
+                tools,
+                gen_tx,
+                follow_bottom,
+            );
+        } else {
+            start_drive_prose_stitch_audit(
+                params,
+                ui_mode,
+                lines,
+                turn,
+                tools,
+                gen_tx,
+                follow_bottom,
+            );
+        }
+        return;
+    }
+    start_drive_accept(
+        params,
+        ui_mode,
+        lines,
+        turn,
+        tools,
+        gen_tx,
+        follow_bottom,
+    );
+}
+

@@ -242,8 +242,8 @@ pub(crate) fn restore_world(params: &mut RunParams, snap: &str) -> Result<(), St
 }
 
 pub(crate) fn sync_status(params: &mut RunParams) {
-    params.status.sandbox = params.sandbox.lock().unwrap().as_str().to_string();
-    params.status.approval = params.approval.lock().unwrap().as_str().to_string();
+    params.status.sandbox = params.sandbox.lock().unwrap_or_else(|e| e.into_inner()).as_str().to_string();
+    params.status.approval = params.approval.lock().unwrap_or_else(|e| e.into_inner()).as_str().to_string();
     params.status.session_short = params.session_meta.id.chars().take(8).collect();
 }
 

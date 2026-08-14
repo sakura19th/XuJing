@@ -99,7 +99,7 @@ pub(crate) fn start_goal_llm_turn(
             temperature,
             extra_body,
         };
-        let result = match provider.complete(req).await {
+        let result = match provider.complete(&req).await {
             Ok(r) => Ok(r.content),
             Err(e) => Err(e.to_string()),
         };

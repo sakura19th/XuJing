@@ -65,7 +65,7 @@
 | worldbuild | `db_query` `worldbuild_progress` `worldbuild_audit` `generate_earth_names` `reference_read` `global_crafts_list` `global_crafts_get` |
 | outline | `db_query` `outline_progress` `outline_audit` `generate_earth_names` `reference_read` `global_crafts_list` `global_crafts_get` |
 | body | `db_query` `writing_progress` `craft_lookup` `reference_read` `global_crafts_list` `global_crafts_get` `body_audit`（**无** goal 工具；自由写） |
-| drive | 配置同 body + `drive_beats_audit`；**运行时按 `DriveStage.allowed_tools` 求交**：细纲 gen=`global_crafts_*`+lookup+`reference_read`+query+progress；细纲 revise=仅 `db_query`+`reference_read`（**禁技法选型**）；细纲 audit=`drive_beats_audit`(+query)；**正文 gen/revise=`db_query`+`reference_read`（查设定核对硬锁，禁技法选型）**；正文 audit=`body_audit`；采纳=空。**审计与改稿分轮**：审计只出建议；改稿另轮（正文用 `drive_prose`） |
+| drive | 配置同 body + `drive_beats_audit` + `drive_shot_audit`；**运行时按 `DriveRuntime.allowed_tools` 求交**：细纲 gen=`global_crafts_*`+lookup+`reference_read`+query+progress；细纲 revise=仅 `db_query`+`reference_read`（**禁技法选型**）；细纲 audit=`drive_beats_audit`(+query)；**正文 gen/revise=`db_query`+`reference_read`（查设定核对硬锁，禁技法选型）**；拍循环 audit=`drive_shot_audit`；拼接后章级 audit=`body_audit`；采纳=空。**审计与改稿分轮**：审计只出建议；改稿另轮（正文用 `drive_prose`） |
 | maintain | `db_query` `maintain_audit` |
 | character | `db_query` `craft_lookup` `generate_earth_names` `reference_read` `global_crafts_list` `global_crafts_get` |
 | shuangdian | `db_query` `craft_lookup` `reference_read` `global_crafts_list` `global_crafts_get` |
@@ -74,9 +74,12 @@
 
 ### Main 协作委派（非 Goal）
 
-- **定位**：`/agent main`（narrative）结对对话：不确定 → `request_user_input`；创作 → `spawn_agent` 异步域 Agent → `wait_agent`/`list_agents`。**不**替代 `/goal` 长链路 checklist。
+- **定位**：`/agent main`（narrative）结对导演：会话/澄清/编排/汇报；**禁止亲自写正文或【本轮拟写入】**；一切创作/写库 → `spawn_agent` → `wait_agent`/`list_agents`。**不**替代 `/goal` 长链路 checklist。
 - **实现**：`xujing-core::CollabRuntime`（SessionMeta.collab 摘要）+ `xujing-agent` collab 工具（Tool Loop 回调，禁直接 invoke）+ CLI `tui/collab.rs`（mailbox、流式前缀 `〔agent/task〕`、pending 门闩、Esc 连带取消）。
-- **硬规则**：白名单 `worldbuild|outline|body|drive|character|shuangdian|polish|maintain|editor`；禁 main/递归；子轮深度锁 1（无 collab/goal/request_user_input）；默认 `fork_turns=none`；并发默认 3；Goal `executing|verifying` 时 spawn 拒绝；写库仍 pending 卡片。
+- **task**：由 main 根据用户要求自行组织完整指令（目标/章号/方向/硬约束/交付）；系统仅加一句极简纪律前缀，不机械拼装模板。
+- **写章选域**：协作单轮写章/改章 → **`body`**（task 须要求正文+【本轮拟写入】；单轮可落库）；**`drive` 闭环**（细纲→正文→采纳）仅 Goal/`/write` 多轮编排，单轮 spawn 不落库，协作下勿用 drive 写章。
+- **落库判断**：`wait_agent`/`list_agents` 的 `has_pending=true` 即写库块已进卡片门闩；勿再反复 `db_query` 复查是否入库。
+- **硬规则**：白名单 `worldbuild|outline|body|drive|character|shuangdian|polish|maintain|editor`；禁 main/递归；子轮深度锁 1（无 collab/goal/request_user_input）；默认 `fork_turns=none`；并发默认 3；Goal `executing|verifying` 时 spawn 拒绝；写库仍 pending 卡片；`[agent].max_tool_rounds` 默认 12（main 编排回合余量）。
 
 ### Goal（不可破）
 
@@ -84,10 +87,10 @@
 - 流程：`planning`（主模型 checklist）→ `executing`（派发域 Agent）→ 全勾后 `verifying` → complete / 重计划。**每次设目标新建 Goal**（清计划/运行时，不清世界库）。
 - **派发隔离**：域 Agent 无总目标、空 transcript；指令仅本项 title/brief/章号。`get_goal`/`update_goal` **仅 narrative**。
 - **打勾**：动作发生后 Goal LLM 对照项标题判断；黄灯可完成；禁仅凭绿灯/已有正文秒勾；not_done+retry ≤2；审计红灯/无总评硬覆盖 `done=false`。
-- **写章默认 `drive.chapter`**（`/write <章号>` 同）：细纲 gen→AuditBeats（**只建议**）→红则改细纲（≤2）→非红 GenProse（`drive_prose`）→AuditProse（**只建议**）→红则改正文（`drive_prose`，≤2）→采纳。fallback 与 `goal_plan` 对齐：每章只排 `drive.chapter`（闭环已含审+采纳），**不再强制** `body.audit`。`body.set_chapter` 仅用户明确自由写。`body.audit` **按章**就绪。
+- **写章默认 `drive.chapter`**（`/write <章号>` 同）：细纲 gen→AuditBeats（**只建议**）→红则改细纲（≤2）→非红 **按拍 GenShot**（`drive_prose`，每拍约 400–800 字+末句续写）→每拍铁律预检→`drive_shot_audit` 镜级审（红则改正拍≤2）→拼章→`body_audit scope=stitch` 章级换题审→红则改正文（≤2）→采纳。fallback 与 `goal_plan` 对齐：每章只排 `drive.chapter`（闭环已含审+采纳），**不再强制** `body.audit`。`body.set_chapter` 仅用户明确自由写。`body.audit` **按章**就绪。
 - **交付门闩**：拟写入未闭合/空响应/无拟写入/铁律自检失败，同项最多重试 2 次后暂停。
 - **审计红灯闭环**：ForceAudit 须文末 `总评：红灯|黄灯|绿灯`；红灯 → 域 Agent 修补写库 → 再 ForceAudit（`max_audit_fix_rounds`，默认 2）。`audit_mode`：`minimal` 只修致命红；`strict` 红+黄同修。修补轮定点改句、禁整章换皮；**须跨 entity 一致性**（同规则多实体引用用 `db_query` 逐一同步）。修补摘录保【矛盾定点】/清单红项/总评。**同一红项跨轮重复（签名重叠）判 stalled 直接转用户介入，不再空转**。Unattended 修补写回直接入库再复审。用尽仍红默认暂停；`auto_accept_audit_exhaust` 或 Unattended+仅文风红可采纳。**修补写库 title/name 沿用原条目原名，禁「（审计修补版）」等后缀**（upsert 按 entry_type+title/name 精确匹配，后缀会新建双源条目）；**数值/公式改动须与全库其它引用处常量自洽**（如校准后灵觉 1→5 需 4 属性点=40 积分，非 1 属性点）。
-- **Drive 审计闭环**：细纲/正文审计后编排层优先取审计 tool 完整输出（含标准 `总评：` 行）作灯色依据，模型复述作回退；nudge 强制复述保留总评行。`DRIVE_MAX_AUDIT_FIX_ROUNDS`（默认 2）内**仅红灯**自动改稿；**黄灯（含无人值守）不强制改稿**，直接进采纳门闩；无人值守时门闩由 LLM 代确认（与 Goal 一致）。正文修补轮用尽后：**仅文风类红灯（`ai_smell`/`style_taboo`）且无人值守 → 默认采纳**，避免「改不完的 AI 味」死循环；灯色解析失败保守视为未通过，绝不误放行。**采纳写正文**：编排层从会话【正文】草稿确定性拆出纯正文（`split_prose_draft`）注入 `chapter_body`，不依赖模型抄写整章；`body: |` 多行解析按 literal 处理，正文内 `title:`/`---` 不截断 body。**交付门闩**：拟写入含 `chapter_body` 但写库失败（过短/解析空/缺 outline_chapter_id）→ 禁止 `DriveStage::Done`、禁止「已采纳入库」，计入 Goal 交付失败（≤2 后暂停）。**event/character_state 场景引用**：`scene_id` 为中文名或 `scene_name` 时按名查 `scenes` 解析为 UUID，找不到落空（不写中文名当 FK 导致整条失败）。**锁字保真**：细纲 `lock_terms:` 块抽锁字清单注入正文/改稿 prompt；`body_audit` 传 `beats_ref` 以细纲原文核对锁字原字兑现，近义改写红灯。**结构门闩**：细纲须含【细纲】块+编号 beats+`ending_hook` 行，gen/revise 输出无效直接另开改稿轮（计 fix_count），审计非红但结构无效也强制改稿。**幂等**：已写章无人值守自动跳过（planner 置 Done 不重派）；手动 `/drive` 对已有正文弹重写确认。
+- **Drive 审计闭环**：细纲/正文审计后编排层优先取审计 tool 完整输出（含标准 `总评：` 行）作灯色依据，模型复述作回退；nudge 强制复述保留总评行。`DRIVE_MAX_AUDIT_FIX_ROUNDS`（默认 2）内**仅红灯**自动改稿；**黄灯（含无人值守）不强制改稿**，直接进采纳门闩；无人值守时门闩由 LLM 代确认（与 Goal 一致）。正文修补轮用尽后：**仅文风类红灯（`ai_smell`/`style_taboo`）且无人值守 → 默认采纳**，避免「改不完的 AI 味」死循环；**报号连排（镜级 `shot_list_cadence` / stitch `roster_cadence`）非文风类**，用尽仍红不默认采纳。灯色解析失败保守视为未通过，绝不误放行。**采纳写正文**：编排层从会话【正文】草稿确定性拆出纯正文（`split_prose_draft`）注入 `chapter_body`，不依赖模型抄写整章；`body: |` 多行解析按 literal 处理，正文内 `title:`/`---` 不截断 body。**拼接短名**：只取细纲 `title:`（`resolve_stitch_title`），禁止第 1 拍正文 `title:` 覆盖细纲短名。**交付门闩**：拟写入含 `chapter_body` 但写库失败（过短/解析空/缺 outline_chapter_id）→ 禁止 `DriveStage::Done`、禁止「已采纳入库」，计入 Goal 交付失败（≤2 后暂停）。**event/character_state 场景引用**：`scene_id` 为中文名或 `scene_name` 时按名查 `scenes` 解析为 UUID，找不到落空（不写中文名当 FK 导致整条失败）。**锁字保真**：细纲 `lock_terms:` 块抽锁字清单注入正文/改稿 prompt（块止于顶层字段或 `【细纲结束】`，禁吞结束标记）；`body_audit` 传 `beats_ref` 以细纲原文核对锁字原字兑现，近义改写红灯。**细纲人物温度**：半数以上拍摘要仅为核验步骤、无对照/内心/反常 → `beat_temperature` 红。**结构门闩**：细纲须含【细纲】块+编号 beats+`ending_hook` 行，gen/revise 输出无效直接另开改稿轮（计 fix_count），审计非红但结构无效也强制改稿。**幂等**：已写章无人值守自动跳过（planner 置 Done 不重派）；手动 `/drive` 对已有正文弹重写确认。
 - **修订/仿写**：须 nudge∧commit 才就绪；禁交付线/已有正文秒勾；重写计划禁先审旧稿。Goal **不**排 extract/reverse。
 - maintain delete/merge **不**经 Goal。落盘：`ThreadGoal` + `runtime` 进 SessionMeta；`/resume` 恢复编排、**不覆盖 world.db**。
 - 配置：`[goal]`；模板 `goal_*.jinja`；细节在 `xujing-agent/src/goal/` + `xujing-core/src/goal.rs`。
@@ -113,7 +116,8 @@
 4. 项目 `crafts_*`（辅助）
 5. 内置中国网文默认（`config/default_cn_web_novel_style.txt`）
 
-- **抗 AI**：body/drive **不**注入完整 `body_deai`；靠 `body_audit` + B4/Goal 定点修；polish 保留兜底。规则：`config/body_deai_rules.json` + `templates/body_deai.jinja`。
+- **抗 AI**：body/drive **不**注入完整 `body_deai`；靠 `body_audit` + B4/Goal 定点修；polish 保留兜底。规则：`config/body_deai_rules.json` + `templates/body_deai.jinja`。禁填充式「谁没有做什么」叙述腔（对白/情节必需否定/范文人物对照放行）。铁律扫描（先否后肯）跳过「是不是」、不误伤「不是一个 X」金句。
+- **文风贴合**：Drive 拍 gen/改稿用户指令近端注入 `style_reference` 摘录；与简易抗 AI 冲突时范文句式听参考。镜级 `shot_style_taboo` 正向贴合（明显不像才红）；`shot_ai_smell` 默认黄灯（程序化扫描未过仍可红）。拍/章禁报号连排；接缝禁逐字复贴上拍末句。
 - 浅白 / 读者解释：`plain_reader_level.jinja` / `reader_explain.jinja`（独立硬约束）。
 - 创意发挥：创作型 Agent（body/drive/narrative/outline/worldbuild/character/shuangdian）注入 `creative_flare.jinja`——优先不寻常、反套路；不得破坏硬锁与可读性。
 - 技法自检：消费技法 Agent 可见旁白须以 `【技法】…【技法结束】` 开头（`craft_self_check.jinja`）。
@@ -124,11 +128,11 @@
 
 | 线程 | 要点 |
 |------|------|
-| main / narrative | 结对导演：澄清+卡片提问+按需异步委派域 Agent；亦可轻量叙事 |
-| worldbuild | 开书必做维（仅设定、不含剧情；清单见 `worldbuild_checklist.json`） |
-| outline | 方向级纲领；O5 审计**仅用户主动**；不审未发生后续洞 |
+| main / narrative | 结对导演：澄清+卡片提问+强制异步委派域 Agent；禁止亲自写正文/写库 |
+| worldbuild | 开书必做维（仅设定、不含剧情与开场；清单见 `worldbuild_checklist.json`；禁写 scene） |
+| outline | 方向级纲领；O1 写开场 scene（地点/时间/初始处境/激励事件），第1章须落地该开场；O5 审计**仅用户主动**；不审未发生后续洞 |
 | body | 自由正文/跳过细纲；B2 title+正文 → audit → 拟写入；**非**默认写章 |
-| drive | **默认写章**：细纲→审细纲(只建议)→[红则改细纲]→非红写正文(`drive_prose`)→审正文(只建议)→[红则改正文]→采纳；草稿 SessionMeta |
+| drive | **默认写章**：细纲→审细纲→**按拍写正文+镜级审**→拼接→stitch 审正文→采纳；草稿 SessionMeta |
 | polish | 抗AI > style_ref > 技法；默认真微调；可结构大改；仅 `chapter_body` |
 | character | 完整卡+关系；worldbuild 仅 L1 简卡 |
 | shuangdian | 卷/章爽点节点 S0–S4 |
@@ -241,6 +245,10 @@ xujing llm-check --project ./my-novel
 
 | 日期 | 变更 |
 |------|------|
+| 2026-08-14 | **开场归大纲**：建设定删 `opening_scene`、硬禁 scene；outline O1 写开场 scene，第1章须落地；大纲清单新增必做 `opening_scene` |
+| 2026-08-14 | **压清单腔 + 锁字脏项**：细纲半数拍无人物温度红；镜级/stitch 报号连排红（非文风）；接缝禁复贴末句；`lock_terms` 块止于【细纲结束】 |
+| 2026-08-14 | **Drive 一拍一镜**：正文按细纲 beats 逐拍生成（末句续写+可选 pe:）→每拍 `drive_shot_audit`→拼接→`body_audit scope=stitch` 章级换题审；`DriveRuntime` 增 shot_*；拆分 tui/drive 与 agent/drive |
+| 2026-08-13 | **Main 强制委派**：narrative 禁止亲自写正文/【本轮拟写入】；创作一律 spawn；task 由 main 自行组织，系统仅极简纪律前缀（去 goal_item_task 拼装） |
 | 2026-08-12 | **Main 协作委派（Codex spawn+wait）**：narrative 增 `spawn_agent`/`wait_agent`/`list_agents`+`request_user_input`；`CollabRuntime` 落 SessionMeta；CLI 异步子轮+mailbox+流式前缀+pending 门闩；Goal 执行中互斥；子线程禁再委派/问用户 |
 | 2026-08-12 | **Drive 七项优化**：①`global_crafts_get` 支持 `variants` 局部读取 + 进程内卡缓存（库不瘦身）；②正文 gen/revise 后程序化铁律预检（`prose_precheck_fix_count`，未过先进预检改稿省 body_audit）；③正文 gen 注入上章末状态+人物状态；④边界清单黄灯（outline_fidelity/chapter_continuity/world_consistency）强制改稿；⑤细纲审计黄灯改向钉入正文 gen；⑥改稿轮审计报告 `condense_audit_report_for_revise` 只传定点；⑦lock_terms 排除通用名词 + get 未命中换卡 + event timestamp 禁 00:00 |
 | 2026-08-11 | **审计旗标跨域污染根治**：`ToolCallSummary` 增加 `tool` 字段保留真实工具名；`note_goal_audits_from_text` 按工具名分域、删除裸【审计】/【审计】+章/世界观+【审计】跨域猜域兜底（根因：worldbuild 内联审计红灯被误写为 outline 红灯 → 大纲写库门闩被假红灯反复拦截）；审计摘录/报告全文改按域各存一份（`GoalAuditMemos`），修补 nudge 与红灯去重收敛只读本域；写库门闩上下文加 `current_item_cap`、`goal_gate_judge` 模板区分本项/他项红灯（非本项红灯不拦截）；drive 审计报告提取按 `*_audit` 工具名过滤；`maybe_continue_goal` 加不可能态自愈（`outline_audit_done` 但库中无大纲章 → 清 outline 旗标重审；body 同理）；`/goal resume` 可自愈旧污染数据 |

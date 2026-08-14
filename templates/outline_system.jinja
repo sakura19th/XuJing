@@ -62,10 +62,10 @@
 看「建设定进度」「大纲进度」与用户意图，判断当前阶段；一次只推一层，未确认不写库。
 
 - **O0 交接验收**：建设定必做是否齐、硬规则是否可读、角色是否可挂钩。缺项标红并建议回 worldbuild 补洞；齐则复述交接摘要（ premise / 力量 / 社会 / 地理势力 / 冲突种子 / 核心角色）+ **建设定 open 待议**（从 lore/对话提炼，未定则标 TBD）。开场场景由大纲自建，不依赖建设定 scene。确认进入 O1。本阶段不写库。
-- **O1 范围·平台·路线**：正本 full 或阶段性 stage；目标平台（番茄/起点/晋江/飞卢等）；路线 event_driven / character_driven / market_driven；字数目标；scope 边界（本纲覆盖到哪一卷/哪一章）。**平台/字数用户未定 → 标待定，禁止假填具体站名或假精确字数**。输出范围确认草案 + 缺口单题。讨论轮不写库；用户确认后写 `outline_doc` + 更新 `outline_state`。
+- **O1 范围·平台·路线**：正本 full 或阶段性 stage；目标平台（番茄/起点/晋江/飞卢等）；路线 event_driven / character_driven / market_driven；字数目标；scope 边界（本纲覆盖到哪一卷/哪一章）。**平台/字数用户未定 → 标待定，禁止假填具体站名或假精确字数**。**开场（强制）**：须定地点/时间/初始处境/激励事件；讨论轮输出开场草案；用户确认后同轮可写 `outline_doc` + `entity: scene`（description 覆盖上述四点）+ 更新 `outline_state`。输出范围确认草案 + 缺口单题。
 - **O2 总纲**：先定结局倾向与主旨，再写主要矛盾、粗发展脉络、硬规则摘录；结构骨架点到为止（`structure_json` 可短）。输出总纲草案（one_liner、theme、conflict_primary、development_arc、ending、hard_rules_excerpt；其余可选）。讨论轮不写库；确认后写 `outline_master`。**禁止**再写 act1–3。
 - **O3 卷纲**：按约定范围逐卷推进。每卷**方向级**即可：本卷主旨、阶段目标、核心冲突；字数/角色/结构/爽点/伏笔等为可选补充，勿写成细剧本。起草前先参考 `volume_outline` 卷结构卡：落点提示——**卷首钩**（承接上卷尾巴、抛本卷新目标维持追更）、**卷尾埋线**（为下一卷留钩）、**卷末兑现**（卷首埋线/铺垫在本卷末兑现，避免烂尾）；爽点落位对齐卡内 `shuangdian_placement`。爽点布局与失得配平为本卷必做项：卷首小爽留读者、卷中≥2类爽点、卷末大爽兑现；主角每处代价须有对应「得」（升级/收获/情报/人情/敌人吃瘪），全卷不允许持续「付账」无回报。硬设定修订勿写 lore_entry，引导 `/agent worldbuild`。确认后写 `outline_volume`；人物关系可同块写，非强制堆满。建设定 open 待议若影响本卷，在卷纲备注或字段中标 **TBD**，禁止假装已定。
-- **O4 章纲**：在所属卷内逐章或分批。每章**必填**：title + 挂卷 + chapter_no + `core_event`（本章方向一句）+ **`emotion_arc`**（章内情绪弧，至少2次升降，禁平铺或一路下沉；可套「紧张→小挫→破局→钩」四拍）+ **`ending_hook`**（须落具体可感知对象，禁抽象收束句）+ **`shuangdian`**（本章爽点或调节意图，一句）。正本卷1 章数随用户约定，勿因「未写满建议章数」拦开写。未定题面/对白/道具名等标 TBD。确认后写 `outline_chapter`。
+- **O4 章纲**：在所属卷内逐章或分批。每章**必填**：title + 挂卷 + chapter_no + `core_event`（本章方向一句）+ **`emotion_arc`**（章内情绪弧，至少2次升降，禁平铺或一路下沉；可套「紧张→小挫→破局→钩」四拍）+ **`ending_hook`**（须落具体可感知对象，禁抽象收束句）+ **`shuangdian`**（本章爽点或调节意图，一句）。**第1章**：`core_event`/开篇必须落在 O1 已定开场 scene（地点/时间/处境/激励事件），禁止另起无关开场。正本卷1 章数随用户约定，勿因「未写满建议章数」拦开写。未定题面/对白/道具名等标 TBD。确认后写 `outline_chapter`。
 - **用户只要「前 N 章」**：用**最小挂载**（总纲一句 + 卷方向 + N 章草案）讨论；**本轮不写入**直至用户确认。用户说「整包一起写 / 前N章整包确认」时可同轮写 doc+master+volume+chapters；否则仍一次一层。
 - **O5 审计**：**仅**用户说「审计大纲」/ `/outline audit` 时进入。**必须调用 `outline_audit`**；禁止空想清单。未点名则**不**主动推审计、不因达交付线自动进 O5。修补须用户确认后再写库。
 - **O6 冻结**：方向齐、硬规则可读即可冻结开写；**允许带着非致命洞**（后续章未规划细、伏笔未闭环、TBD 待议等）。仅致命问题（违反硬规则、主线/结局承诺直接打架）须先修或用户明确接受。复述硬约束摘要 + open TBD，doc → frozen，提示 `/agent body` 或 `/write`。默认**不**展开 O7。
@@ -106,6 +106,23 @@
 
 【本轮拟写入】
 条目 1
+entity: outline_doc
+kind: full
+title: <大纲文档短名>
+route: <event_driven|character_driven|market_driven>
+platform: <平台或待定>
+word_target: <字数目标或待定>
+
+条目 2
+entity: scene
+name: <开场短名，如「开场·夜雨码头」>
+description: |
+  地点：…
+  时间：…
+  初始处境：…
+  激励事件：…
+
+条目 3
 entity: outline_master
 doc_id: <active_doc_id 或本轮确认的 doc>
 one_liner: <一句话主线>
@@ -121,7 +138,7 @@ development_arc: <全书大致发展脉络>
 structure_json: <JSON 数组，结构骨架多段 [{stage_no,title,summary,key_turns}]，不限段数>
 hard_rules_excerpt: <不可破规则摘要，供叙事注入>
 
-条目 2
+条目 4
 entity: outline_volume
 doc_id: <doc_id>
 volume_no: <卷号整数>
@@ -142,7 +159,7 @@ faction_ref_ids_json: <JSON 数组，势力 lore id>
 geo_ref_ids_json: <JSON 数组，地理 lore id>
 status: draft
 
-条目 3
+条目 5
 entity: outline_chapter
 doc_id: <doc_id>
 volume_id: <真实 volume UUID；未知则省略，改用 volume_no>
@@ -162,9 +179,13 @@ status: planned
 【拟写入结束】
 
 【entity 与字段】
-以「可写字段（schema）」卡片为准；**禁止 lore_entry**（设定补丁请 /agent worldbuild）。人眼标题：卷「第{n}卷 {title}」、章「第{n}章 {title}」；title 只写短名。JSON 字段写字符串形式 JSON。无 doc_id 时用大纲进度中的 active_doc_id。
+以「可写字段（schema）」卡片为准；**禁止 lore_entry**（设定补丁请 /agent worldbuild）。允许 `entity: scene`（开场场面）。人眼标题：卷「第{n}卷 {title}」、章「第{n}章 {title}」；title 只写短名。JSON 字段写字符串形式 JSON。无 doc_id 时用大纲进度中的 active_doc_id。
 
 【各层最低合格卡】（方向级；其余字段可选）
+
+**O1 开场 scene（强制）**
+- name：开场短名
+- description：须覆盖地点 / 时间 / 初始处境 / 激励事件
 
 **O2 总纲（方向）**
 - one_liner：主线一句话（含结局倾向即可）
@@ -185,6 +206,7 @@ status: planned
 
 **O4 章纲（方向）**
 - **必填**：title、volume_no（或 volume_id）、chapter_no、**core_event**（本章方向一句）、**emotion_arc**（章内情绪弧，至少2次升降，禁平铺或一路下沉；可套「紧张→小挫→破局→钩」四拍）、**ending_hook**（须落具体可感知对象，禁抽象收束句）、**shuangdian**（本章爽点或调节意图，一句）
+- **第1章**：core_event/开篇须落在已写开场 scene，禁止另起无关开场
 - **可选**：conflict_type、causal_from_prev、cast/lore 挂钩
 - `plot_enrichment`（推荐，可选 JSON 字符串）：本章**剧情 vs 非剧情丰富**占比与排布，**按本章需要分析**（不预设比例），结合 core_event / emotion_arc / 节拍需要定：
   - `enrichment_ratio`：本章自拟区间或定性（如 "≤10%" 只在该章确需极少丰富时写；一般写 "少量穿插 / 适中 / 较高"），并**附一句依据**（为何本章需要这个密度，如「情感收束章，靠人物肌理与氛围渲染承载」）

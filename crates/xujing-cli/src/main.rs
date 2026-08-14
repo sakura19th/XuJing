@@ -23,14 +23,13 @@ use tracing_subscriber::EnvFilter;
 use xujing_agent::{
     AgentConfig, AgentRegistry, BodyAgentFactory, BodyAuditTool, CharacterAgentFactory,
     CraftLookupTool, DbQueryTool, DbWriteTool, DriveAgentFactory, DriveBeatsAuditTool,
-    EditorAgentFactory, EditorAuditTool, GenerateEarthNameTool, GetGoalTool, GlobalCraftsGetTool,
-    GlobalCraftsListTool,
-    LoreLookupAgent, MaintainAgentFactory, MaintainAuditTool, McpRegistry, NarrativeAgentFactory,
-    NoopMcpBridge, OutlineAgentFactory, OutlineAuditTool, OutlineProgressTool, PolishAgentFactory,
-    ListAgentsTool, PolishChapterTool, ReferenceReadTool, RequestUserInputTool,
-    ShuangdianAgentFactory, SharedGoalHandle, SpawnAgentTool, SubagentRegistry, ToolRegistry,
-    UpdateGoalTool, WaitAgentTool, WorldbuildAgentFactory, WorldbuildAuditTool,
-    WorldbuildProgressTool, WritingProgressTool,
+    DriveShotAuditTool, EditorAgentFactory, EditorAuditTool, GenerateEarthNameTool, GetGoalTool,
+    GlobalCraftsGetTool, GlobalCraftsListTool, LoreLookupAgent, MaintainAgentFactory,
+    MaintainAuditTool, McpRegistry, NarrativeAgentFactory, NoopMcpBridge, OutlineAgentFactory,
+    OutlineAuditTool, OutlineProgressTool, PolishAgentFactory, ListAgentsTool, PolishChapterTool,
+    ReferenceReadTool, RequestUserInputTool, ShuangdianAgentFactory, SharedGoalHandle,
+    SpawnAgentTool, SubagentRegistry, ToolRegistry, UpdateGoalTool, WaitAgentTool,
+    WorldbuildAgentFactory, WorldbuildAuditTool, WorldbuildProgressTool, WritingProgressTool,
 };
 use xujing_commands::{
     AgentCommand, CharacterCommand, CommandRegistry, CompactCommand, CraftCommand, DriveCommand,
@@ -118,10 +117,10 @@ async fn main() -> Result<()> {
         .init();
 
     let cli = Cli::parse();
-    let project_root = cli
-        .project
-        .clone()
-        .unwrap_or_else(|| std::env::current_dir().expect("cwd"));
+    let project_root = match cli.project.clone() {
+        Some(p) => p,
+        None => std::env::current_dir().context("无法读取当前工作目录")?,
+    };
 
     match cli.command.unwrap_or(Commands::Run { session: None }) {
         Commands::Init { name, path } => {
@@ -192,7 +191,7 @@ async fn llm_check(project_root: PathBuf) -> Result<()> {
         "profile={} provider={} base_url={} model={} …",
         llm.default, provider_name, profile.base_url, profile.model
     );
-    match provider.complete(req).await {
+    match provider.complete(&req).await {
         Ok(res) => {
             let preview: String = res.content.chars().take(200).collect();
             println!("OK — 收到 {} 字符：{preview}", res.content.chars().count());
@@ -389,6 +388,10 @@ async fn finish_run(
         project_root.clone(),
         llm_setup::shared_handle_for(&llm, "drive_beats_audit", &mut provider_cache)?,
     )));
+    tools.register(Arc::new(DriveShotAuditTool::new(
+        project_root.clone(),
+        llm_setup::shared_handle_for(&llm, "drive_shot_audit", &mut provider_cache)?,
+    )));
     tools.register(Arc::new(OutlineAuditTool::new(
         conn.clone(),
         project_id.clone(),
@@ -461,7 +464,7 @@ async fn finish_run(
         wb_cfg.agent_id = "worldbuild".into();
         wb_cfg.system_prompt_template = "worldbuild_system.jinja".into();
         wb_cfg.role_definition =
-            "虚静建设定助手：用多轮对话把用户脑洞收成可写库、可约束叙事的世界观包（开书最小集）。按五阶段补洞与审计，确认后写入世界状态；不做小说正文，不做完整大纲。".into();
+            "虚静建设定助手：用多轮对话把用户脑洞收成可写库、可约束叙事的世界观包（开书最小集）。按五阶段补洞与审计，确认后写入世界状态；不做小说正文，不做完整大纲，不开场场面。".into();
     }
     let (_, wb_prov) =
         llm_setup::resolve_agent_llm(&llm, "worldbuild", &mut wb_cfg, &mut provider_cache)?;
@@ -481,7 +484,7 @@ async fn finish_run(
         outline_cfg.agent_id = "outline".into();
         outline_cfg.system_prompt_template = "outline_system.jinja".into();
         outline_cfg.role_definition =
-            "虚静大纲助手：整理方向级纲领（总纲→卷纲→章纲；细纲可选）；只定主旨与方向，正文主导；除非用户点名不主动审计；不做小说正文，不做总调度，不做成书逆向。".into();
+            "虚静大纲助手：整理方向级纲领（开场 scene→总纲→卷纲→章纲；细纲可选）；O1 定开场，第1章落地；只定主旨与方向，正文主导；除非用户点名不主动审计；不做小说正文，不做总调度，不做成书逆向。".into();
     }
     let (_, ol_prov) =
         llm_setup::resolve_agent_llm(&llm, "outline", &mut outline_cfg, &mut provider_cache)?;
@@ -648,6 +651,7 @@ async fn finish_run(
             "global_crafts_get".into(),
             "body_audit".into(),
             "drive_beats_audit".into(),
+            "drive_shot_audit".into(),
         ];
     }
     let (_, drive_prov) =

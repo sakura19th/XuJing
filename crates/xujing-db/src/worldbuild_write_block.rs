@@ -47,7 +47,7 @@ fn normalize_entity(raw: &str) -> String {
 fn is_worldbuild_entity(entity: &str) -> bool {
     matches!(
         entity,
-        "lore_entry" | "character" | "scene" | "worldbuild_state"
+        "lore_entry" | "character" | "worldbuild_state"
     )
 }
 
@@ -55,7 +55,6 @@ fn default_action(entity: &str) -> &'static str {
     match entity {
         "worldbuild_state" => "upsert",
         "character" => "upsert",
-        "scene" => "upsert",
         _ => "upsert",
     }
 }
@@ -137,9 +136,12 @@ fn entry_to_change(entry: &str) -> Result<Option<StateChange>, String> {
         return Ok(None);
     };
     if !is_worldbuild_entity(&entity) {
-        return Err(format!(
-            "跳过 {entity}：entity 不在建设定白名单（lore_entry|character|scene|worldbuild_state）"
-        ));
+        let hint = if entity == "scene" || entity == "scenes" {
+            "开场/场面请 /agent outline".to_string()
+        } else {
+            "entity 不在建设定白名单（lore_entry|character|worldbuild_state）".to_string()
+        };
+        return Err(format!("跳过 {entity}：{hint}"));
     }
     let action = map
         .remove("action")
@@ -180,7 +182,6 @@ fn summarize_entry(entity: &str, map: &serde_json::Map<String, serde_json::Value
             }
         }
         "character" => pick(&["name"]).unwrap_or_else(|| "角色".into()),
-        "scene" => pick(&["name"]).unwrap_or_else(|| "场景".into()),
         "worldbuild_state" => pick(&["status"]).unwrap_or_else(|| "建设定状态".into()),
         _ => entity.to_string(),
     }

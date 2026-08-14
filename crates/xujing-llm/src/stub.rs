@@ -87,7 +87,7 @@ impl LlmProvider for StubProvider {
         &self.name
     }
 
-    async fn complete(&self, request: LlmRequest) -> Result<LlmCompleteResult, LlmError> {
+    async fn complete(&self, request: &LlmRequest) -> Result<LlmCompleteResult, LlmError> {
         let last = request
             .messages
             .last()
@@ -335,7 +335,7 @@ impl LlmProvider for StubProvider {
         })
     }
 
-    async fn stream(&self, request: LlmRequest) -> Result<LlmStream, LlmError> {
+    async fn stream(&self, request: &LlmRequest) -> Result<LlmStream, LlmError> {
         if should_emit_tool_call(&request, &self.pending_tool_round) {
             let call = stub_db_query_call();
             let events = vec![
@@ -380,7 +380,7 @@ mod tests {
     async fn stub_streams_chunks() {
         let p = StubProvider::new();
         let req = LlmRequest::simple(vec![ChatMessage::user("向前走")], "stub", true);
-        let mut s = p.stream(req).await.expect("stream");
+        let mut s = p.stream(&req).await.expect("stream");
         let mut n = 0;
         let mut acc = String::new();
         while let Some(ev) = s.next().await {
@@ -405,7 +405,7 @@ mod tests {
             "stub",
             false,
         );
-        let text = p.complete(req).await.expect("complete");
+        let text = p.complete(&req).await.expect("complete");
         assert!(text.content.contains("changes"));
     }
 
@@ -423,7 +423,7 @@ mod tests {
             false,
         );
         req.tools = Some(tools.clone());
-        let r1 = p.complete(req).await.expect("r1");
+        let r1 = p.complete(&req).await.expect("r1");
         assert!(r1.has_tool_calls());
         assert_eq!(r1.tool_calls[0].function.name, "db_query");
 
@@ -438,7 +438,7 @@ mod tests {
         ];
         let mut req2 = LlmRequest::simple(messages, "stub", false);
         req2.tools = Some(tools);
-        let r2 = p.complete(req2).await.expect("r2");
+        let r2 = p.complete(&req2).await.expect("r2");
         assert!(!r2.has_tool_calls());
         assert!(r2.content.contains("Stub"));
     }
@@ -457,7 +457,7 @@ mod tests {
             true,
         );
         req.tools = Some(tools.clone());
-        let mut s = p.stream(req).await.expect("stream1");
+        let mut s = p.stream(&req).await.expect("stream1");
         let mut asm = ToolCallAssembler::new();
         let mut saw_finished = false;
         while let Some(ev) = s.next().await {
@@ -487,7 +487,7 @@ mod tests {
         ];
         let mut req2 = LlmRequest::simple(messages, "stub", true);
         req2.tools = Some(tools);
-        let mut s2 = p.stream(req2).await.expect("stream2");
+        let mut s2 = p.stream(&req2).await.expect("stream2");
         let mut acc = String::new();
         while let Some(ev) = s2.next().await {
             match ev.expect("ev2") {

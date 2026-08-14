@@ -55,7 +55,7 @@ async fn stream_one_round<F>(
     provider: &Arc<dyn LlmProvider>,
     model: &str,
     messages: &[ChatMessage],
-    tools: Option<Vec<ToolSpec>>,
+    tools: Option<&[ToolSpec]>,
     cancel: &Option<Arc<AtomicBool>>,
     emit_content: bool,
     temperature: Option<f64>,
@@ -72,15 +72,16 @@ where
             .unwrap_or(false)
     };
 
+    let request = LlmRequest {
+        messages: messages.to_vec(),
+        model: model.to_string(),
+        stream: true,
+        tools: tools.map(|t| t.to_vec()),
+        temperature,
+        extra_body: extra_body.clone(),
+    };
     let mut stream = provider
-        .stream(LlmRequest {
-            messages: messages.to_vec(),
-            model: model.to_string(),
-            stream: true,
-            tools,
-            temperature,
-            extra_body: extra_body.clone(),
-        })
+        .stream(&request)
         .await
         .map_err(|e| e.to_string())?;
 
@@ -217,7 +218,7 @@ where
             &provider,
             model,
             &messages,
-            Some(tool_specs.clone()),
+            Some(&tool_specs),
             &cancel,
             /*emit_content*/ true,
             temperature,
@@ -631,12 +632,12 @@ mod tests {
 
             async fn complete(
                 &self,
-                _request: LlmRequest,
+                _request: &LlmRequest,
             ) -> Result<xujing_llm::LlmCompleteResult, LlmError> {
                 Err(LlmError::Provider("complete unused".into()))
             }
 
-            async fn stream(&self, request: LlmRequest) -> Result<LlmStream, LlmError> {
+            async fn stream(&self, request: &LlmRequest) -> Result<LlmStream, LlmError> {
                 let n = self.step.fetch_add(1, Ordering::SeqCst);
                 let has_tools = request
                     .tools
@@ -767,11 +768,11 @@ mod tests {
             }
             async fn complete(
                 &self,
-                _request: LlmRequest,
+                _request: &LlmRequest,
             ) -> Result<xujing_llm::LlmCompleteResult, LlmError> {
                 Err(LlmError::Provider("complete unused".into()))
             }
-            async fn stream(&self, request: LlmRequest) -> Result<LlmStream, LlmError> {
+            async fn stream(&self, request: &LlmRequest) -> Result<LlmStream, LlmError> {
                 let n = self.step.fetch_add(1, Ordering::SeqCst);
                 let has_tools = request
                     .tools
@@ -873,11 +874,11 @@ mod tests {
             }
             async fn complete(
                 &self,
-                _request: LlmRequest,
+                _request: &LlmRequest,
             ) -> Result<xujing_llm::LlmCompleteResult, LlmError> {
                 Err(LlmError::Provider("complete unused".into()))
             }
-            async fn stream(&self, request: LlmRequest) -> Result<LlmStream, LlmError> {
+            async fn stream(&self, request: &LlmRequest) -> Result<LlmStream, LlmError> {
                 let step = self.step.fetch_add(1, Ordering::SeqCst);
                 let has_tools = request
                     .tools
@@ -980,11 +981,11 @@ mod tests {
             }
             async fn complete(
                 &self,
-                _request: LlmRequest,
+                _request: &LlmRequest,
             ) -> Result<xujing_llm::LlmCompleteResult, LlmError> {
                 Err(LlmError::Provider("complete unused".into()))
             }
-            async fn stream(&self, request: LlmRequest) -> Result<LlmStream, LlmError> {
+            async fn stream(&self, request: &LlmRequest) -> Result<LlmStream, LlmError> {
                 let step = self.step.fetch_add(1, Ordering::SeqCst);
                 let has_tools = request
                     .tools
@@ -1082,11 +1083,11 @@ mod tests {
             }
             async fn complete(
                 &self,
-                _request: LlmRequest,
+                _request: &LlmRequest,
             ) -> Result<xujing_llm::LlmCompleteResult, LlmError> {
                 Err(LlmError::Provider("complete unused".into()))
             }
-            async fn stream(&self, request: LlmRequest) -> Result<LlmStream, LlmError> {
+            async fn stream(&self, request: &LlmRequest) -> Result<LlmStream, LlmError> {
                 let step = self.step.fetch_add(1, Ordering::SeqCst);
                 let has_tools = request
                     .tools

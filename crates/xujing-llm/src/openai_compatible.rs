@@ -323,7 +323,7 @@ impl LlmProvider for OpenAiCompatibleProvider {
         &self.name
     }
 
-    async fn complete(&self, request: LlmRequest) -> Result<LlmCompleteResult, LlmError> {
+    async fn complete(&self, request: &LlmRequest) -> Result<LlmCompleteResult, LlmError> {
         if self.api_key.is_empty() {
             return Err(LlmError::NotConfigured("api_key empty".into()));
         }
@@ -368,7 +368,7 @@ impl LlmProvider for OpenAiCompatibleProvider {
         })
     }
 
-    async fn stream(&self, request: LlmRequest) -> Result<LlmStream, LlmError> {
+    async fn stream(&self, request: &LlmRequest) -> Result<LlmStream, LlmError> {
         if self.api_key.is_empty() {
             return Err(LlmError::NotConfigured("api_key empty".into()));
         }

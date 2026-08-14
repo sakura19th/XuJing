@@ -171,7 +171,8 @@ impl Tool for SpawnAgentTool {
         "异步派发域 Agent 处理具体创作任务。立即返回 task_name，不阻塞。\
 用 wait_agent 等待结果；可用 list_agents 查看进度。\
 agent 可选：worldbuild/outline/body/drive/character/shuangdian/polish/maintain/editor。\
-默认写章用 drive；自由写用 body。fork_turns 默认 none（隔离）；需要上文时用 all 或正整数。"
+默认写章用 body（协作单轮直接出正文+拟写入块）；drive 的写章闭环需 Goal 多轮编排，单轮 spawn 不落库。\
+fork_turns 默认 none（隔离）；需要上文时用 all 或正整数。"
     }
 
     fn schema(&self) -> Value {
@@ -189,7 +190,7 @@ agent 可选：worldbuild/outline/body/drive/character/shuangdian/polish/maintai
                 },
                 "task": {
                     "type": "string",
-                    "description": "给该域助手的具体任务（只做这一件事）"
+                    "description": "给该域助手的完整任务指令：写清目标（含章号）、方向、硬约束（专名/数值/因果/伏笔须原值）、交付与写库要求。由你根据用户要求自行组织，勿只写标题或只抄用户原话。"
                 },
                 "message": {
                     "type": "string",

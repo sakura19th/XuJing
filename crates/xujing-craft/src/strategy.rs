@@ -180,18 +180,19 @@ pub async fn stream_collect(
         return Err(EvolutionError::Message("已取消提取".into()));
     }
 
+    let request = LlmRequest {
+        messages: vec![
+            ChatMessage::system(system.to_string()),
+            ChatMessage::user(user.to_string()),
+        ],
+        model: llm.model,
+        stream: true,
+        tools: None,
+        temperature: llm.temperature,
+        extra_body: llm.extra_body,
+    };
     let mut stream = provider
-        .stream(LlmRequest {
-            messages: vec![
-                ChatMessage::system(system.to_string()),
-                ChatMessage::user(user.to_string()),
-            ],
-            model: llm.model,
-            stream: true,
-            tools: None,
-            temperature: llm.temperature,
-            extra_body: llm.extra_body,
-        })
+        .stream(&request)
         .await
         .map_err(|e| EvolutionError::Message(e.to_string()))?;
 
@@ -335,7 +336,7 @@ mod tests {
             "fixed"
         }
 
-        async fn complete(&self, _request: LlmRequest) -> Result<LlmCompleteResult, LlmError> {
+        async fn complete(&self, _request: &LlmRequest) -> Result<LlmCompleteResult, LlmError> {
             Ok(LlmCompleteResult {
                 content: self.text.clone(),
                 tool_calls: vec![],
@@ -343,7 +344,7 @@ mod tests {
             })
         }
 
-        async fn stream(&self, _request: LlmRequest) -> Result<LlmStream, LlmError> {
+        async fn stream(&self, _request: &LlmRequest) -> Result<LlmStream, LlmError> {
             let events = vec![
                 Ok(LlmStreamEvent::ContentDelta {
                     text: self.text.clone(),

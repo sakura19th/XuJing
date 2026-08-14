@@ -2,12 +2,12 @@
 use super::*;
 use std::collections::HashMap;
 use xujing_agent::{
-    render_goal_item_task_brief, CollabToolCall, CollabToolResult, SpawnAgentArgs,
-    LIST_AGENTS_TOOL_NAME, SPAWN_AGENT_TOOL_NAME, WAIT_AGENT_TOOL_NAME,
+    CollabToolCall, CollabToolResult, SpawnAgentArgs, LIST_AGENTS_TOOL_NAME, SPAWN_AGENT_TOOL_NAME,
+    WAIT_AGENT_TOOL_NAME,
 };
 use xujing_core::{
     clamp_wait_timeout_ms, is_collab_spawn_agent, CollabRuntime, CollabTask, CollabTaskStatus,
-    ForkTurns, GoalItemStatus, GoalPlanItem, ThreadGoal, COLLAB_SUMMARY_MAX_CHARS,
+    ForkTurns, COLLAB_SUMMARY_MAX_CHARS,
 };
 use xujing_llm::Role;
 
@@ -417,7 +417,7 @@ async fn run_collab_child(
         .cloned()
         .unwrap_or_else(|| ctx.default_provider.clone());
 
-    let user_input = build_collab_task_prompt(&ctx.project_root, &agent_id, &task, chapter_no);
+    let user_input = build_collab_task_prompt(&agent_id, &task);
     let history = fork_history_slice(&ctx.fork_history, fork);
 
     let prefix = collab_stream_prefix(&agent_id, &task_name, chapter_no);
@@ -595,32 +595,10 @@ fn finish_child(
     });
 }
 
-fn build_collab_task_prompt(
-    project_root: &Path,
-    agent_id: &str,
-    task: &str,
-    chapter_no: Option<i64>,
-) -> String {
-    // 复用 goal_item_task.jinja 渲染「本项任务」交付纪律（禁止在 Rust 硬拼大段 Prompt）。
-    let title: String = task.chars().take(80).collect();
-    let item = GoalPlanItem {
-        id: "collab".into(),
-        title,
-        capability: agent_id.into(),
-        thread: None,
-        chapter_no,
-        extract_kind: None,
-        extract_source: None,
-        max_chapters: None,
-        brief: Some(task.to_string()),
-        status: GoalItemStatus::default(),
-        evidence: String::new(),
-        judge_rounds: 0,
-    };
-    let goal = ThreadGoal::default();
-    let brief = render_goal_item_task_brief(project_root, &goal, &item);
+fn build_collab_task_prompt(agent_id: &str, task: &str) -> String {
+    // 极简纪律前缀：任务内容由 main 的 task 原样决定，系统不机械拼装。
     format!(
-        "【协作委派】你是域助手 `{agent_id}`，只完成本项任务；勿询问用户（问题请写在回复里交回主对话）。\n\n{brief}"
+        "你是委派执行的域助手 `{agent_id}`。严格按下方任务完成，勿扩大或偏离范围；本线程不可询问用户（有疑问写进交付说明）。\n\n{task}"
     )
 }
 

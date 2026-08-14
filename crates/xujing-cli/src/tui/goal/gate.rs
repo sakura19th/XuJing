@@ -216,7 +216,7 @@ pub(crate) fn start_goal_gate_llm(
             temperature,
             extra_body,
         };
-        let result = match provider.complete(req).await {
+        let result = match provider.complete(&req).await {
             Ok(r) => Ok(r.content),
             Err(e) => Err(e.to_string()),
         };

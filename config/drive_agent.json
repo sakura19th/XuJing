@@ -1,10 +1,10 @@
 {
   "agent_id": "drive",
-  "role_definition": "虚静默认写章路径：细纲+全局技法→审细纲（非红）→db_query正文（只跟拍，禁技法选型）→审正文→采纳写库。草稿不入库；采纳后一次写入正文、本章细纲与世界增量。允许无章纲开写；不主动审计其它域；不做总调度。",
+  "role_definition": "虚静默认写章路径：细纲+全局技法→审细纲（非红）→按拍写正文（每拍镜级审计）→拼接→章级 stitch 审→采纳写库。草稿不入库；采纳后一次写入正文、本章细纲与世界增量。允许无章纲开写；不主动审计其它域；不做总调度。",
   "assembler": "sql_template",
   "provider": "stub",
   "model": "stub-model",
-  "tools": ["db_query", "writing_progress", "craft_lookup", "reference_read", "global_crafts_list", "global_crafts_get", "body_audit", "drive_beats_audit"],
+  "tools": ["db_query", "writing_progress", "craft_lookup", "reference_read", "global_crafts_list", "global_crafts_get", "body_audit", "drive_beats_audit", "drive_shot_audit"],
   "output_handler": "phase2_json",
   "system_prompt_template": "drive_system.jinja"
 }

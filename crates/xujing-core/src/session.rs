@@ -292,6 +292,23 @@ impl JsonlSessionStore {
     }
 
     fn read_meta(&self, id: &str) -> Result<SessionMeta, SessionError> {
+        let mut meta = self.read_meta_quick(id)?;
+        // 旧会话无 preview：从 jsonl 回填（写回磁盘便于下次）
+        if meta.last_user_preview.is_empty() {
+            if let Ok(events) = self.read_events(id) {
+                let preview = last_user_preview_from_events(&events);
+                if !preview.is_empty() {
+                    meta.last_user_preview = preview;
+                    let _ = self.write_meta(&meta);
+                }
+            }
+        }
+        Ok(meta)
+    }
+
+    /// 轻量读取：仅解析 JSON meta + 从文件 mtime 填充时间戳，不触发 events 回填写盘。
+    /// 用于 `list()` 避免对每个会话做全文件解析 + 磁盘写入。
+    fn read_meta_quick(&self, id: &str) -> Result<SessionMeta, SessionError> {
         let path = self.meta_path(id);
         if !path.exists() {
             return Err(SessionError::NotFound(id.to_string()));
@@ -305,16 +322,6 @@ impl JsonlSessionStore {
                 meta.updated_at = format!("{ms}");
                 if meta.created_at.is_empty() {
                     meta.created_at = meta.updated_at.clone();
-                }
-            }
-        }
-        // 旧会话无 preview：从 jsonl 回填（写回磁盘便于下次）
-        if meta.last_user_preview.is_empty() {
-            if let Ok(events) = self.read_events(id) {
-                let preview = last_user_preview_from_events(&events);
-                if !preview.is_empty() {
-                    meta.last_user_preview = preview;
-                    let _ = self.write_meta(&meta);
                 }
             }
         }
@@ -397,7 +404,7 @@ impl SessionStore for JsonlSessionStore {
             let name = entry.file_name();
             let name = name.to_string_lossy();
             if let Some(id) = name.strip_suffix(".meta.json") {
-                match self.read_meta(id) {
+                match self.read_meta_quick(id) {
                     Ok(m) if m.has_substance() => out.push(m),
                     Ok(_) => {}
                     Err(_) => {}
@@ -758,7 +765,14 @@ mod tests {
             meta.path.replace('\\', "\\\\")
         );
         fs::write(&path, raw).unwrap();
-        // jsonl 仍有 User，回填 preview 后应出现在 list
+        // list() 用 read_meta_quick（不回填 preview）；旧 meta 无 preview → has_substance false → 不列出
+        let list = store.list().unwrap();
+        assert_eq!(list.len(), 0);
+        // 但 load() 回填 preview（写回磁盘），且时间戳从 mtime 填充
+        let (loaded, _) = store.load(&meta.id).unwrap();
+        assert_eq!(loaded.last_user_preview, "旧会话");
+        assert!(!loaded.updated_at.is_empty());
+        // 回填后 list() 能列出
         let list = store.list().unwrap();
         assert_eq!(list.len(), 1);
         assert_eq!(list[0].last_user_preview, "旧会话");

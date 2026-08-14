@@ -42,9 +42,36 @@ impl OutputHandler for Phase2JsonHandler {
 }
 
 fn extract_json(s: &str) -> &str {
-    if let Some(start) = s.find('{') {
-        if let Some(end) = s.rfind('}') {
-            return &s[start..=end];
+    // 从首个 `{` 开始做括号配对，避免 rfind('}') 把尾部散文中的 `}` 误纳入。
+    let start = match s.find('{') {
+        Some(i) => i,
+        None => return s,
+    };
+    let bytes = s.as_bytes();
+    let mut depth: i32 = 0;
+    let mut in_string = false;
+    let mut escape = false;
+    for (i, &b) in bytes.iter().enumerate().skip(start) {
+        if in_string {
+            if escape {
+                escape = false;
+            } else if b == b'\\' {
+                escape = true;
+            } else if b == b'"' {
+                in_string = false;
+            }
+            continue;
+        }
+        match b {
+            b'"' => in_string = true,
+            b'{' => depth += 1,
+            b'}' => {
+                depth -= 1;
+                if depth == 0 {
+                    return &s[start..=i];
+                }
+            }
+            _ => {}
         }
     }
     s

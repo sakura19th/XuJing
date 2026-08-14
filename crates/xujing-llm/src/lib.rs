@@ -34,7 +34,7 @@ pub trait LlmProvider: Send + Sync {
     fn name(&self) -> &str;
 
     /// 非流式完成；可含 tool_calls（当 request.tools 非空时）。
-    async fn complete(&self, request: LlmRequest) -> Result<LlmCompleteResult, LlmError>;
+    async fn complete(&self, request: &LlmRequest) -> Result<LlmCompleteResult, LlmError>;
 
-    async fn stream(&self, request: LlmRequest) -> Result<LlmStream, LlmError>;
+    async fn stream(&self, request: &LlmRequest) -> Result<LlmStream, LlmError>;
 }

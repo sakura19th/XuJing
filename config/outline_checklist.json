@@ -7,6 +7,12 @@
       "satisfy": { "outline_doc": true }
     },
     {
+      "id": "opening_scene",
+      "title": "开场场景",
+      "required": true,
+      "satisfy": { "scenes_min": 1, "exclude_placeholder": true }
+    },
+    {
       "id": "master",
       "title": "总纲",
       "required": true,

@@ -166,15 +166,16 @@ impl NarrativeAgent {
 
         on_phase(TurnPhase::Streaming);
 
+        let request = LlmRequest {
+            messages: messages.clone(),
+            model: cfg.model.clone(),
+            stream: true,
+            tools: None,
+            temperature: cfg.temperature,
+            extra_body: cfg.extra_body.clone(),
+        };
         let stream = provider
-            .stream(LlmRequest {
-                messages: messages.clone(),
-                model: cfg.model.clone(),
-                stream: true,
-                tools: None,
-                temperature: cfg.temperature,
-                extra_body: cfg.extra_body.clone(),
-            })
+            .stream(&request)
             .await
             .map_err(|e| e.to_string())?;
 

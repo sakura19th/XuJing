@@ -145,16 +145,6 @@ pub fn default_checklist() -> WorldbuildChecklist {
                 },
             },
             ChecklistDimension {
-                id: "opening_scene".into(),
-                title: "开场场景".into(),
-                required: false,
-                satisfy: SatisfyRule {
-                    scenes_min: Some(1),
-                    exclude_placeholder: Some(true),
-                    ..Default::default()
-                },
-            },
-            ChecklistDimension {
                 id: "background".into(),
                 title: "初始背景".into(),
                 required: false,
@@ -316,7 +306,7 @@ mod tests {
         let cl = default_checklist();
         let prog = evaluate_checklist(&repo, &p.id, &cl).unwrap();
         assert!(!prog.dims["core_chars"]);
-        assert!(!prog.dims["opening_scene"]);
+        assert!(!prog.dims.contains_key("opening_scene"));
         assert!(!prog.required_complete(&cl));
     }
 
@@ -358,8 +348,6 @@ mod tests {
             .unwrap();
         repo.upsert_lore_entry(&p.id, "conflict_seed", "王位之争", "两派争夺", "{}")
             .unwrap();
-        repo.upsert_scene(&p.id, "开场", "破晓的边境要塞", None)
-            .unwrap();
         repo.upsert_character(&p.id, "主角", Some("protagonist"), Some("流浪剑客"), None)
             .unwrap();
         repo.upsert_character(&p.id, "对手", Some("antagonist"), Some("权贵少主"), None)
@@ -374,7 +362,7 @@ mod tests {
         assert!(prog.dims["geography_factions"]);
         assert!(prog.dims["conflict_seed"]);
         assert!(prog.dims["core_chars"]);
-        assert!(prog.dims["opening_scene"]);
+        assert!(!prog.dims.contains_key("opening_scene"));
         assert!(prog.required_complete(&cl));
         let (done, total) = prog.done_required_count(&cl);
         assert_eq!((done, total), (7, 7));

@@ -308,7 +308,7 @@ mod tests {
         })
         .unwrap();
 
-        let cache: Mutex<HashMap<String, serde_json::Value>> = Mutex::new(HashMap::new());
+        let cache: Mutex<HashMap<String, Arc<serde_json::Value>>> = Mutex::new(HashMap::new());
         let r1 = GlobalCraftsGetTool::run_with(
             &conn,
             xujing_db::DOMAIN_PARAGRAPH_EFFECT,

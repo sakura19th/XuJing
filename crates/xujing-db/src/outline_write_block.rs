@@ -49,6 +49,7 @@ fn normalize_entity(raw: &str) -> String {
         "outline_states" => "outline_state".into(),
         "characters" => "character".into(),
         "relationships" | "relation" | "rel" => "relationship".into(),
+        "scenes" => "scene".into(),
         other => other.to_string(),
     }
 }
@@ -72,6 +73,7 @@ fn is_outline_entity(entity: &str) -> bool {
             | "outline_state"
             | "character"
             | "relationship"
+            | "scene"
     )
 }
 
@@ -241,6 +243,7 @@ fn summarize_entry(entity: &str, map: &serde_json::Map<String, serde_json::Value
             let t = pick(&["relation_type"]).unwrap_or_else(|| "关系".into());
             format!("{a}→{b} · {t}")
         }
+        "scene" => pick(&["name"]).unwrap_or_else(|| "场景".into()),
         _ => entity.to_string(),
     }
 }
@@ -421,5 +424,28 @@ appearance: 高个子\n\
             ch.payload.get("role_type").and_then(|v| v.as_str()),
             Some("major_support")
         );
+    }
+
+    #[test]
+    fn parse_opening_scene() {
+        let narrative = "【本轮拟写入】\n\
+entity: scene\n\
+name: 开场·夜雨码头\n\
+description: 地点：滨海码头货仓区。时间：雨夜。初始处境：主角刚丢了工。激励事件：收到匿名纸条约见。\n\
+【拟写入结束】";
+        let sc = parse_outline_write_block(narrative);
+        assert_eq!(sc.changes.len(), 1);
+        assert_eq!(sc.changes[0].entity, "scene");
+        assert_eq!(
+            sc.changes[0].payload.get("name").and_then(|v| v.as_str()),
+            Some("开场·夜雨码头")
+        );
+        assert!(sc
+            .changes[0]
+            .payload
+            .get("description")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .contains("激励事件"));
     }
 }

@@ -76,8 +76,12 @@ drive = ""
 drive_prose = ""
 
 # ---------- Audit 嵌套审计（*_audit tool / slash audit）----------
-# body_audit       正文 B3 审计
+# body_audit       正文 B3 审计 / Drive 章级 stitch
 body_audit = ""
+# drive_beats_audit  Drive 细纲窄审计
+drive_beats_audit = ""
+# drive_shot_audit   Drive 单拍镜级审计（空=跟随 default；可钉到 body_audit 同模型）
+drive_shot_audit = ""
 # outline_audit    大纲一致性审计
 outline_audit = ""
 # worldbuild_audit 建设定审计

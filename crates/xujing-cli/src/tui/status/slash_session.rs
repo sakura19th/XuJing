@@ -17,16 +17,16 @@ pub(crate) async fn handle_slash_session(
         let ap = parts.next().unwrap_or("");
         let display = parts.next().unwrap_or("");
         if let Some(s) = DbSandbox::parse(sb) {
-            *params.sandbox.lock().unwrap() = s;
+            *params.sandbox.lock().unwrap_or_else(|e| e.into_inner()) = s;
         }
         if let Some(a) = ApprovalPolicy::parse(ap) {
-            *params.approval.lock().unwrap() = a;
+            *params.approval.lock().unwrap_or_else(|e| e.into_inner()) = a;
         }
         lines.push(sys(if display.is_empty() {
             format!(
                 "已切换：{} × {}",
-                params.sandbox.lock().unwrap().as_str(),
-                params.approval.lock().unwrap().as_str()
+                params.sandbox.lock().unwrap_or_else(|e| e.into_inner()).as_str(),
+                params.approval.lock().unwrap_or_else(|e| e.into_inner()).as_str()
             )
         } else {
             display.to_string()

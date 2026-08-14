@@ -286,13 +286,13 @@ impl Default for ContextSection {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AgentSection {
-    /// Tool Loop 最大轮数（模型可连续 tool_calls 的次数）；默认 8，clamp 1..=32。
+    /// Tool Loop 最大轮数（模型可连续 tool_calls 的次数）；默认 12，clamp 1..=32。
     #[serde(default = "default_max_tool_rounds")]
     pub max_tool_rounds: u32,
 }
 
 pub(super) fn default_max_tool_rounds() -> u32 {
-    8
+    12
 }
 
 impl Default for AgentSection {

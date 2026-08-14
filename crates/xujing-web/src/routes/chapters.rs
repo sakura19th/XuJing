@@ -292,7 +292,7 @@ pub(super) async fn api_chapter_revise_selection(
             return;
         }
 
-        let mut stream = match provider.stream(req).await {
+        let mut stream = match provider.stream(&req).await {
             Ok(s) => s,
             Err(e) => {
                 let _ = sse_tx

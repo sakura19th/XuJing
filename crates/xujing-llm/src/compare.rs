@@ -161,7 +161,7 @@ async fn stream_to_text(
     mut on_delta: impl FnMut(&str),
 ) -> Result<String, String> {
     let mut stream = provider
-        .stream(request)
+        .stream(&request)
         .await
         .map_err(|e| e.to_string())?;
     let mut acc = String::new();
@@ -480,7 +480,7 @@ pub async fn run_compare(
         req.temperature = input.auditor.temperature.or(Some(0.2));
         req.extra_body = input.auditor.extra_body.clone();
 
-        let audit_result = match input.auditor.provider.complete(req).await {
+        let audit_result = match input.auditor.provider.complete(&req).await {
             Ok(r) => parse_batch_audit(&r.content, pack.len()),
             Err(e) => Err(e.to_string()),
         };

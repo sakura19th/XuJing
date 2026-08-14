@@ -942,7 +942,7 @@ mod tests {
             "fixed"
         }
 
-        async fn complete(&self, _request: LlmRequest) -> Result<LlmCompleteResult, LlmError> {
+        async fn complete(&self, _request: &LlmRequest) -> Result<LlmCompleteResult, LlmError> {
             Ok(LlmCompleteResult {
                 content: self.text.clone(),
                 tool_calls: vec![],
@@ -950,7 +950,7 @@ mod tests {
             })
         }
 
-        async fn stream(&self, _request: LlmRequest) -> Result<LlmStream, LlmError> {
+        async fn stream(&self, _request: &LlmRequest) -> Result<LlmStream, LlmError> {
             self.calls.fetch_add(1, Ordering::SeqCst);
             let events = vec![
                 Ok(LlmStreamEvent::ContentDelta {

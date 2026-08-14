@@ -160,7 +160,7 @@ fn is_zero_u32(n: &u32) -> bool {
 }
 
 /// 会话级持久 Goal（存于 SessionMeta）。
-#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct ThreadGoal {
     pub objective: String,
     #[serde(default)]
@@ -739,10 +739,6 @@ pub fn parse_goal_intent(objective: &str) -> ParsedGoalIntent {
         }
     }
 
-    if intent.imitate_mode && !intent.extract_only {
-        intent.imitate_mode = true;
-    }
-
     intent
 }
 
@@ -856,28 +852,60 @@ fn parse_leading_int(s: &str) -> Option<i64> {
     digits.parse().ok().filter(|&n| n > 0)
 }
 
-/// 阿拉伯数字或常用中文数字（一～十、两）。
+/// 阿拉伯数字或常用中文数字（一～九十九，含十的组合形式）。
 fn parse_leading_chapter_num(s: &str) -> Option<i64> {
     if let Some(n) = parse_leading_int(s) {
         return Some(n);
     }
     let s = s.trim_start();
-    let mut chars = s.chars();
-    let first = chars.next()?;
-    let n = match first {
-        '一' => 1,
-        '二' | '两' => 2,
-        '三' => 3,
-        '四' => 4,
-        '五' => 5,
-        '六' => 6,
-        '七' => 7,
-        '八' => 8,
-        '九' => 9,
-        '十' => 10,
-        _ => return None,
-    };
-    Some(n)
+    let chars: Vec<char> = s.chars().take(3).collect();
+    parse_chinese_number(&chars)
+}
+
+/// 中文数字字符 → 数值（一～九、两）。
+fn digit_of_chinese(c: char) -> Option<i64> {
+    match c {
+        '一' => Some(1),
+        '二' | '两' => Some(2),
+        '三' => Some(3),
+        '四' => Some(4),
+        '五' => Some(5),
+        '六' => Some(6),
+        '七' => Some(7),
+        '八' => Some(8),
+        '九' => Some(9),
+        _ => None,
+    }
+}
+
+/// 解析中文数字：一～九十九。
+/// 支持：一(1)~九(9)、十(10)、十一(11)~十九(19)、二十(20)~九十九(99)。
+fn parse_chinese_number(chars: &[char]) -> Option<i64> {
+    if chars.is_empty() {
+        return None;
+    }
+    match chars {
+        // 十
+        [c] if *c == '十' => Some(10),
+        // 十一 ~ 十九（十后跟数字）
+        [c1, c2] if *c1 == '十' => digit_of_chinese(*c2).map(|d| 10 + d).or(Some(10)),
+        // 二十 ~ 九十九（含二十、三十…）
+        [c1, c2] if *c2 == '十' => digit_of_chinese(*c1).map(|d| d * 10),
+        // 十一 ~ 十九 后跟非数字（如「十一章」→ 11，忽略「章」）
+        [c1, c2, ..] if *c1 == '十' && digit_of_chinese(*c2).is_some() => {
+            digit_of_chinese(*c2).map(|d| 10 + d)
+        }
+        // 二十一 ~ 九十九（十位前必须是数字）
+        [c1, c2, c3] if *c2 == '十' && digit_of_chinese(*c1).is_some() => digit_of_chinese(*c1)
+            .and_then(|d1| digit_of_chinese(*c3).map(|d3| d1 * 10 + d3))
+            // 二十/三十…后跟非数字（如「二十章」→ 20，忽略「章」）
+            .or_else(|| digit_of_chinese(*c1).map(|d1| d1 * 10)),
+        // 一 ~ 九（单字）
+        [c] => digit_of_chinese(*c),
+        // 一 ~ 九 后跟非「十」字（如「三章」中的「三」）
+        [c1, ..] if digit_of_chinese(*c1).is_some() => digit_of_chinese(*c1),
+        _ => None,
+    }
 }
 
 fn skip_leading_chapter_num(s: &str) -> &str {
@@ -885,9 +913,39 @@ fn skip_leading_chapter_num(s: &str) -> &str {
     if s.chars().next().is_some_and(|c| c.is_ascii_digit()) {
         return s.trim_start_matches(|c: char| c.is_ascii_digit());
     }
-    let mut chars = s.chars();
-    match chars.next() {
-        Some('一' | '二' | '两' | '三' | '四' | '五' | '六' | '七' | '八' | '九' | '十') => chars.as_str(),
+    let chars: Vec<char> = s.chars().take(3).collect();
+    let n = parse_chinese_number(&chars);
+    match n {
+        Some(_) if chars.len() >= 1 => {
+            // 跳过已解析的字符数
+            let skip = match &chars[..] {
+                // 十（单字）
+                [c1] if *c1 == '十' => 1,
+                // 十后跟数字 → 十一 ~ 十九（跳过 2）；否则「十」单独为 10（跳过 1）
+                [c1, c2] if *c1 == '十' => {
+                    if digit_of_chinese(*c2).is_some() { 2 } else { 1 }
+                }
+                // 二十、三十… → 跳过 2
+                [c1, c2] if *c2 == '十' => 2,
+                // 十一 ~ 十九 后跟非数字（如「十一章」→ 跳过 2，忽略「章」）
+                [c1, c2, ..] if *c1 == '十' && digit_of_chinese(*c2).is_some() => 2,
+                // 二十一 ~ 九十九 → 跳过 3；整十后跟单位字（如「二十章」）→ 跳过 2
+                [_, _, c3] if chars.len() == 3 && chars[1] == '十' => {
+                    if digit_of_chinese(*c3).is_some() {
+                        3
+                    } else {
+                        2
+                    }
+                }
+                // 一 ~ 九 后跟非「十」字 → 跳过 1
+                [c1, ..] if digit_of_chinese(*c1).is_some() => 1,
+                _ => 1,
+            };
+            s.char_indices()
+                .nth(skip)
+                .map(|(i, _)| &s[i..])
+                .unwrap_or("")
+        }
         _ => s,
     }
 }
@@ -973,6 +1031,37 @@ mod tests {
             parse_goal_body_target("完善前3章人物后写完前三章"),
             ParsedBodyTarget::AbsoluteLimit(3)
         );
+    }
+
+    #[test]
+    fn parse_chinese_compound_numbers() {
+        // 单字：一～九、十
+        assert_eq!(parse_leading_chapter_num("一"), Some(1));
+        assert_eq!(parse_leading_chapter_num("九"), Some(9));
+        assert_eq!(parse_leading_chapter_num("十"), Some(10));
+        // 十一～十九
+        assert_eq!(parse_leading_chapter_num("十一"), Some(11));
+        assert_eq!(parse_leading_chapter_num("十九"), Some(19));
+        // 二十～九十
+        assert_eq!(parse_leading_chapter_num("二十"), Some(20));
+        assert_eq!(parse_leading_chapter_num("九十"), Some(90));
+        // 二十一～九十九
+        assert_eq!(parse_leading_chapter_num("二十三"), Some(23));
+        assert_eq!(parse_leading_chapter_num("九十九"), Some(99));
+        // 带「第」前缀由调用方处理；这里测纯数字
+        assert_eq!(parse_leading_chapter_num("十一章"), Some(11));
+        // 整十后跟非数字单位字
+        assert_eq!(parse_leading_chapter_num("二十章"), Some(20));
+        assert_eq!(parse_leading_chapter_num("五十卷"), Some(50));
+    }
+
+    #[test]
+    fn skip_leading_chinese_compound_numbers() {
+        assert_eq!(skip_leading_chapter_num("十章"), "章");
+        assert_eq!(skip_leading_chapter_num("十一章"), "章");
+        assert_eq!(skip_leading_chapter_num("二十三章"), "章");
+        assert_eq!(skip_leading_chapter_num("九十九章"), "章");
+        assert_eq!(skip_leading_chapter_num("二十章"), "章");
     }
 
     #[test]

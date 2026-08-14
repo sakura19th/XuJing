@@ -85,20 +85,21 @@ impl Subagent for LoreLookupAgent {
         model: &str,
     ) -> Result<String, String> {
         let lore = self.lore_context()?;
+        let request = LlmRequest {
+            messages: vec![
+                ChatMessage::system(format!(
+                    "你是虚静设定检索助手。只根据给定世界设定回答，不要编造未列出的事实。\n{lore}"
+                )),
+                ChatMessage::user(question.to_string()),
+            ],
+            model: model.to_string(),
+            stream: false,
+            tools: None,
+            temperature: None,
+            extra_body: None,
+        };
         let answer = provider
-            .complete(LlmRequest {
-                messages: vec![
-                    ChatMessage::system(format!(
-                        "你是虚静设定检索助手。只根据给定世界设定回答，不要编造未列出的事实。\n{lore}"
-                    )),
-                    ChatMessage::user(question.to_string()),
-                ],
-                model: model.to_string(),
-                stream: false,
-                tools: None,
-                temperature: None,
-                extra_body: None,
-            })
+            .complete(&request)
             .await
             .map_err(|e| e.to_string())?
             .content;

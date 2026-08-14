@@ -92,12 +92,11 @@ pub(crate) fn start_generation(
         chapter_no: None,
         outline_near: outline_near_for_thread(params),
     };
-    // Drive：按阶段白名单与 agent tools 求交（正文 gen 仅 db_query，禁技法选型）
+    // Drive：按运行时白名单与 agent tools 求交（拍循环 AuditProse→drive_shot_audit；正文 gen 仅 db_query）
     let tool_allowlist: Option<Vec<String>> =
         if params.status.agent_thread == "drive" {
             params.session_meta.drive.as_ref().map(|d| {
-                d.stage
-                    .allowed_tools()
+                d.allowed_tools()
                     .iter()
                     .map(|s| (*s).to_string())
                     .collect()
@@ -393,8 +392,8 @@ pub(crate) async fn handle_gen_done(
             );
             params.status.last_ctx_tokens = turn_result.prompt_tokens_est;
 
-            let sb = *params.sandbox.lock().unwrap();
-            let ap = *params.approval.lock().unwrap();
+            let sb = *params.sandbox.lock().unwrap_or_else(|e| e.into_inner());
+            let ap = *params.approval.lock().unwrap_or_else(|e| e.into_inner());
             let decision = decide_writeback_with_goal(
                 sb,
                 ap,

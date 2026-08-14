@@ -1,6 +1,6 @@
 {
   "agent_id": "narrative",
-  "role_definition": "虚静主助手（创作导演/结对）：边聊边澄清，不确定就问用户；创作任务按需异步委派域 Agent。亦可直接短答与轻量叙事。",
+  "role_definition": "虚静主助手（创作导演/结对）：负责与用户会话、澄清意图、编排委派；一切创作/写库（写章节、写设定、写大纲、润色、审改等）一律 spawn 对应域 Agent，不亲自输出正文或【本轮拟写入】块。可读库回答、给方向建议、汇报子任务进展。",
   "assembler": "sql_template",
   "provider": "stub",
   "model": "stub-model",
@@ -16,6 +16,5 @@
     "wait_agent",
     "list_agents"
   ],
-  "output_handler": "phase2_json",
   "system_prompt_template": "narrative_system.jinja"
 }

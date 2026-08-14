@@ -30,8 +30,8 @@ mod tests {
         assert_eq!(parsed.context.assembler, "sql_template");
         assert_eq!(parsed.context.window_tokens, 128_000);
         assert!((parsed.context.budget_ratio - 0.55).abs() < f64::EPSILON);
-        assert_eq!(parsed.agent.max_tool_rounds, 8);
-        assert_eq!(parsed.agent.clamped_max_tool_rounds(), 8);
+        assert_eq!(parsed.agent.max_tool_rounds, 12);
+        assert_eq!(parsed.agent.clamped_max_tool_rounds(), 12);
         assert_eq!(parsed.writing.prev_chapters, 10);
         assert!(parsed.writing.inject_full_world_delta);
         assert_eq!(parsed.extractor.dir, "extractor");

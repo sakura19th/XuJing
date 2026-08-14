@@ -390,11 +390,11 @@ mod tests {
             fn name(&self) -> &str {
                 "counting"
             }
-            async fn complete(&self, request: LlmRequest) -> Result<LlmCompleteResult, LlmError> {
+            async fn complete(&self, request: &LlmRequest) -> Result<LlmCompleteResult, LlmError> {
                 self.complete_calls.fetch_add(1, Ordering::SeqCst);
                 self.inner.complete(request).await
             }
-            async fn stream(&self, request: LlmRequest) -> Result<LlmStream, LlmError> {
+            async fn stream(&self, request: &LlmRequest) -> Result<LlmStream, LlmError> {
                 self.inner.stream(request).await
             }
         }
@@ -475,11 +475,11 @@ mod tests {
             fn name(&self) -> &str {
                 "capture"
             }
-            async fn complete(&self, request: LlmRequest) -> Result<LlmCompleteResult, LlmError> {
+            async fn complete(&self, request: &LlmRequest) -> Result<LlmCompleteResult, LlmError> {
                 *self.last_model.lock().unwrap() = request.model.clone();
                 self.inner.complete(request).await
             }
-            async fn stream(&self, request: LlmRequest) -> Result<LlmStream, LlmError> {
+            async fn stream(&self, request: &LlmRequest) -> Result<LlmStream, LlmError> {
                 *self.last_model.lock().unwrap() = request.model.clone();
                 self.inner.stream(request).await
             }

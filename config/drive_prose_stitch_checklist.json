@@ -1,0 +1,114 @@
+{
+  "checks": [
+    {
+      "id": "chapter_three",
+      "title": "章纲三要素兑现",
+      "severity": "red",
+      "items": [
+        "正文是否完整呈现 core_event 主事件（表述可发挥，事件不可整段缺失）",
+        "情绪弧 emotion_arc 是否可感知（起→变→落；措辞不强制与纲一致）",
+        "章末是否落到 ending_hook 的具体可感知对象（物件/未决动作）；禁止仅抽象收束句"
+      ]
+    },
+    {
+      "id": "beats_coverage_order",
+      "title": "全拍覆盖与顺序",
+      "severity": "red",
+      "items": [
+        "各 beat 是否均有对应段落（可合并但不可整段缺失）",
+        "拍顺序是否与细纲一致（禁止整段错乱）",
+        "对照【各拍审计摘要】：镜级已红项是否在拼接稿中仍未修"
+      ]
+    },
+    {
+      "id": "master_volume",
+      "title": "总纲与卷纲约束",
+      "severity": "red",
+      "items": [
+        "是否违反 hard_rules_excerpt",
+        "是否落在本卷 core_conflict / stage_goal 之内",
+        "是否服务主旨关键词（禁止无意义灌水）"
+      ]
+    },
+    {
+      "id": "world_consistency",
+      "title": "世界一致性",
+      "severity": "red",
+      "items": [
+        "战力/能力是否落在 power_system 边界",
+        "角色行为是否符合最新 character_states 与设定",
+        "物品归属/状态是否自洽",
+        "势力立场变化是否有因果"
+      ]
+    },
+    {
+      "id": "chapter_continuity",
+      "title": "章节连续性",
+      "severity": "red",
+      "items": [
+        "开篇时间/地点/POV 是否与上章结尾自然衔接（禁止无过渡硬切）",
+        "上章 ending_hook 是否在本章前段有回应或合理延宕说明",
+        "causal_from_prev 是否在正文中兑现",
+        "角色位置/伤势/持有物是否与上章末及 world_delta 一致",
+        "本章 ending_hook 是否具体可延续"
+      ]
+    },
+    {
+      "id": "chapter_title_quality",
+      "title": "章标题质量",
+      "severity": "yellow",
+      "items": [
+        "短名是否对应已发生事件/状态（禁「将至」类未完成态）",
+        "是否语义自足、约 ≤10 字、不剧透结果",
+        "与相邻章标题是否字数/形态过度雷同"
+      ]
+    },
+    {
+      "id": "cross_chapter_repetition",
+      "title": "跨章内容重复",
+      "severity": "red",
+      "items": [
+        "是否复述前几章已充分交代的情节推进或设定讲解",
+        "连续若干章是否反复出现同段核心说明而无新信息/新角度",
+        "有【去重参考】时必须对照；无前文本项可标绿并注明样本不足"
+      ]
+    },
+    {
+      "id": "scene_transitions",
+      "title": "章内场景衔接",
+      "severity": "yellow",
+      "items": [
+        "各拍之间是否有可感知过渡（时间/空间/情绪）",
+        "是否存在未交代原因的视角/场景跳切"
+      ]
+    },
+    {
+      "id": "cross_shot_ai_density",
+      "title": "仅跨拍套话密度",
+      "severity": "yellow",
+      "items": [
+        "同类 AI 套话是否在多拍之间重复堆砌（句级文风已由镜级处理，此处只查跨拍密度）",
+        "禁止再逐句重审先否后肯/比喻五段等镜级已审项"
+      ]
+    },
+    {
+      "id": "plot_enrichment",
+      "title": "章级剧情-丰富节律",
+      "severity": "yellow",
+      "items": [
+        "剧情驱动段是否撑起因果主干",
+        "是否连段纯剧情或连段纯丰富导致全章节律麻木",
+        "丰富段是否整体服务本章情绪/信息需要"
+      ]
+    },
+    {
+      "id": "roster_cadence",
+      "title": "章级禁报号连排",
+      "severity": "red",
+      "items": [
+        "是否出现「一号过了 / 四号也过 / 五号过」同类核验报号连排（可跨拍拼接后才显形）——有则红",
+        "改向：错开动作、物件、一句人物反应；禁止只改序号仍连排"
+      ]
+    }
+  ]
+}

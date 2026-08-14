@@ -402,8 +402,7 @@ pub(crate) fn start_goal_nudge_turn(
     let tool_allowlist: Option<Vec<String>> =
         if params.status.agent_thread == "drive" {
             params.session_meta.drive.as_ref().map(|d| {
-                d.stage
-                    .allowed_tools()
+                d.allowed_tools()
                     .iter()
                     .map(|s| (*s).to_string())
                     .collect()
@@ -564,6 +563,9 @@ pub(crate) fn heal_impossible_audit_flags(params: &mut RunParams) -> bool {
 }
 
 /// Goal 空闲续跑：仅在 UiMode::Idle 且 Goal Active 时推进。
+///
+/// 使用迭代循环而非递归：`MarkItemDone`/`MarkCraftsReady` 分支会 `continue`
+/// 直接重新求值下一步，避免恢复已完成 Goal 时连续递归导致的栈溢出风险。
 pub(crate) fn maybe_continue_goal(
     ui_mode: &mut UiMode,
     lines: &mut Vec<ChatLine>,
@@ -573,397 +575,409 @@ pub(crate) fn maybe_continue_goal(
     gen_tx: &mpsc::UnboundedSender<GenMsg>,
     follow_bottom: &mut bool,
 ) {
-    if !matches!(ui_mode, UiMode::Idle) {
-        return;
-    }
-    // nudge 回合结束后记入 ready 门闩（修订模式依赖）；交付失败时跳过
-    if params.goal_suppress_nudge_done {
-        params.goal_suppress_nudge_done = false;
-        // 保留 active_item_id，供 force_reexec 识别；派发时会重设
-    } else {
-        note_goal_nudge_item_done(params);
-    }
-    sync_meta_from_shared_goal(params);
-    if !goal_active(params) {
-        return;
-    }
-    let Some(goal) = params.session_meta.goal.clone() else {
-        return;
-    };
+    loop {
+        if !matches!(ui_mode, UiMode::Idle) {
+            return;
+        }
+        // nudge 回合结束后记入 ready 门闩（修订模式依赖）；交付失败时跳过
+        if params.goal_suppress_nudge_done {
+            params.goal_suppress_nudge_done = false;
+            // 保留 active_item_id，供 force_reexec 识别；派发时会重设
+        } else {
+            note_goal_nudge_item_done(params);
+        }
+        sync_meta_from_shared_goal(params);
+        if !goal_active(params) {
+            return;
+        }
+        let Some(goal) = params.session_meta.goal.clone() else {
+            return;
+        };
 
-    refresh_worldbuild_status(params);
-    refresh_outline_status(params);
-    if heal_impossible_audit_flags(params) {
-        lines.push(sys(
-            "Goal · 检测到不可能的大纲/正文审计旗标（对应产物不存在），已清除污染旗标，重新审计。",
-        ));
-    }
-    let snap = build_domain_snapshot(params);
-    let step = GoalRuntime::next(&goal, &snap);
-    match step {
-        PlanStep::Stop => {}
-        PlanStep::Halt { reason } => {
-            pause_active_goal(params, lines, &reason);
+        refresh_worldbuild_status(params);
+        refresh_outline_status(params);
+        if heal_impossible_audit_flags(params) {
+            lines.push(sys(
+                "Goal · 检测到不可能的大纲/正文审计旗标（对应产物不存在），已清除污染旗标，重新审计。",
+            ));
         }
-        PlanStep::RunGoalPlan => {
-            start_goal_llm_turn(GoalLlmKind::Plan, ui_mode, lines, params, gen_tx, follow_bottom);
-        }
-        PlanStep::RunGoalVerify => {
-            if let Some(g) = params.session_meta.goal.as_mut() {
-                g.phase = GoalPhase::Verifying;
+        let snap = build_domain_snapshot(params);
+        let step = GoalRuntime::next(&goal, &snap);
+        match step {
+            PlanStep::Stop => return,
+            PlanStep::Halt { reason } => {
+                pause_active_goal(params, lines, &reason);
+                return;
             }
-            sync_shared_goal_from_meta(params);
-            persist_goal(params);
-            start_goal_llm_turn(
-                GoalLlmKind::Verify,
-                ui_mode,
-                lines,
-                params,
-                gen_tx,
-                follow_bottom,
-            );
-        }
-        PlanStep::MarkItemDone { id, evidence } => {
-            if let Some(g) = params.session_meta.goal.as_mut() {
-                g.mark_item_done(&id, &evidence);
-                g.phase = GoalPhase::Executing;
-                lines.push(sys(format!("Goal · 打勾 [{id}] {evidence}")));
-                lines.push(sys(g.format_checklist()));
+            PlanStep::RunGoalPlan => {
+                start_goal_llm_turn(GoalLlmKind::Plan, ui_mode, lines, params, gen_tx, follow_bottom);
+                return;
             }
-            clear_goal_force_reexec(params, &id);
-            sync_shared_goal_from_meta(params);
-            persist_goal(params);
-            maybe_continue_goal(ui_mode, lines, turn, params, tools, gen_tx, follow_bottom);
-        }
-        PlanStep::JudgeItem { id } => {
-            start_goal_llm_turn(
-                GoalLlmKind::ItemDone { item_id: id },
-                ui_mode,
-                lines,
-                params,
-                gen_tx,
-                follow_bottom,
-            );
-        }
-        PlanStep::SwitchAndNudge {
-            thread,
-            domain,
-            item_id,
-            audit_fix,
-            mode,
-        } => {
-            clear_goal_force_reexec(params, &item_id);
-            let plan_item = goal.items.iter().find(|i| i.id == item_id).cloned();
-            params.goal_active_item_id = Some(item_id.clone());
-            if audit_fix {
-                params.goal_audit_fix_active = Some(item_id.clone());
-            } else {
-                params.goal_audit_fix_active = None;
+            PlanStep::RunGoalVerify => {
+                if let Some(g) = params.session_meta.goal.as_mut() {
+                    g.phase = GoalPhase::Verifying;
+                }
+                sync_shared_goal_from_meta(params);
+                persist_goal(params);
+                start_goal_llm_turn(
+                    GoalLlmKind::Verify,
+                    ui_mode,
+                    lines,
+                    params,
+                    gen_tx,
+                    follow_bottom,
+                );
+                return;
             }
-            if params.status.agent_thread != thread {
-                params.status.agent_thread = thread.clone();
-                params.session_force_main = false;
-                persist_agent_thread(params);
-                lines.push(sys(format!("Goal · 进入 {thread}")));
+            PlanStep::MarkItemDone { id, evidence } => {
+                if let Some(g) = params.session_meta.goal.as_mut() {
+                    g.mark_item_done(&id, &evidence);
+                    g.phase = GoalPhase::Executing;
+                    lines.push(sys(format!("Goal · 打勾 [{id}] {evidence}")));
+                    lines.push(sys(g.format_checklist()));
+                }
+                clear_goal_force_reexec(params, &id);
+                sync_shared_goal_from_meta(params);
+                persist_goal(params);
+                continue;
             }
-            let chapter = if matches!(domain, NudgeDomain::Body) {
-                Some(snap.current_chapter_no.max(1))
-            } else {
-                None
-            };
-            let nudge = if audit_fix {
-                lines.push(sys("Goal · 审计红灯，自动派修补写库…"));
-                let current_body = chapter.and_then(|no| load_chapter_body_text(params, no));
-                let audit_cap = plan_item
-                    .as_ref()
-                    .map(|i| i.capability.as_str())
-                    .unwrap_or("");
-                render_audit_fix_nudge(
-                    &params.project_root,
-                    &goal,
-                    domain,
-                    chapter,
-                    plan_item.as_ref(),
-                    params.goal_audit_memos.excerpt_for(audit_cap),
-                    &mode,
-                    current_body.as_deref(),
-                )
-            } else {
-                render_domain_nudge(
-                    &params.project_root,
-                    &goal,
-                    domain,
-                    chapter,
-                    plan_item.as_ref(),
-                )
-            };
-            start_goal_nudge_turn(
-                nudge,
-                ui_mode,
-                lines,
-                turn,
-                params,
-                tools,
-                gen_tx,
-                follow_bottom,
+            PlanStep::JudgeItem { id } => {
+                start_goal_llm_turn(
+                    GoalLlmKind::ItemDone { item_id: id },
+                    ui_mode,
+                    lines,
+                    params,
+                    gen_tx,
+                    follow_bottom,
+                );
+                return;
+            }
+            PlanStep::SwitchAndNudge {
+                thread,
                 domain,
-            );
-        }
-        PlanStep::ForceAudit {
-            tool_name,
-            thread,
-            item_id,
-            chapter_no,
-            mode,
-        } => {
-            clear_goal_force_reexec(params, &item_id);
-            params.goal_active_item_id = Some(item_id.clone());
-            if params.status.agent_thread != thread {
-                params.status.agent_thread = thread;
-                params.session_force_main = false;
-                persist_agent_thread(params);
-            }
-            let plan_item = goal.items.iter().find(|i| i.id == item_id);
-            let focus = plan_item
-                .map(goal_item_audit_focus)
-                .filter(|s| !s.is_empty());
-            let explicit_chapter = chapter_no.filter(|n| *n > 0);
-            lines.push(sys(format!(
-                "Goal · 强制执行 {tool_name}{}{}",
-                explicit_chapter
-                    .map(|n| format!(" 第{n}章"))
-                    .unwrap_or_default(),
-                focus
-                    .as_ref()
-                    .map(|f| format!(" · 聚焦：{}", truncate_user_preview(f)))
-                    .unwrap_or_default()
-            )));
-            let mut args = serde_json::json!({});
-            let audit_mode = if mode == "minimal" { "minimal" } else { "strict" };
-            if tool_name == "body_audit" {
-                // Goal 已钉死章号：只读库内该章，勿注入会话里可能属于他章的草稿。
-                let (chapter_no, chapter_text) = if let Some(n) = explicit_chapter {
-                    (Some(n), String::new())
+                item_id,
+                audit_fix,
+                mode,
+            } => {
+                clear_goal_force_reexec(params, &item_id);
+                let plan_item = goal.items.iter().find(|i| i.id == item_id).cloned();
+                params.goal_active_item_id = Some(item_id.clone());
+                if audit_fix {
+                    params.goal_audit_fix_active = Some(item_id.clone());
                 } else {
-                    let chapter_text = last_assistant_body_excerpt(&params.history_events);
-                    let chapter_no = resolve_write_audit_chapter_no(params, &chapter_text)
-                        .or_else(|| build_domain_snapshot(params).latest_chapter_with_body());
-                    (chapter_no, chapter_text)
-                };
-                let mut map = serde_json::Map::new();
-                if !chapter_text.is_empty() {
-                    map.insert(
-                        "chapter_text".into(),
-                        serde_json::Value::String(chapter_text),
-                    );
+                    params.goal_audit_fix_active = None;
                 }
-                if let Some(n) = chapter_no {
-                    map.insert("chapter_no".into(), serde_json::json!(n));
-                }
-                if let Some(f) = focus.clone() {
-                    map.insert("focus".into(), serde_json::Value::String(f));
-                }
-                map.insert("mode".into(), serde_json::json!(audit_mode));
-                args = serde_json::Value::Object(map);
-            } else if let Some(f) = focus {
-                let key = if tool_name == "outline_audit" {
-                    "scope_note"
-                } else {
-                    "focus"
-                };
-                args = serde_json::json!({ key: f, "mode": audit_mode });
-            } else {
-                args = serde_json::json!({ "mode": audit_mode });
-            }
-            start_slash_audit(
-                &tool_name,
-                args,
-                ui_mode,
-                lines,
-                tools,
-                gen_tx,
-                follow_bottom,
-            );
-        }
-        PlanStep::SetChapterAndNudge {
-            chapter_no,
-            item_id,
-            audit_fix,
-            mode,
-        } => {
-            clear_goal_force_reexec(params, &item_id);
-            if !audit_fix {
-                params.goal_body_audit_done = false;
-                params.goal_body_audit_red = false;
-            }
-            let plan_item = goal.items.iter().find(|i| i.id == item_id).cloned();
-            match set_writing_chapter(params, chapter_no) {
-                Ok(msg) => {
-                    params.goal_active_item_id = Some(item_id.clone());
-                    if audit_fix {
-                        params.goal_audit_fix_active = Some(item_id.clone());
-                    } else {
-                        params.goal_audit_fix_active = None;
-                    }
-                    params.status.agent_thread = "body".into();
+                if params.status.agent_thread != thread {
+                    params.status.agent_thread = thread.clone();
                     params.session_force_main = false;
                     persist_agent_thread(params);
-                    lines.push(sys(format!("Goal · {msg}")));
-                    let nudge = if audit_fix {
-                        lines.push(sys("Goal · 正文审计红灯，自动派修补写库…"));
-                        let current_body = load_chapter_body_text(params, chapter_no);
-                        render_audit_fix_nudge(
-                            &params.project_root,
-                            &goal,
-                            NudgeDomain::Body,
-                            Some(chapter_no),
-                            plan_item.as_ref(),
-                            params.goal_audit_memos.excerpt_for("body"),
-                            &mode,
-                            current_body.as_deref(),
-                        )
-                    } else {
-                        render_domain_nudge(
-                            &params.project_root,
-                            &goal,
-                            NudgeDomain::Body,
-                            Some(chapter_no),
-                            plan_item.as_ref(),
-                        )
-                    };
-                    start_goal_nudge_turn(
-                        nudge,
-                        ui_mode,
-                        lines,
-                        turn,
-                        params,
-                        tools,
-                        gen_tx,
-                        follow_bottom,
-                        NudgeDomain::Body,
-                    );
+                    lines.push(sys(format!("Goal · 进入 {thread}")));
                 }
-                Err(e) => lines.push(err(format!("Goal 设章失败：{e}"))),
-            }
-        }
-        PlanStep::SetChapterAndDriveNudge {
-            chapter_no,
-            item_id,
-        } => {
-            clear_goal_force_reexec(params, &item_id);
-            let plan_item = goal.items.iter().find(|i| i.id == item_id).cloned();
-            let brief = plan_item
-                .as_ref()
-                .and_then(|i| i.brief.clone())
-                .unwrap_or_else(|| {
-                    plan_item
+                let chapter = if matches!(domain, NudgeDomain::Body) {
+                    Some(snap.current_chapter_no.max(1))
+                } else {
+                    None
+                };
+                let nudge = if audit_fix {
+                    lines.push(sys("Goal · 审计红灯，自动派修补写库…"));
+                    let current_body = chapter.and_then(|no| load_chapter_body_text(params, no));
+                    let audit_cap = plan_item
                         .as_ref()
-                        .map(|i| i.title.clone())
-                        .unwrap_or_else(|| format!("写第{chapter_no}章"))
-                });
-            match begin_drive_chapter(
-                params,
+                        .map(|i| i.capability.as_str())
+                        .unwrap_or("");
+                    render_audit_fix_nudge(
+                        &params.project_root,
+                        &goal,
+                        domain,
+                        chapter,
+                        plan_item.as_ref(),
+                        params.goal_audit_memos.excerpt_for(audit_cap),
+                        &mode,
+                        current_body.as_deref(),
+                    )
+                } else {
+                    render_domain_nudge(
+                        &params.project_root,
+                        &goal,
+                        domain,
+                        chapter,
+                        plan_item.as_ref(),
+                    )
+                };
+                start_goal_nudge_turn(
+                    nudge,
+                    ui_mode,
+                    lines,
+                    turn,
+                    params,
+                    tools,
+                    gen_tx,
+                    follow_bottom,
+                    domain,
+                );
+                return;
+            }
+            PlanStep::ForceAudit {
+                tool_name,
+                thread,
+                item_id,
                 chapter_no,
-                &brief,
-                Some(item_id.clone()),
-                ui_mode,
-                lines,
-                turn,
-                tools,
-                gen_tx,
-                follow_bottom,
-            ) {
-                Ok(()) => {
-                    params.goal_active_item_id = Some(item_id);
-                    lines.push(sys(format!(
-                        "Goal · Drive 闭环第{chapter_no}章（细纲门闩→正文→采纳）"
-                    )));
+                mode,
+            } => {
+                clear_goal_force_reexec(params, &item_id);
+                params.goal_active_item_id = Some(item_id.clone());
+                if params.status.agent_thread != thread {
+                    params.status.agent_thread = thread;
+                    params.session_force_main = false;
+                    persist_agent_thread(params);
                 }
-                Err(e) => lines.push(err(format!("Goal Drive 设章失败：{e}"))),
-            }
-        }
-        PlanStep::RunExtract {
-            kind,
-            source,
-            item_id,
-            max_chapters,
-            brief,
-        } => {
-            clear_goal_force_reexec(params, &item_id);
-            let Some(extract_kind) = CraftExtractKind::parse(&kind) else {
-                lines.push(err(format!("Goal · 未知提取 kind：{kind}")));
+                let plan_item = goal.items.iter().find(|i| i.id == item_id);
+                let focus = plan_item
+                    .map(goal_item_audit_focus)
+                    .filter(|s| !s.is_empty());
+                let explicit_chapter = chapter_no.filter(|n| *n > 0);
+                lines.push(sys(format!(
+                    "Goal · 强制执行 {tool_name}{}{}",
+                    explicit_chapter
+                        .map(|n| format!(" 第{n}章"))
+                        .unwrap_or_default(),
+                    focus
+                        .as_ref()
+                        .map(|f| format!(" · 聚焦：{}", truncate_user_preview(f)))
+                        .unwrap_or_default()
+                )));
+                let mut args = serde_json::json!({});
+                let audit_mode = if mode == "minimal" { "minimal" } else { "strict" };
+                if tool_name == "body_audit" {
+                    // Goal 已钉死章号：只读库内该章，勿注入会话里可能属于他章的草稿。
+                    let (chapter_no, chapter_text) = if let Some(n) = explicit_chapter {
+                        (Some(n), String::new())
+                    } else {
+                        let chapter_text = last_assistant_body_excerpt(&params.history_events);
+                        let chapter_no = resolve_write_audit_chapter_no(params, &chapter_text)
+                            .or_else(|| build_domain_snapshot(params).latest_chapter_with_body());
+                        (chapter_no, chapter_text)
+                    };
+                    let mut map = serde_json::Map::new();
+                    if !chapter_text.is_empty() {
+                        map.insert(
+                            "chapter_text".into(),
+                            serde_json::Value::String(chapter_text),
+                        );
+                    }
+                    if let Some(n) = chapter_no {
+                        map.insert("chapter_no".into(), serde_json::json!(n));
+                    }
+                    if let Some(f) = focus.clone() {
+                        map.insert("focus".into(), serde_json::Value::String(f));
+                    }
+                    map.insert("mode".into(), serde_json::json!(audit_mode));
+                    args = serde_json::Value::Object(map);
+                } else if let Some(f) = focus {
+                    let key = if tool_name == "outline_audit" {
+                        "scope_note"
+                    } else {
+                        "focus"
+                    };
+                    args = serde_json::json!({ key: f, "mode": audit_mode });
+                } else {
+                    args = serde_json::json!({ "mode": audit_mode });
+                }
+                start_slash_audit(
+                    &tool_name,
+                    args,
+                    ui_mode,
+                    lines,
+                    tools,
+                    gen_tx,
+                    follow_bottom,
+                );
                 return;
-            };
-            let path = match resolve_goal_source_path(params, &source) {
-                Ok(p) => p,
-                Err(e) => {
-                    lines.push(err(format!("Goal · 找不到参考小说：{e}")));
-                    return;
-                }
-            };
-            lines.push(sys(format!(
-                "Goal · 提取 {} · {}",
-                extract_kind.label(),
-                source
-            )));
-            start_craft_extract(
-                extract_kind,
-                path,
-                None,
-                max_chapters.map(ExtractSlice::first),
-                brief,
-                ui_mode,
-                lines,
-                params,
-                gen_tx,
-                follow_bottom,
-            );
-        }
-        PlanStep::RunReverse {
-            kind,
-            source,
-            item_id,
-            max_chapters,
-            brief,
-        } => {
-            clear_goal_force_reexec(params, &item_id);
-            let Some(reverse_kind) = ReverseKind::parse(&kind) else {
-                lines.push(err(format!("Goal · 未知逆向 kind：{kind}")));
-                return;
-            };
-            let path = match resolve_goal_source_path(params, &source) {
-                Ok(p) => p,
-                Err(e) => {
-                    lines.push(err(format!("Goal · 找不到参考小说：{e}")));
-                    return;
-                }
-            };
-            lines.push(sys(format!(
-                "Goal · 逆向 {} · {}",
-                reverse_kind.label(),
-                source
-            )));
-            start_world_reverse_extract(
-                reverse_kind,
-                path,
-                None,
-                max_chapters.map(ExtractSlice::first),
-                brief,
-                ui_mode,
-                lines,
-                params,
-                gen_tx,
-                follow_bottom,
-            );
-        }
-        PlanStep::MarkCraftsReady => {
-            if let Some(g) = params.session_meta.goal.as_mut() {
-                g.crafts_ready = true;
             }
-            sync_shared_goal_from_meta(params);
-            persist_goal(params);
-            lines.push(sys("Goal · 技法已齐，按仿写目标继续"));
-            maybe_continue_goal(ui_mode, lines, turn, params, tools, gen_tx, follow_bottom);
+            PlanStep::SetChapterAndNudge {
+                chapter_no,
+                item_id,
+                audit_fix,
+                mode,
+            } => {
+                clear_goal_force_reexec(params, &item_id);
+                if !audit_fix {
+                    params.goal_body_audit_done = false;
+                    params.goal_body_audit_red = false;
+                }
+                let plan_item = goal.items.iter().find(|i| i.id == item_id).cloned();
+                match set_writing_chapter(params, chapter_no) {
+                    Ok(msg) => {
+                        params.goal_active_item_id = Some(item_id.clone());
+                        if audit_fix {
+                            params.goal_audit_fix_active = Some(item_id.clone());
+                        } else {
+                            params.goal_audit_fix_active = None;
+                        }
+                        params.status.agent_thread = "body".into();
+                        params.session_force_main = false;
+                        persist_agent_thread(params);
+                        lines.push(sys(format!("Goal · {msg}")));
+                        let nudge = if audit_fix {
+                            lines.push(sys("Goal · 正文审计红灯，自动派修补写库…"));
+                            let current_body = load_chapter_body_text(params, chapter_no);
+                            render_audit_fix_nudge(
+                                &params.project_root,
+                                &goal,
+                                NudgeDomain::Body,
+                                Some(chapter_no),
+                                plan_item.as_ref(),
+                                params.goal_audit_memos.excerpt_for("body"),
+                                &mode,
+                                current_body.as_deref(),
+                            )
+                        } else {
+                            render_domain_nudge(
+                                &params.project_root,
+                                &goal,
+                                NudgeDomain::Body,
+                                Some(chapter_no),
+                                plan_item.as_ref(),
+                            )
+                        };
+                        start_goal_nudge_turn(
+                            nudge,
+                            ui_mode,
+                            lines,
+                            turn,
+                            params,
+                            tools,
+                            gen_tx,
+                            follow_bottom,
+                            NudgeDomain::Body,
+                        );
+                    }
+                    Err(e) => lines.push(err(format!("Goal 设章失败：{e}"))),
+                }
+                return;
+            }
+            PlanStep::SetChapterAndDriveNudge {
+                chapter_no,
+                item_id,
+            } => {
+                clear_goal_force_reexec(params, &item_id);
+                let plan_item = goal.items.iter().find(|i| i.id == item_id).cloned();
+                let brief = plan_item
+                    .as_ref()
+                    .and_then(|i| i.brief.clone())
+                    .unwrap_or_else(|| {
+                        plan_item
+                            .as_ref()
+                            .map(|i| i.title.clone())
+                            .unwrap_or_else(|| format!("写第{chapter_no}章"))
+                    });
+                match begin_drive_chapter(
+                    params,
+                    chapter_no,
+                    &brief,
+                    Some(item_id.clone()),
+                    ui_mode,
+                    lines,
+                    turn,
+                    tools,
+                    gen_tx,
+                    follow_bottom,
+                ) {
+                    Ok(()) => {
+                        params.goal_active_item_id = Some(item_id);
+                        lines.push(sys(format!(
+                            "Goal · Drive 闭环第{chapter_no}章（细纲门闩→正文→采纳）"
+                        )));
+                    }
+                    Err(e) => lines.push(err(format!("Goal Drive 设章失败：{e}"))),
+                }
+                return;
+            }
+            PlanStep::RunExtract {
+                kind,
+                source,
+                item_id,
+                max_chapters,
+                brief,
+            } => {
+                clear_goal_force_reexec(params, &item_id);
+                let Some(extract_kind) = CraftExtractKind::parse(&kind) else {
+                    lines.push(err(format!("Goal · 未知提取 kind：{kind}")));
+                    return;
+                };
+                let path = match resolve_goal_source_path(params, &source) {
+                    Ok(p) => p,
+                    Err(e) => {
+                        lines.push(err(format!("Goal · 找不到参考小说：{e}")));
+                        return;
+                    }
+                };
+                lines.push(sys(format!(
+                    "Goal · 提取 {} · {}",
+                    extract_kind.label(),
+                    source
+                )));
+                start_craft_extract(
+                    extract_kind,
+                    path,
+                    None,
+                    max_chapters.map(ExtractSlice::first),
+                    brief,
+                    ui_mode,
+                    lines,
+                    params,
+                    gen_tx,
+                    follow_bottom,
+                );
+                return;
+            }
+            PlanStep::RunReverse {
+                kind,
+                source,
+                item_id,
+                max_chapters,
+                brief,
+            } => {
+                clear_goal_force_reexec(params, &item_id);
+                let Some(reverse_kind) = ReverseKind::parse(&kind) else {
+                    lines.push(err(format!("Goal · 未知逆向 kind：{kind}")));
+                    return;
+                };
+                let path = match resolve_goal_source_path(params, &source) {
+                    Ok(p) => p,
+                    Err(e) => {
+                        lines.push(err(format!("Goal · 找不到参考小说：{e}")));
+                        return;
+                    }
+                };
+                lines.push(sys(format!(
+                    "Goal · 逆向 {} · {}",
+                    reverse_kind.label(),
+                    source
+                )));
+                start_world_reverse_extract(
+                    reverse_kind,
+                    path,
+                    None,
+                    max_chapters.map(ExtractSlice::first),
+                    brief,
+                    ui_mode,
+                    lines,
+                    params,
+                    gen_tx,
+                    follow_bottom,
+                );
+                return;
+            }
+            PlanStep::MarkCraftsReady => {
+                if let Some(g) = params.session_meta.goal.as_mut() {
+                    g.crafts_ready = true;
+                }
+                sync_shared_goal_from_meta(params);
+                persist_goal(params);
+                lines.push(sys("Goal · 技法已齐，按仿写目标继续"));
+                continue;
+            }
         }
     }
 }

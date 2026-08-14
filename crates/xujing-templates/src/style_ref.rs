@@ -31,8 +31,8 @@ pub(crate) fn decode_text_bytes(bytes: &[u8]) -> Result<String, String> {
     } else {
         bytes
     };
-    if let Ok(s) = String::from_utf8(bytes.to_vec()) {
-        return Ok(s);
+    if let Ok(s) = std::str::from_utf8(bytes) {
+        return Ok(s.to_string());
     }
     let (cow, _enc, had_errors) = encoding_rs::GBK.decode(bytes);
     if had_errors && cow.chars().all(|c| c == '\u{FFFD}' || c.is_control()) {
@@ -221,6 +221,29 @@ pub fn render_style_guidance_block(
     parts.join("\n\n")
 }
 
+/// Drive 拍 gen/改稿用户指令近端摘录上限（字符；避免把全文再灌进 user）。
+pub const STYLE_REFERENCE_EXCERPT_CHARS: usize = 2000;
+
+/// 从 `style_reference.txt` 截一段可读摘录，供拍级用户指令近端模仿。
+/// 无文件或空文返回空串（调用方不注入块）。
+pub fn style_reference_excerpt(project_root: Option<&Path>, max_chars: usize) -> String {
+    let loaded = load_style_reference(project_root);
+    if !loaded.present {
+        return String::new();
+    }
+    let t = loaded.text.trim();
+    if t.is_empty() {
+        return String::new();
+    }
+    let max = max_chars.max(200);
+    let n = t.chars().count();
+    if n <= max {
+        return t.to_string();
+    }
+    let take: String = t.chars().take(max).collect();
+    format!("{take}\n…（文风摘录已截断；完整参考见 system）")
+}
+
 /// 仅供 extract 模板：短说明 + 参考正文（无则注明 + 默认摘要）。
 pub fn style_reference_for_extract(project_root: Option<&Path>) -> String {
     let loaded = load_style_reference(project_root);
@@ -309,5 +332,22 @@ mod tests {
         let s = default_cn_web_novel_style(None);
         assert!(!s.trim().is_empty());
         assert!(s.contains("网文") || s.contains("节奏"));
+    }
+
+    #[test]
+    fn excerpt_empty_without_file() {
+        let dir = tempdir().unwrap();
+        assert!(style_reference_excerpt(Some(dir.path()), 500).is_empty());
+    }
+
+    #[test]
+    fn excerpt_truncates_and_keeps_content() {
+        let dir = tempdir().unwrap();
+        let body: String = "甲".repeat(3000);
+        fs::write(dir.path().join(STYLE_REFERENCE_FILENAME), &body).unwrap();
+        let ex = style_reference_excerpt(Some(dir.path()), 500);
+        assert!(!ex.is_empty());
+        assert!(ex.contains("甲"));
+        assert!(ex.contains("截断") || ex.chars().count() <= 600);
     }
 }

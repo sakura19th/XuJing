@@ -414,6 +414,23 @@ pub(crate) fn handle_goal_delivery_failure(
     }
     params.goal_suppress_nudge_done = true;
     let rounds = bump_goal_delivery_fail(params, &item_id);
+    if rounds > MAX_GOAL_DELIVERY_FAIL_ROUNDS {
+        // 超过上限：先暂停，再显示带超限信息的消息
+        let msg = format!(
+            "Goal · 交付失败（第 {rounds}/{MAX_GOAL_DELIVERY_FAIL_ROUNDS} 次，已超限暂停）[{item_id}]：{reason}"
+        );
+        lines.push(sys(msg.clone()));
+        let _ = params.session_store.append(
+            &params.session_meta.id,
+            &TranscriptEvent::new(turn, TranscriptKind::System, msg),
+        );
+        pause_active_goal(
+            params,
+            lines,
+            &format!("项 {item_id} 交付连续失败（{reason}）"),
+        );
+        return true;
+    }
     let msg = format!(
         "Goal · 交付失败（第 {rounds}/{MAX_GOAL_DELIVERY_FAIL_ROUNDS} 次）[{item_id}]：{reason}"
     );
@@ -422,14 +439,6 @@ pub(crate) fn handle_goal_delivery_failure(
         &params.session_meta.id,
         &TranscriptEvent::new(turn, TranscriptKind::System, msg),
     );
-    if rounds > MAX_GOAL_DELIVERY_FAIL_ROUNDS {
-        pause_active_goal(
-            params,
-            lines,
-            &format!("项 {item_id} 交付连续失败（{reason}）"),
-        );
-        return true;
-    }
     params.goal_delivery_fail_hint = Some(hint.to_string());
     if !params
         .goal_force_reexec_item_ids
@@ -480,6 +489,22 @@ pub(crate) fn handle_goal_audit_report_outcome(
         return false;
     }
     let rounds = bump_goal_audit_invalid(params, &item_id);
+    if rounds > MAX_GOAL_AUDIT_INVALID_ROUNDS {
+        let msg = format!(
+            "Goal · 审计报告缺固定总评行（第 {rounds}/{MAX_GOAL_AUDIT_INVALID_ROUNDS} 次，已超限暂停）[{item_id}] · {tool}"
+        );
+        lines.push(sys(msg.clone()));
+        let _ = params.session_store.append(
+            &params.session_meta.id,
+            &TranscriptEvent::new(turn, TranscriptKind::System, msg),
+        );
+        pause_active_goal(
+            params,
+            lines,
+            &format!("项 {item_id} 审计连续缺总评：红灯|黄灯|绿灯"),
+        );
+        return true;
+    }
     let msg = format!(
         "Goal · 审计报告缺固定总评行（第 {rounds}/{MAX_GOAL_AUDIT_INVALID_ROUNDS} 次）[{item_id}] · {tool}"
     );
@@ -488,14 +513,6 @@ pub(crate) fn handle_goal_audit_report_outcome(
         &params.session_meta.id,
         &TranscriptEvent::new(turn, TranscriptKind::System, msg),
     );
-    if rounds > MAX_GOAL_AUDIT_INVALID_ROUNDS {
-        pause_active_goal(
-            params,
-            lines,
-            &format!("项 {item_id} 审计连续缺总评：红灯|黄灯|绿灯"),
-        );
-        return true;
-    }
     false
 }
 

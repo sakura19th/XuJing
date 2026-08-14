@@ -131,7 +131,12 @@ pub fn load_project_instructions(project_root: &Path) -> String {
     }
     let mut combined = parts.join("\n\n");
     if combined.len() > INSTRUCTION_BYTE_LIMIT {
-        combined.truncate(INSTRUCTION_BYTE_LIMIT);
+        // truncate 在非 UTF-8 字符边界会 panic；回退到最近的边界。
+        let mut end = INSTRUCTION_BYTE_LIMIT;
+        while end > 0 && !combined.is_char_boundary(end) {
+            end -= 1;
+        }
+        combined.truncate(end);
         combined.push_str("\n\n…（指令已截断至 32KiB）");
     }
     combined

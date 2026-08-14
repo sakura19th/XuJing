@@ -334,21 +334,34 @@ pub fn scan_iron_violations(chapter_text: &str) -> IronScanReport {
     let mut violations = Vec::new();
     let text = chapter_text;
 
-    // 先否后肯：不是…是… / 不是…——是…
+    // 先否后肯：不是…，是… / 不是…。是… / 不是…——是…
+    // 跳过「是不是」问句；肯定半句只认对比结构，避免误伤「不是一个规矩」等金句。
     let mut search_from = 0usize;
     while let Some(rel) = text[search_from..].find("不是") {
         let start = search_from + rel;
         let after = start + "不是".len();
-        let window = safe_slice_from(text, after, 96);
-        let has_affirm = window.contains("——是")
-            || window.contains("—是")
-            || window.find('是').map(|i| i > 0).unwrap_or(false);
-        if has_affirm {
-            let excerpt = clip_excerpt(safe_slice_from(text, start, 96), 36);
-            violations.push(IronViolation {
-                kind: "先否后肯".into(),
-                excerpt,
-            });
+        // 「是不是」：不是 前一字为「是」
+        let is_shi_bu_shi = text[..start]
+            .chars()
+            .next_back()
+            .is_some_and(|c| c == '是');
+        if !is_shi_bu_shi {
+            let window = safe_slice_from(text, after, 96);
+            let has_affirm = window.contains("——是")
+                || window.contains("—是")
+                || window.contains("，是")
+                || window.contains("。是")
+                || window.contains("；是")
+                || window.contains(";是")
+                || window.contains(",是")
+                || window.contains("而是");
+            if has_affirm {
+                let excerpt = clip_excerpt(safe_slice_from(text, start, 96), 36);
+                violations.push(IronViolation {
+                    kind: "先否后肯".into(),
+                    excerpt,
+                });
+            }
         }
         search_from = after;
     }
@@ -559,6 +572,21 @@ mod tests {
     }
 
     #[test]
+    fn iron_scan_flags_ershi_variant() {
+        // 「不是…而是…」是最典型的先否后肯变体，必须检出。
+        let sample = "\
+他不是害怕，而是愤怒。\n\n\
+不是因为他强大，而是因为他坚持。\n";
+        let report = scan_iron_violations(sample);
+        let neg = report
+            .violations
+            .iter()
+            .filter(|v| v.kind == "先否后肯")
+            .count();
+        assert!(neg >= 2, "expected >=2 先否后肯（而是变体）, got {report:?}");
+    }
+
+    #[test]
     fn iron_scan_clean_text_passes() {
         let sample = "\
 沈夜推开门。走廊顶灯刺眼。\n\n\
@@ -567,6 +595,21 @@ mod tests {
         let report = scan_iron_violations(sample);
         assert!(report.passed(), "{report:?}");
         assert!(render_iron_scan_block(sample, "strict").contains("通过"));
+    }
+
+    #[test]
+    fn iron_scan_skips_shi_bu_shi_and_jinju() {
+        let sample = "\
+问他是不是听错了。\n\n\
+这不是一个规矩。\n\n\
+合门不等于开柜。\n";
+        let report = scan_iron_violations(sample);
+        let neg = report
+            .violations
+            .iter()
+            .filter(|v| v.kind == "先否后肯")
+            .count();
+        assert_eq!(neg, 0, "expected no 先否后肯 false positives, got {report:?}");
     }
 
     #[test]

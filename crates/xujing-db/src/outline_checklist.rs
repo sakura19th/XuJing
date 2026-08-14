@@ -40,6 +40,10 @@ pub struct OutlineSatisfyRule {
     pub outline_doc_frozen: Option<bool>,
     #[serde(default)]
     pub outline_status_in: Option<Vec<String>>,
+    #[serde(default)]
+    pub scenes_min: Option<usize>,
+    #[serde(default)]
+    pub exclude_placeholder: Option<bool>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -80,6 +84,16 @@ pub fn default_outline_checklist() -> OutlineChecklist {
                 required: true,
                 satisfy: OutlineSatisfyRule {
                     outline_doc: Some(true),
+                    ..Default::default()
+                },
+            },
+            OutlineChecklistDimension {
+                id: "opening_scene".into(),
+                title: "开场场景".into(),
+                required: true,
+                satisfy: OutlineSatisfyRule {
+                    scenes_min: Some(1),
+                    exclude_placeholder: Some(true),
                     ..Default::default()
                 },
             },
@@ -210,6 +224,17 @@ fn eval_outline_dim(
     if rule.outline_doc == Some(true) {
         return Ok(doc_id.is_some());
     }
+    // 开场 scene 按项目级计数，不绑 doc_id
+    if let Some(min) = rule.scenes_min {
+        let exclude_ph = rule.exclude_placeholder.unwrap_or(false);
+        let scenes = repo.list_scenes(project_id).map_err(|e| e.to_string())?;
+        let n = if exclude_ph {
+            scenes.iter().filter(|s| !s.is_placeholder).count()
+        } else {
+            scenes.len()
+        };
+        return Ok(n >= min);
+    }
     let Some(doc_id) = doc_id else {
         return Ok(false);
     };
@@ -327,6 +352,7 @@ mod tests {
         let prog = evaluate_outline_checklist(&repo, &p.id, &cl).unwrap();
         assert!(prog.dims["scope"]);
         assert!(prog.dims["master"]);
+        assert!(!prog.dims["opening_scene"]);
         assert!(!prog.dims["volumes"]);
         assert!(!prog.required_complete(&cl));
     }

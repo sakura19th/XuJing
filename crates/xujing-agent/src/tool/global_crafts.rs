@@ -125,7 +125,8 @@ impl Tool for GlobalCraftsListTool {
 /// 避免跨章重复注入百 KB 级 payload。`/gc` 更新技法库后需重启进程才刷新缓存。
 pub struct GlobalCraftsGetTool {
     /// 完整卡缓存（未按 variants 过滤的全量序列化结果）。
-    cache: Arc<Mutex<HashMap<String, Value>>>,
+    /// 使用 `Arc<Value>` 使 cache hit 为 O(1) 引用计数，避免深拷贝百 KB 级 payload。
+    cache: Arc<Mutex<HashMap<String, Arc<Value>>>>,
 }
 
 impl Default for GlobalCraftsGetTool {
@@ -211,7 +212,7 @@ impl GlobalCraftsGetTool {
         ids: &[String],
         names: &[String],
         variant_labels: &[String],
-        cache: Option<&Mutex<HashMap<String, Value>>>,
+        cache: Option<&Mutex<HashMap<String, Arc<Value>>>>,
     ) -> Result<ToolResult, ToolError> {
         let repo = xujing_db::GlobalCraftsRepo::new(conn);
 
@@ -248,20 +249,20 @@ impl GlobalCraftsGetTool {
 
         let mut effects_json: Vec<Value> = Vec::with_capacity(found.len());
         for e in &found {
-            let full = if let Some(cache) = cache {
+            let full: Arc<Value> = if let Some(cache) = cache {
                 let key = Self::cache_key(domain, &e.effect.id);
                 let mut guard = cache.lock().map_err(|e| {
                     ToolError::Message(format!("global_crafts 缓存锁失败：{e}"))
                 })?;
                 if let Some(cached) = guard.get(&key) {
-                    cached.clone()
+                    Arc::clone(cached)
                 } else {
-                    let ser = Self::serialize_effect(e);
-                    guard.insert(key, ser.clone());
-                    ser
+                    let arc = Arc::new(Self::serialize_effect(e));
+                    guard.insert(key, Arc::clone(&arc));
+                    arc
                 }
             } else {
-                Self::serialize_effect(e)
+                Arc::new(Self::serialize_effect(e))
             };
             effects_json.push(Self::filter_effect_json_variants(&full, variant_labels));
         }

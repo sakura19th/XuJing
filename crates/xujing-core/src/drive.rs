@@ -58,6 +58,7 @@ impl DriveStage {
 
     /// 本阶段允许暴露给模型的工具名（与 agent tools 求交）。
     /// 正文 gen/revise：db_query + reference_read（查设定核对硬锁/参考文档，禁技法选型）；采纳：空列表。
+    /// 拍循环中的 AuditProse 请用 [`DriveRuntime::allowed_tools`]（会换成 `drive_shot_audit`）。
     pub fn allowed_tools(self) -> &'static [&'static str] {
         match self {
             Self::Idle
@@ -96,6 +97,138 @@ impl DriveStage {
             self,
             Self::GenProse | Self::ReviseProse | Self::AuditProse | Self::WaitingModifyProse
         )
+    }
+}
+
+/// 会话级 Drive 草稿与阶段（写入 SessionMeta；/resume 可续）。
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct DriveRuntime {
+    #[serde(default)]
+    pub stage: DriveStage,
+    #[serde(default)]
+    pub chapter_no: i64,
+    #[serde(default)]
+    pub brief: String,
+    #[serde(default)]
+    pub beats_draft: String,
+    #[serde(default)]
+    pub prose_draft: String,
+    /// 本章锁字/专名清单（从细纲 lock_terms 块抽取；正文/改稿 prompt 注入对照）。
+    #[serde(default)]
+    pub lock_terms: Vec<String>,
+    #[serde(default)]
+    pub last_audit: String,
+    /// 细纲审计黄灯改向要点（压缩）；注入正文生成 prompt 一次后可清空。
+    #[serde(default)]
+    pub last_audit_yellow_hints: String,
+    /// Goal 计划项 id（人手 /drive 时为空）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub goal_item_id: Option<String>,
+    /// 细纲：审计红/黄后自动改稿次数（防死循环；上限见编排层）。
+    #[serde(default)]
+    pub beats_audit_fix_count: u32,
+    /// 正文：章级 stitch 审计红/黄后自动改稿次数。
+    #[serde(default)]
+    pub prose_audit_fix_count: u32,
+    /// 正文：生成期程序化铁律预检改稿次数（章级路径遗留；拍循环用 shot_precheck_fix_count）。
+    #[serde(default)]
+    pub prose_precheck_fix_count: u32,
+    /// 当前拍序号（1-based）；0 = 未在拍循环或已拼接完章。
+    #[serde(default)]
+    pub shot_index: u32,
+    /// 本章拍总数（来自细纲编号 beats）。
+    #[serde(default)]
+    pub shot_total: u32,
+    /// 已完成各拍正文（纯段落，不含【正文】标记）。
+    #[serde(default)]
+    pub shot_bodies: Vec<String>,
+    /// 各拍镜级审计报告摘要（注入章级 stitch 审计）。
+    #[serde(default)]
+    pub shot_audits: Vec<String>,
+    /// 当前拍：镜级审计改稿次数（每拍清零）。
+    #[serde(default)]
+    pub shot_audit_fix_count: u32,
+    /// 当前拍：镜级审计报告缺失后的重试次数（每拍清零）。
+    #[serde(default)]
+    pub shot_audit_retry_count: u32,
+    /// 当前拍：程序化铁律预检改稿次数（每拍清零）。
+    #[serde(default)]
+    pub shot_precheck_fix_count: u32,
+}
+
+/// Drive 审计后自动改稿上限（每域；达上限后开门闩）。
+pub const DRIVE_MAX_AUDIT_FIX_ROUNDS: u32 = 2;
+/// 正文生成期程序化铁律预检改稿上限。
+pub const DRIVE_MAX_PRECHECK_FIX_ROUNDS: u32 = 2;
+
+impl DriveRuntime {
+    pub fn is_active(&self) -> bool {
+        !matches!(self.stage, DriveStage::Idle | DriveStage::Done) || self.chapter_no > 0
+    }
+
+    /// 是否处于按拍循环（尚未拼接成章）。
+    pub fn in_shot_loop(&self) -> bool {
+        self.shot_index > 0
+    }
+
+    /// 运行时工具白名单：拍循环中的 AuditProse 用 `drive_shot_audit`，拼接后用 `body_audit`。
+    pub fn allowed_tools(&self) -> &'static [&'static str] {
+        if self.in_shot_loop() && matches!(self.stage, DriveStage::AuditProse) {
+            return &["drive_shot_audit"];
+        }
+        self.stage.allowed_tools()
+    }
+
+    /// 进入第 `index` 拍（1-based）：清零本拍改稿计数，必要时扩展 shot_bodies。
+    pub fn begin_shot(&mut self, index: u32, total: u32) {
+        self.shot_index = index;
+        self.shot_total = total;
+        self.shot_audit_fix_count = 0;
+        self.shot_audit_retry_count = 0;
+        self.shot_precheck_fix_count = 0;
+        self.last_audit.clear();
+        while self.shot_bodies.len() < index as usize {
+            self.shot_bodies.push(String::new());
+        }
+        while self.shot_audits.len() < index as usize {
+            self.shot_audits.push(String::new());
+        }
+    }
+
+    /// 拍循环结束：清零 shot_index，保留 shot_bodies/audits 供 stitch 审计摘要。
+    pub fn finish_shot_loop(&mut self) {
+        self.shot_index = 0;
+        self.shot_audit_fix_count = 0;
+        self.shot_audit_retry_count = 0;
+        self.shot_precheck_fix_count = 0;
+    }
+
+    pub fn start(chapter_no: i64, brief: impl Into<String>) -> Self {
+        Self {
+            stage: DriveStage::GenBeats,
+            chapter_no,
+            brief: brief.into(),
+            beats_draft: String::new(),
+            prose_draft: String::new(),
+            lock_terms: Vec::new(),
+            last_audit: String::new(),
+            last_audit_yellow_hints: String::new(),
+            goal_item_id: None,
+            beats_audit_fix_count: 0,
+            prose_audit_fix_count: 0,
+            prose_precheck_fix_count: 0,
+            shot_index: 0,
+            shot_total: 0,
+            shot_bodies: Vec::new(),
+            shot_audits: Vec::new(),
+            shot_audit_fix_count: 0,
+            shot_audit_retry_count: 0,
+            shot_precheck_fix_count: 0,
+        }
+    }
+
+    pub fn clear(&mut self) {
+        *self = Self::default();
     }
 }
 
@@ -147,75 +280,22 @@ mod tests {
         assert_eq!(rt.beats_audit_fix_count, 0);
         assert_eq!(rt.prose_audit_fix_count, 0);
         assert_eq!(rt.prose_precheck_fix_count, 0);
+        assert_eq!(rt.shot_index, 0);
+        assert!(rt.shot_bodies.is_empty());
         assert!(rt.last_audit_yellow_hints.is_empty());
         assert_eq!(DRIVE_MAX_AUDIT_FIX_ROUNDS, 2);
         assert_eq!(DRIVE_MAX_PRECHECK_FIX_ROUNDS, 2);
     }
-}
 
-/// 会话级 Drive 草稿与阶段（写入 SessionMeta；/resume 可续）。
-#[derive(Debug, Clone, Serialize, Deserialize, Default)]
-pub struct DriveRuntime {
-    #[serde(default)]
-    pub stage: DriveStage,
-    #[serde(default)]
-    pub chapter_no: i64,
-    #[serde(default)]
-    pub brief: String,
-    #[serde(default)]
-    pub beats_draft: String,
-    #[serde(default)]
-    pub prose_draft: String,
-    /// 本章锁字/专名清单（从细纲 lock_terms 块抽取；正文/改稿 prompt 注入对照）。
-    #[serde(default)]
-    pub lock_terms: Vec<String>,
-    #[serde(default)]
-    pub last_audit: String,
-    /// 细纲审计黄灯改向要点（压缩）；注入正文生成 prompt 一次后可清空。
-    #[serde(default)]
-    pub last_audit_yellow_hints: String,
-    /// Goal 计划项 id（人手 /drive 时为空）。
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub goal_item_id: Option<String>,
-    /// 细纲：审计红/黄后自动改稿次数（防死循环；上限见编排层）。
-    #[serde(default)]
-    pub beats_audit_fix_count: u32,
-    /// 正文：审计红/黄后自动改稿次数。
-    #[serde(default)]
-    pub prose_audit_fix_count: u32,
-    /// 正文：生成期程序化铁律预检改稿次数（独立于审计改稿轮，不挤占）。
-    #[serde(default)]
-    pub prose_precheck_fix_count: u32,
-}
-
-/// Drive 审计后自动改稿上限（每域；达上限后开门闩）。
-pub const DRIVE_MAX_AUDIT_FIX_ROUNDS: u32 = 2;
-/// 正文生成期程序化铁律预检改稿上限。
-pub const DRIVE_MAX_PRECHECK_FIX_ROUNDS: u32 = 2;
-
-impl DriveRuntime {
-    pub fn is_active(&self) -> bool {
-        !matches!(self.stage, DriveStage::Idle | DriveStage::Done) || self.chapter_no > 0
-    }
-
-    pub fn start(chapter_no: i64, brief: impl Into<String>) -> Self {
-        Self {
-            stage: DriveStage::GenBeats,
-            chapter_no,
-            brief: brief.into(),
-            beats_draft: String::new(),
-            prose_draft: String::new(),
-            lock_terms: Vec::new(),
-            last_audit: String::new(),
-            last_audit_yellow_hints: String::new(),
-            goal_item_id: None,
-            beats_audit_fix_count: 0,
-            prose_audit_fix_count: 0,
-            prose_precheck_fix_count: 0,
-        }
-    }
-
-    pub fn clear(&mut self) {
-        *self = Self::default();
+    #[test]
+    fn runtime_allowed_tools_shot_vs_stitch() {
+        let mut rt = DriveRuntime::start(1, "t");
+        rt.stage = DriveStage::AuditProse;
+        assert_eq!(rt.allowed_tools(), &["body_audit"]);
+        rt.begin_shot(1, 3);
+        assert_eq!(rt.allowed_tools(), &["drive_shot_audit"]);
+        rt.finish_shot_loop();
+        assert_eq!(rt.allowed_tools(), &["body_audit"]);
+        assert_eq!(rt.shot_index, 0);
     }
 }

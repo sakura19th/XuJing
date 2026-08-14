@@ -25,7 +25,6 @@ pub fn agent_writable_entities(agent_id: &str) -> &'static [&'static str] {
         "worldbuild" | "lore" => &[
             "lore_entry",
             "character",
-            "scene",
             "worldbuild_state",
         ],
         "outline" => &[
@@ -38,6 +37,7 @@ pub fn agent_writable_entities(agent_id: &str) -> &'static [&'static str] {
             "outline_state",
             "character",
             "relationship",
+            "scene",
         ],
         "character" => &["character", "relationship"],
         "polish" => &["chapter_body"],
@@ -344,7 +344,12 @@ pub fn schema_card_for_agent(agent_id: &str) -> String {
     }
     if agent_id == "outline" {
         out.push_str(
-            "· 禁止 entity：lore_entry（设定补丁请 /agent worldbuild）。角色用 character；关系用 relationship。\n",
+            "· 禁止 entity：lore_entry（设定补丁请 /agent worldbuild）。开场用 scene（地点/时间/初始处境/激励事件）；角色用 character；关系用 relationship。\n",
+        );
+    }
+    if matches!(agent_id, "worldbuild" | "lore") {
+        out.push_str(
+            "· 禁止 entity：scene（开场/场面请 /agent outline）；地理用 lore_entry entry_type=geography。\n",
         );
     }
     if matches!(agent_id, "outline" | "character" | "worldbuild" | "lore" | "body" | "drive" | "main") {
@@ -409,6 +414,7 @@ mod tests {
         let ents = agent_writable_entities("outline");
         assert!(!ents.contains(&"lore_entry"));
         assert!(ents.contains(&"outline_volume"));
+        assert!(ents.contains(&"scene"));
         let card = schema_card_for_agent("outline");
         assert!(card.contains("禁止 entity：lore_entry"));
     }
@@ -416,6 +422,7 @@ mod tests {
     #[test]
     fn worldbuild_has_lore() {
         assert!(agent_writable_entities("worldbuild").contains(&"lore_entry"));
+        assert!(!agent_writable_entities("worldbuild").contains(&"scene"));
     }
 
     #[test]

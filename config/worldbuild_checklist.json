@@ -43,12 +43,6 @@
       "satisfy": { "characters_min": 2, "exclude_placeholder": true }
     },
     {
-      "id": "opening_scene",
-      "title": "开场场景",
-      "required": false,
-      "satisfy": { "scenes_min": 1, "exclude_placeholder": true }
-    },
-    {
       "id": "background",
       "title": "初始背景",
       "required": false,

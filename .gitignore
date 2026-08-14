@@ -20,6 +20,7 @@
 !/extractor/README.txt
 /.cursor/
 /.specstory/
+/.zcode/
 /ai-fiction-engine-prd/
 _install_build.log
 .cursorindexingignore

@@ -127,6 +127,23 @@ pub async fn run(mut params: RunParams) -> Result<()> {
     )?;
     let mut terminal = Terminal::new(CrosstermBackend::new(out))?;
 
+    // 循环体提取为独立函数，确保任何错误路径下 restore_terminal 都被调用。
+    let result = run_loop(&mut params, &mut terminal).await;
+
+    // 无实质用户输入的会话不保留；再清其它孤儿空会话
+    if !session_has_substance(params.session_store.as_ref(), &params.session_meta.id) {
+        let _ = params.session_store.delete(&params.session_meta.id);
+    }
+    let _ = params.session_store.gc_empty_except(None);
+
+    let _ = restore_terminal(&mut terminal);
+    result
+}
+
+async fn run_loop(
+    params: &mut RunParams,
+    terminal: &mut Terminal<CrosstermBackend<Stdout>>,
+) -> Result<()> {
     let mut lines: Vec<ChatLine> = vec![ChatLine::new(
         LineKind::System,
         format!(
@@ -190,8 +207,8 @@ pub async fn run(mut params: RunParams) -> Result<()> {
         )));
     }
 
-    refresh_worldbuild_status(&mut params);
-    refresh_outline_status(&mut params);
+    refresh_worldbuild_status(params);
+    refresh_outline_status(params);
 
     let mut input = InputState::new();
     let mut paste_burst = PasteBurst::default();
@@ -230,7 +247,7 @@ pub async fn run(mut params: RunParams) -> Result<()> {
     let mut next_anim = std::time::Instant::now();
 
     loop {
-        sync_status(&mut params);
+        sync_status(params);
         if input.tick_blink() {
             needs_draw = true;
         }
@@ -280,7 +297,7 @@ pub async fn run(mut params: RunParams) -> Result<()> {
             &mut gen_rx,
             &mut ui_mode,
             &mut lines,
-            &mut params,
+            params,
             &tools,
             &gen_tx,
             &mut queue,
@@ -296,10 +313,10 @@ pub async fn run(mut params: RunParams) -> Result<()> {
 
         if needs_draw {
             draw_frame(
-                &mut terminal,
+                terminal,
                 &mut ui_mode,
                 &mut lines,
-                &params,
+                params,
                 &mut input,
                 &mut scroll,
                 &mut follow_bottom,
@@ -325,7 +342,7 @@ pub async fn run(mut params: RunParams) -> Result<()> {
             &mut input_history,
             &mut ui_mode,
             &mut lines,
-            &mut params,
+            params,
             &tools,
             &gen_tx,
             &mut queue,
@@ -350,13 +367,6 @@ pub async fn run(mut params: RunParams) -> Result<()> {
         }
     }
 
-    // 无实质用户输入的会话不保留；再清其它孤儿空会话
-    if !session_has_substance(params.session_store.as_ref(), &params.session_meta.id) {
-        let _ = params.session_store.delete(&params.session_meta.id);
-    }
-    let _ = params.session_store.gc_empty_except(None);
-
-    restore_terminal(&mut terminal)?;
     Ok(())
 }
 

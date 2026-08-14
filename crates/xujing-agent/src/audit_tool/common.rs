@@ -120,18 +120,19 @@ pub async fn run_nested_audit_labeled(
     let progress = UiProgressBridge::global();
     progress.thinking(stage_label);
 
+    let request = LlmRequest {
+        messages: vec![
+            ChatMessage::system(system_prompt.to_string()),
+            ChatMessage::user(user_hint.to_string()),
+        ],
+        model,
+        stream: true,
+        tools: None,
+        temperature,
+        extra_body: extra_body.clone(),
+    };
     let mut stream = provider
-        .stream(LlmRequest {
-            messages: vec![
-                ChatMessage::system(system_prompt.to_string()),
-                ChatMessage::user(user_hint.to_string()),
-            ],
-            model,
-            stream: true,
-            tools: None,
-            temperature,
-            extra_body: extra_body.clone(),
-        })
+        .stream(&request)
         .await
         .map_err(|e| ToolError::Message(e.to_string()))?;
 
@@ -176,7 +177,7 @@ pub async fn run_nested_audit_labeled(
         );
         req.temperature = temperature;
         req.extra_body = extra_body;
-        match provider.complete(req).await {
+        match provider.complete(&req).await {
             Ok(result) if !result.content.trim().is_empty() => {
                 acc = result.content;
                 progress.delta(stage_label, &acc);

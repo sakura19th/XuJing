@@ -51,6 +51,13 @@ impl TemplateEngine {
     pub fn template_names(&self) -> Vec<String> {
         self.env.templates().map(|(n, _)| n.to_string()).collect()
     }
+
+    /// 便捷路径：仓库根 `templates/`（相对本 crate）。
+    pub fn default_templates_path() -> PathBuf {
+        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../..")
+            .join("templates")
+    }
 }
 
 fn load_dir_into(dir: &Path, out: &mut HashMap<String, String>) -> Result<(), TemplateError> {
@@ -61,9 +68,6 @@ fn load_dir_into(dir: &Path, out: &mut HashMap<String, String>) -> Result<(), Te
         let entry = entry?;
         let path = entry.path();
         if path.is_dir() {
-            if path.file_name().and_then(|s| s.to_str()) == Some("custom") {
-                continue;
-            }
             continue;
         }
         if let Some(name) = template_name(&path) {
@@ -81,14 +85,6 @@ fn template_name(path: &Path) -> Option<String> {
     } else {
         None
     }
-}
-
-    /// 便捷路径：仓库根 `templates/`（相对本 crate）。
-    #[allow(dead_code)]
-    pub fn default_templates_path() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../..")
-        .join("templates")
 }
 
 #[cfg(test)]

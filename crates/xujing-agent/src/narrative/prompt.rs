@@ -48,6 +48,9 @@ pub(super) fn tools_guidance_block(config: &AgentConfig) -> String {
             "drive_beats_audit" => {
                 "- drive_beats_audit：对本章细纲稿做窄审计（只审细纲 vs 库；禁止因后续章洞红灯）。须传 beats_text；可选 chapter_no。审计轮只出建议，**禁止同轮输出新细纲**（改稿由编排层下一轮启动）。"
             }
+            "drive_shot_audit" => {
+                "- drive_shot_audit：对当前一拍正文做镜级窄审计（文风/本拍细纲/接缝/锁字）。须传 shot_text、chapter_no、shot_index、shot_total、beat_summary；可选 ending_hook/lock_terms/prev_handoff。审计轮只出建议，**禁止同轮改正文**。"
+            }
             "outline_audit" => {
                 "- outline_audit：对当前大纲做一致性审计（返回【审计】报告）；**仅用户主动要求**（/outline audit 或「审计大纲」）时调用；勿因交付线自动审计，勿因尚未开写的后续章洞拦冻结。"
             }
@@ -64,13 +67,13 @@ pub(super) fn tools_guidance_block(config: &AgentConfig) -> String {
                 "- request_user_input：向用户弹出可点击问答卡片（一次最多 8 题，每题 2–3 选项；客户端自动加「其它」自由输入）。编辑汇总时互斥方案/阻塞拍板必须调用；推荐项 label 加「(推荐)」并放第一位；禁止只在正文列 A/B 却不调工具。仅 main/root 可用。"
             }
             "spawn_agent" => {
-                "- spawn_agent：异步派发域 Agent（worldbuild/outline/body/drive/character/shuangdian/polish/maintain/editor）。立即返回 task_name。用户未明确要求创作时勿滥 spawn；关键路径小事自己做；委派后勿重复做。默认写章用 drive，自由写用 body。fork_turns 默认 none。"
+                "- spawn_agent：异步派发域 Agent（worldbuild/outline/body/drive/character/shuangdian/polish/maintain/editor）。立即返回 task_name。用户未明确要求创作时勿滥 spawn；关键路径小事自己做；委派后勿重复做。协作单轮写章用 body（出正文+拟写入）；drive 闭环需 Goal 多轮，单轮 spawn 不落库。fork_turns 默认 none。"
             }
             "wait_agent" => {
-                "- wait_agent：等待子任务更新或超时；只回摘要不回全文。仅当下一步依赖结果时再调；可先 list_agents。勿忙等。"
+                "- wait_agent：等待子任务更新或超时；只回摘要不回全文。看 updates.has_pending 判是否已进写库卡片，勿再反复 db_query 复查入库。仅当下一步依赖结果时再调；可先 list_agents。勿忙等。"
             }
             "list_agents" => {
-                "- list_agents：列出协作子任务状态/摘要/是否有待入库。"
+                "- list_agents：列出协作子任务状态/摘要/是否有待入库（has_pending）。"
             }
             other => {
                 lines.push(format!("- {other}：按工具 schema 调用。"));
