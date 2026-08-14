@@ -9,6 +9,7 @@
 | 产品名称 | 虚静 |
 | 包名 / CLI | `xujing` |
 | 依据 | [prd.md](prd.md) v0.4 |
+| 用户文档 | 仓库根 [README.md](README.md)（GitHub 发布用，≠ 本文件） |
 | 当前阶段 | Worldbuild + Outline + Body + Drive + Polish + Character + Shuangdian + Maintain + Editor + Tool Loop + Goal + Main 协作委派 + 全局技法库（只读 tool 可循环；写库仍 Phase2） |
 
 ---
