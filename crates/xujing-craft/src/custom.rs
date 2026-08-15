@@ -303,6 +303,7 @@ impl CustomCraftExtractor {
             prompt_block: prompt_block.clone(),
             profile_json: serde_json::to_string_pretty(&profile)
                 .unwrap_or_else(|_| "{}".into()),
+            ..Default::default()
         };
         let pending = PendingCraftUpdate::new(CraftExtractKind::Custom, row, source.clone());
 

@@ -37,7 +37,7 @@ use xujing_commands::{
     GlobalCraftsCommand, HelpCommand,
     HistoryCommand, MaintainCommand, ModeCommand, ModelCommand, NewCommand, OutlineCommand,
     ResumeCommand, RewindCommand, SaveCommand, SceneCommand, SessionsCommand, SkipCommand,
-    StatusCommand, UsageCommand, WorldbuildCommand, WriteCommand,
+    StatusCommand, StyleSampleCommand, UsageCommand, WorldbuildCommand, WriteCommand,
 };
 use xujing_context::{
     AiAutoExtractAssembler, AssemblerRegistry, SqlTemplateAssembler, StubAssembler,
@@ -390,6 +390,8 @@ async fn finish_run(
     )));
     tools.register(Arc::new(DriveShotAuditTool::new(
         project_root.clone(),
+        conn.clone(),
+        project_id.clone(),
         llm_setup::shared_handle_for(&llm, "drive_shot_audit", &mut provider_cache)?,
     )));
     tools.register(Arc::new(OutlineAuditTool::new(
@@ -737,6 +739,7 @@ async fn finish_run(
     commands.register(Arc::new(ExtractCommand));
     commands.register(Arc::new(GcCommand));
     commands.register(Arc::new(GlobalCraftsCommand));
+    commands.register(Arc::new(StyleSampleCommand));
     commands.register(Arc::new(CraftCommand));
     commands.register(Arc::new(UsageCommand));
     commands.register(Arc::new(SceneCommand));

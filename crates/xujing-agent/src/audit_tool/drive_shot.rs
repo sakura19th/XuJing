@@ -3,13 +3,22 @@ use super::*;
 
 pub struct DriveShotAuditTool {
     project_root: PathBuf,
+    conn: Arc<Mutex<rusqlite::Connection>>,
+    project_id: String,
     llm: SharedLlmHandle,
 }
 
 impl DriveShotAuditTool {
-    pub fn new(project_root: impl Into<PathBuf>, llm: SharedLlmHandle) -> Self {
+    pub fn new(
+        project_root: impl Into<PathBuf>,
+        conn: Arc<Mutex<rusqlite::Connection>>,
+        project_id: impl Into<String>,
+        llm: SharedLlmHandle,
+    ) -> Self {
         Self {
             project_root: project_root.into(),
+            conn,
+            project_id: project_id.into(),
             llm,
         }
     }
@@ -123,6 +132,14 @@ impl Tool for DriveShotAuditTool {
             .to_string();
         let is_last = shot_index >= shot_total;
         let mode = audit_mode_from_args(&args);
+        let style_seed = {
+            let conn = self
+                .conn
+                .lock()
+                .map_err(|e| ToolError::Message(e.to_string()))?;
+            let repo = ProjectRepo::new(&conn);
+            xujing_context::premise_style_seed(&repo, &self.project_id, Some(&self.project_root))
+        };
 
         let ctx = serde_json::json!({
             "checklist": checklist,
@@ -140,6 +157,7 @@ impl Tool for DriveShotAuditTool {
                 Some(&self.project_root),
                 false,
                 false,
+                style_seed.as_deref(),
             ),
             "deai_block": xujing_templates::render_deai_block(Some(&self.project_root)),
             "iron_scan_block": xujing_templates::render_iron_scan_block(&shot_text, mode),

@@ -42,6 +42,7 @@ pub fn profile_to_craft_row(
         style_path,
         prompt_block,
         profile_json: serde_json::to_string_pretty(profile).unwrap_or_else(|_| "{}".into()),
+        ..Default::default()
     }
 }
 

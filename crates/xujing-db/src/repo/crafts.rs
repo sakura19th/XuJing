@@ -63,7 +63,7 @@ impl<'a> ProjectRepo<'a> {
         project_id: &str,
     ) -> Result<Vec<CraftBundleRow>, DbError> {
         let sql = format!(
-            "SELECT id, project_id, title, source_path, one_liner, style_path, prompt_block, profile_json, version
+            "SELECT id, project_id, title, source_path, one_liner, style_path, prompt_block, profile_json, sample, sample_anchor, version
              FROM {table} WHERE project_id = ?1 ORDER BY created_at, id"
         );
         let mut stmt = self.conn.prepare(&sql)?;
@@ -77,7 +77,9 @@ impl<'a> ProjectRepo<'a> {
                 style_path: row.get(5)?,
                 prompt_block: row.get(6)?,
                 profile_json: row.get(7)?,
-                version: row.get(8)?,
+                sample: row.get(8)?,
+                sample_anchor: row.get(9)?,
+                version: row.get(10)?,
             })
         })?;
         Ok(rows.filter_map(|r| r.ok()).collect())
@@ -86,7 +88,7 @@ impl<'a> ProjectRepo<'a> {
 
     pub(crate) fn list_craft_table_all(&self, table: &str) -> Result<Vec<CraftBundleRow>, DbError> {
         let sql = format!(
-            "SELECT id, project_id, title, source_path, one_liner, style_path, prompt_block, profile_json, version
+            "SELECT id, project_id, title, source_path, one_liner, style_path, prompt_block, profile_json, sample, sample_anchor, version
              FROM {table} ORDER BY created_at, id"
         );
         let mut stmt = self.conn.prepare(&sql)?;
@@ -100,7 +102,9 @@ impl<'a> ProjectRepo<'a> {
                 style_path: row.get(5)?,
                 prompt_block: row.get(6)?,
                 profile_json: row.get(7)?,
-                version: row.get(8)?,
+                sample: row.get(8)?,
+                sample_anchor: row.get(9)?,
+                version: row.get(10)?,
             })
         })?;
         Ok(rows.filter_map(|r| r.ok()).collect())
@@ -216,8 +220,8 @@ impl<'a> ProjectRepo<'a> {
                 self.conn.execute(
                     &format!(
                         "UPDATE {table} SET title=?1, one_liner=?2, style_path=?3, prompt_block=?4,
-                         profile_json=?5, version=?6, updated_at=datetime('now')
-                         WHERE id=?7"
+                         profile_json=?5, sample=?6, sample_anchor=?7, version=?8, updated_at=datetime('now')
+                         WHERE id=?9"
                     ),
                     rusqlite::params![
                         title,
@@ -225,6 +229,8 @@ impl<'a> ProjectRepo<'a> {
                         r.style_path,
                         r.prompt_block,
                         r.profile_json,
+                        r.sample,
+                        r.sample_anchor,
                         ver + 1,
                         id
                     ],
@@ -234,8 +240,9 @@ impl<'a> ProjectRepo<'a> {
                 self.conn.execute(
                     &format!(
                         "INSERT INTO {table}
-                          (id, project_id, title, source_path, one_liner, style_path, prompt_block, profile_json, version)
-                         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 1)"
+                          (id, project_id, title, source_path, one_liner, style_path, prompt_block, profile_json,
+                           sample, sample_anchor, version)
+                         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, 1)"
                     ),
                     rusqlite::params![
                         id,
@@ -246,6 +253,8 @@ impl<'a> ProjectRepo<'a> {
                         r.style_path,
                         r.prompt_block,
                         r.profile_json,
+                        r.sample,
+                        r.sample_anchor,
                     ],
                 )?;
             }
@@ -304,12 +313,16 @@ impl<'a> ProjectRepo<'a> {
             .filter(|row| allow(&row.craft_type))
             .take(limit)
             .map(|row| {
-                let content = craft_body_for_agent(
-                    agent_id,
-                    &row.craft_type,
-                    &row.prompt_block,
-                    &row.profile_json,
-                    &row.one_liner,
+                let content = append_craft_sample(
+                    &craft_body_for_agent(
+                        agent_id,
+                        &row.craft_type,
+                        &row.prompt_block,
+                        &row.profile_json,
+                        &row.one_liner,
+                    ),
+                    &row.sample,
+                    &row.sample_anchor,
                 );
                 CraftSnippet {
                     craft_id: row.id,
@@ -329,7 +342,7 @@ impl<'a> ProjectRepo<'a> {
         let mut out = Vec::new();
         for (kind, table) in CRAFT_TABLES {
             let sql = format!(
-                "SELECT id, project_id, title, source_path, one_liner, style_path, prompt_block, profile_json, version
+                "SELECT id, project_id, title, source_path, one_liner, style_path, prompt_block, profile_json, sample, sample_anchor, version
                  FROM {table} WHERE project_id = ?1 ORDER BY updated_at DESC, created_at DESC"
             );
             let mut stmt = self.conn.prepare(&sql)?;
@@ -344,7 +357,9 @@ impl<'a> ProjectRepo<'a> {
                     style_path: row.get(5)?,
                     prompt_block: row.get(6)?,
                     profile_json: row.get(7)?,
-                    version: row.get(8)?,
+                    sample: row.get(8)?,
+                    sample_anchor: row.get(9)?,
+                    version: row.get(10)?,
                 })
             })?;
             for r in rows {
@@ -381,6 +396,9 @@ impl<'a> ProjectRepo<'a> {
                     style_path: row.get(4)?,
                     prompt_block: row.get(6)?,
                     profile_json: row.get(7)?,
+                    // crafts_custom 无 sample 列
+                    sample: String::new(),
+                    sample_anchor: String::new(),
                     version: 1,
                 })
             })?;
@@ -388,7 +406,7 @@ impl<'a> ProjectRepo<'a> {
         }
         let table = kind.table();
         let sql = format!(
-            "SELECT id, project_id, title, source_path, one_liner, style_path, prompt_block, profile_json, version
+            "SELECT id, project_id, title, source_path, one_liner, style_path, prompt_block, profile_json, sample, sample_anchor, version
              FROM {table}
              WHERE project_id = ?1
                AND (TRIM(prompt_block) != '' OR (TRIM(profile_json) != '' AND TRIM(profile_json) != '{{}}'))
@@ -406,7 +424,9 @@ impl<'a> ProjectRepo<'a> {
                 style_path: row.get(5)?,
                 prompt_block: row.get(6)?,
                 profile_json: row.get(7)?,
-                version: row.get(8)?,
+                sample: row.get(8)?,
+                sample_anchor: row.get(9)?,
+                version: row.get(10)?,
             })
         })?;
         Ok(rows.next().transpose()?)
@@ -458,7 +478,11 @@ impl<'a> ProjectRepo<'a> {
         for (kind, label) in kinds {
             match self.latest_craft_row(kind, project_id)? {
                 Some(r) => {
-                    let body = craft_full_for_audit(&r.prompt_block, &r.profile_json, &r.one_liner);
+                    let body = append_craft_sample(
+                        &craft_full_for_audit(&r.prompt_block, &r.profile_json, &r.one_liner),
+                        &r.sample,
+                        &r.sample_anchor,
+                    );
                     if body.trim().is_empty() {
                         parts.push(format!("〔{label}〕未注入"));
                     } else {
@@ -496,7 +520,7 @@ impl<'a> ProjectRepo<'a> {
         }
         let table = kind.table();
         let sql = format!(
-            "SELECT id, project_id, title, source_path, one_liner, style_path, prompt_block, profile_json, version
+            "SELECT id, project_id, title, source_path, one_liner, style_path, prompt_block, profile_json, sample, sample_anchor, version
              FROM {table}
              WHERE project_id = ?1 AND source_path = ?2
              LIMIT 1"
@@ -513,7 +537,9 @@ impl<'a> ProjectRepo<'a> {
                 style_path: row.get(5)?,
                 prompt_block: row.get(6)?,
                 profile_json: row.get(7)?,
-                version: row.get(8)?,
+                sample: row.get(8)?,
+                sample_anchor: row.get(9)?,
+                version: row.get(10)?,
             })
         })?;
         Ok(rows.next().transpose()?)
@@ -547,6 +573,8 @@ impl<'a> ProjectRepo<'a> {
                         style_path: row.get(4)?, // brief
                         prompt_block: row.get(6)?,
                         profile_json: row.get(7)?,
+                        sample: String::new(),
+                        sample_anchor: String::new(),
                         version: 1,
                     })
                 },
@@ -570,6 +598,8 @@ impl<'a> ProjectRepo<'a> {
                 style_path: row.get(4)?,
                 prompt_block: row.get(6)?,
                 profile_json: row.get(7)?,
+                sample: String::new(),
+                sample_anchor: String::new(),
                 version: 1,
             })
         })?;
@@ -642,8 +672,8 @@ impl<'a> ProjectRepo<'a> {
                 &format!(
                     "UPDATE {table}
                      SET title=?1, one_liner=?2, style_path=?3, prompt_block=?4, profile_json=?5,
-                         version=?6, updated_at=datetime('now')
-                     WHERE id=?7"
+                         sample=?6, sample_anchor=?7, version=?8, updated_at=datetime('now')
+                     WHERE id=?9"
                 ),
                 rusqlite::params![
                     title,
@@ -651,6 +681,8 @@ impl<'a> ProjectRepo<'a> {
                     craft.style_path,
                     craft.prompt_block,
                     craft.profile_json,
+                    craft.sample,
+                    craft.sample_anchor,
                     row.version + 1,
                     row.id
                 ],
@@ -661,8 +693,9 @@ impl<'a> ProjectRepo<'a> {
             self.conn.execute(
                 &format!(
                     "INSERT INTO {table}
-                      (id, project_id, title, source_path, one_liner, style_path, prompt_block, profile_json, version)
-                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 1)"
+                      (id, project_id, title, source_path, one_liner, style_path, prompt_block, profile_json,
+                       sample, sample_anchor, version)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, 1)"
                 ),
                 rusqlite::params![
                     id,
@@ -673,6 +706,8 @@ impl<'a> ProjectRepo<'a> {
                     craft.style_path,
                     craft.prompt_block,
                     craft.profile_json,
+                    craft.sample,
+                    craft.sample_anchor,
                 ],
             )?;
             Ok(id)
@@ -724,6 +759,8 @@ impl<'a> ProjectRepo<'a> {
                     .and_then(|x| x.as_str())
                     .unwrap_or("{}")
                     .to_string(),
+                sample: String::new(),
+                sample_anchor: String::new(),
                 version: 1,
             });
         }

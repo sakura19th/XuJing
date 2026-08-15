@@ -145,6 +145,16 @@ pub fn default_checklist() -> WorldbuildChecklist {
                 },
             },
             ChecklistDimension {
+                id: "style".into(),
+                title: "文风锚（从零必问；题材种子兜底）".into(),
+                required: false,
+                satisfy: SatisfyRule {
+                    lore_type: Some("premise".into()),
+                    min_count: Some(1),
+                    ..Default::default()
+                },
+            },
+            ChecklistDimension {
                 id: "background".into(),
                 title: "初始背景".into(),
                 required: false,

@@ -25,6 +25,7 @@ pub const CARD_TEXT_COLUMNS: &[&str] = &[
     "core_threat",
     "appearance",
     "voice_catchphrase",
+    "voice_samples",
     "signature_gesture",
     "signature_prop",
     "image_notes",

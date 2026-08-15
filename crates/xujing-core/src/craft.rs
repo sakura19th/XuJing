@@ -175,6 +175,12 @@ pub struct CraftProfileRow {
     /// 完整 Profile JSON 字符串。
     #[serde(default)]
     pub profile_json: String,
+    /// 样本文本（匿名化范文片段；空则不注入）。
+    #[serde(default)]
+    pub sample: String,
+    /// 样本来源锚（原作名/章节定位等备注）。
+    #[serde(default)]
+    pub sample_anchor: String,
 }
 
 /// 兼容旧名。
@@ -287,6 +293,8 @@ mod tests {
                 style_path: "克制留白型".into(),
                 prompt_block: "用光影与静默暗示张力。".into(),
                 profile_json: "{}".into(),
+                sample: String::new(),
+                sample_anchor: String::new(),
             },
             "extractor/sample.txt",
         );

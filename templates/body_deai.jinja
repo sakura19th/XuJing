@@ -5,8 +5,9 @@
 一、本轮铁律（生成时必须先落实）
 {% for r in iron_rules %}- {{ r }}
 {% endfor %}
+- **统一白名单（与扫描器/审计一致）**：对白「是不是」问句、金句「不是一个X」、范文（style_reference）已出现的句式不适用先否后肯/禁词改写；与文风参考冲突时听参考，勿为删禁词把句子改碎。
 
-二、须改写的套话（出现即改为具体动作、感官或对话）
+二、须改写的套话（出现即改为具体动作、感官或对话；上述白名单同样适用）
 {% for section in banned_sections %}
 〔{{ section.category }}〕
 {% for p in section.phrases %}- {{ p }}

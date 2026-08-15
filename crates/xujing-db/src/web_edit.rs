@@ -154,7 +154,14 @@ pub fn get_row_as_json(
 /// 每表允许更新的字段（不含 id / 系统列时可写）。
 pub fn editable_columns(table: &str) -> Option<&'static [&'static str]> {
     match table {
-        "scenes" => Some(&["name", "description", "sort_order", "project_id"]),
+        "scenes" => Some(&[
+            "name",
+            "description",
+            "atmosphere",
+            "time",
+            "sort_order",
+            "project_id",
+        ]),
         "characters" => Some(&[
             "name",
             "role",
@@ -181,6 +188,7 @@ pub fn editable_columns(table: &str) -> Option<&'static [&'static str]> {
             "core_threat",
             "appearance",
             "voice_catchphrase",
+            "voice_samples",
             "signature_gesture",
             "signature_prop",
             "image_notes",
@@ -223,6 +231,8 @@ pub fn editable_columns(table: &str) -> Option<&'static [&'static str]> {
             "style_path",
             "prompt_block",
             "profile_json",
+            "sample",
+            "sample_anchor",
             "version",
         ]),
         "crafts_custom" | "reverse_custom" => Some(&[
@@ -551,6 +561,8 @@ mod tests {
                     style_path: "".into(),
                     prompt_block: "正文".into(),
                     profile_json: "{}".into(),
+                    sample: "".into(),
+                    sample_anchor: "".into(),
                 },
             )
             .unwrap();

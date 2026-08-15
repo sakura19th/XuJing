@@ -8,13 +8,37 @@ use rusqlite::Connection;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use xujing_core::CraftExtractKind;
-use xujing_db::{craft_body_for_agent, craft_brief, LoreEntry, ProjectRepo};
-use xujing_templates::{render_reference_block, render_style_guidance_block};
+use xujing_db::{
+    append_craft_sample, craft_body_for_agent, craft_brief, LoreEntry, ProjectRepo,
+};
+use xujing_templates::{render_reference_block, render_style_guidance_block, style_seed_from_premise};
 
 pub struct SqlTemplateAssembler {
     conn: Arc<Mutex<Connection>>,
     /// 项目根（用于注入 reference/ 目录清单）；None 时跳过注入。
     project_root: Option<PathBuf>,
+}
+
+/// 从 premise 条目探测题材并加载文风种子（生成侧与审计侧共用）。
+/// 命中题材关键词且种子文件存在才返回 Some。
+pub fn premise_style_seed(
+    repo: &ProjectRepo,
+    project_id: &str,
+    root: Option<&Path>,
+) -> Option<String> {
+    let lore = repo.list_lore_entries(project_id, Some("premise"), 5).ok()?;
+    style_seed_from_lore(&lore, root)
+}
+
+/// 已持有 lore 列表时直接探测（避免重复查询）。
+pub fn style_seed_from_lore(lore: &[LoreEntry], root: Option<&Path>) -> Option<String> {
+    let premise_text = lore
+        .iter()
+        .find(|e| e.entry_type == "premise")
+        .map(|e| format!("{} {}", e.title, e.content));
+    premise_text
+        .as_deref()
+        .and_then(|t| style_seed_from_premise(root, t))
 }
 
 impl SqlTemplateAssembler {
@@ -65,7 +89,16 @@ impl ContextAssembler for SqlTemplateAssembler {
         } else {
             scenes
                 .iter()
-                .map(|s| format!("- {}：{}", s.name, s.description))
+                .map(|s| {
+                    let mut line = format!("- {}：{}", s.name, s.description);
+                    if !s.atmosphere.trim().is_empty() {
+                        line.push_str(&format!("｜氛围:{}", s.atmosphere.trim()));
+                    }
+                    if !s.time.trim().is_empty() {
+                        line.push_str(&format!("｜时间:{}", s.time.trim()));
+                    }
+                    line
+                })
                 .collect::<Vec<_>>()
                 .join("\n")
         };
@@ -80,7 +113,7 @@ impl ContextAssembler for SqlTemplateAssembler {
                 .iter()
                 .map(|c| {
                     let state = if c.current_state.is_empty() {
-                        "状态未知"
+                        "初始（本章前无状态记录；开场处境见「当前场景」）"
                     } else {
                         c.current_state.as_str()
                     };
@@ -171,12 +204,16 @@ impl ContextAssembler for SqlTemplateAssembler {
             .map_err(|e| ContextError::Message(e.to_string()))?;
         let character_bible = match &char_row {
             Some(r) => {
-                let body = craft_body_for_agent(
-                    &req.agent_id,
-                    "character",
-                    &r.prompt_block,
-                    &r.profile_json,
-                    &r.one_liner,
+                let body = append_craft_sample(
+                    &craft_body_for_agent(
+                        &req.agent_id,
+                        "character",
+                        &r.prompt_block,
+                        &r.profile_json,
+                        &r.one_liner,
+                    ),
+                    &r.sample,
+                    &r.sample_anchor,
                 );
                 if body.trim().is_empty() {
                     "（未注入：请 /extract run character 从参考小说提取人物塑造技法）".into()
@@ -192,12 +229,16 @@ impl ContextAssembler for SqlTemplateAssembler {
             .map_err(|e| ContextError::Message(e.to_string()))?;
         let shuangdian = match &shuang_row {
             Some(r) => {
-                let body = craft_body_for_agent(
-                    &req.agent_id,
-                    "shuangdian",
-                    &r.prompt_block,
-                    &r.profile_json,
-                    &r.one_liner,
+                let body = append_craft_sample(
+                    &craft_body_for_agent(
+                        &req.agent_id,
+                        "shuangdian",
+                        &r.prompt_block,
+                        &r.profile_json,
+                        &r.one_liner,
+                    ),
+                    &r.sample,
+                    &r.sample_anchor,
                 );
                 if body.trim().is_empty() {
                     "（未注入：请 /extract run shuangdian 提取爽点技法，或 /agent shuangdian 设计书内爽点）"
@@ -228,16 +269,35 @@ impl ContextAssembler for SqlTemplateAssembler {
                 _ => Vec::new(),
             };
             if referenced.is_empty() {
-                let mut out =
-                    String::from("（正文阶段仅注入条目标题清单；设定详情请 db_query scope=lore）\n");
-                if lore.is_empty() {
-                    out.push_str("（无设定条目）\n");
-                } else {
-                    for e in &lore {
+                // 首章（从零开书）无 lore_refs：注入关键设定全文，避免「无米下锅」；其余章仍只注标题清单收敛体积。
+                let is_first = target_chapter_no == Some(1);
+                let key = ["premise", "power_system", "conflict_seed"];
+                if is_first && lore.iter().any(|e| key.contains(&e.entry_type.as_str())) {
+                    let mut out = String::from(
+                        "（首章注入关键设定全文；其余条目仅标题，详情请 db_query scope=lore）\n",
+                    );
+                    for e in lore.iter().filter(|e| key.contains(&e.entry_type.as_str())) {
+                        out.push_str(&format!("[{}] {}\n{}\n", e.entry_type, e.title, e.content));
+                    }
+                    for e in lore
+                        .iter()
+                        .filter(|e| !key.contains(&e.entry_type.as_str()))
+                    {
                         out.push_str(&format!("[{}] {}\n", e.entry_type, e.title));
                     }
+                    out
+                } else {
+                    let mut out =
+                        String::from("（正文阶段仅注入条目标题清单；设定详情请 db_query scope=lore）\n");
+                    if lore.is_empty() {
+                        out.push_str("（无设定条目）\n");
+                    } else {
+                        for e in &lore {
+                            out.push_str(&format!("[{}] {}\n", e.entry_type, e.title));
+                        }
+                    }
+                    out
                 }
-                out
             } else {
                 referenced
                     .iter()
@@ -302,11 +362,15 @@ impl ContextAssembler for SqlTemplateAssembler {
             .ok()
             .map(|p| p.root_path)
             .filter(|s| !s.trim().is_empty());
+        let root_path = project_root.as_deref().map(Path::new);
+        // 题材文风种子：从 premise 条目探测 genre 并加载种子（style_reference 之下、技法/默认之上）。
+        let style_seed = style_seed_from_lore(&lore, root_path);
         let style_reference_block = render_style_guidance_block(
-            project_root.as_deref().map(Path::new),
+            root_path,
             has_craft_style,
-            // polish 保留抗AI兜底，其余生成侧文风优先级为 参考 > 技法
+            // polish 保留抗AI兜底，其余生成侧文风优先级为 参考 > 题材种子 > 技法
             req.agent_id == "polish",
+            style_seed.as_deref(),
         );
 
         // optional_slots 四个槽一律简述，避免与专用槽在 character/shuangdian/body 线程重复塞完整 Profile。
@@ -771,7 +835,7 @@ mod tests {
         assert!(!ctx.lore_block.contains("禁空令"), "未引用条目不应注入: {}", ctx.lore_block);
     }
 
-    /// body：章纲无引用时，世界观设定注入全库条目标题清单（不含 content）。
+    /// body：非首章、章纲无引用时，世界观设定注入全库条目标题清单（不含 content）。
     #[tokio::test]
     async fn body_lore_falls_back_to_title_list() {
         let dir = tempdir().unwrap();
@@ -784,6 +848,64 @@ mod tests {
         repo.upsert_lore_entry(&p.id, "power_system", "灵气", "灵气浓度决定修行上限。", "{}")
             .unwrap();
         repo.upsert_lore_entry(&p.id, "world_rule", "禁空令", "城内禁止飞行。", "{}")
+            .unwrap();
+        let doc_id = repo
+            .upsert_outline_doc(
+                &p.id,
+                &serde_json::json!({ "title": "doc", "kind": "full" }),
+            )
+            .unwrap();
+        repo.set_writing_chapter(&p.id, 2, None, Some(&doc_id))
+            .unwrap();
+        repo.upsert_outline_chapter(
+            &doc_id,
+            &serde_json::json!({
+                "chapter_no": 2,
+                "core_event": "第二章事件",
+            }),
+        )
+        .unwrap();
+        drop(repo);
+
+        let assembler = SqlTemplateAssembler::new(Arc::new(Mutex::new(conn)));
+        let ctx = assembler
+            .assemble(AssembleRequest {
+                project_instructions: String::new(),
+                project_id: p.id,
+                window_tokens: 128_000,
+                budget_ratio: 0.55,
+                prev_chapters: 10,
+                inject_full_world_delta: true,
+                agent_id: "body".into(),
+                chapter_no: None,
+                outline_near: false,
+            })
+            .await
+            .unwrap();
+        assert!(ctx.lore_block.contains("[power_system] 灵气"));
+        assert!(ctx.lore_block.contains("[world_rule] 禁空令"));
+        assert!(
+            !ctx.lore_block.contains("灵气浓度决定修行上限"),
+            "非首章无引用时不应注入 content: {}",
+            ctx.lore_block
+        );
+    }
+
+    /// body：首章无 lore_refs 时，注入 premise/power_system/conflict_seed 全文（其余条目仅标题）。
+    #[tokio::test]
+    async fn body_lore_first_chapter_injects_key_content() {
+        let dir = tempdir().unwrap();
+        let path = dir.path().join("w.db");
+        let conn = open_db(&path).unwrap();
+        let repo = ProjectRepo::new(&conn);
+        let p = repo
+            .create_project("试", dir.path().to_str().unwrap())
+            .unwrap();
+        repo.upsert_lore_entry(&p.id, "power_system", "灵气", "灵气浓度决定修行上限。", "{}")
+            .unwrap();
+        repo.upsert_lore_entry(&p.id, "world_rule", "禁空令", "城内禁止飞行。", "{}")
+            .unwrap();
+        repo.upsert_lore_entry(&p.id, "premise", "核心卖点", "类型仙侠；卖点复制道种", "{}")
             .unwrap();
         let doc_id = repo
             .upsert_outline_doc(
@@ -818,13 +940,14 @@ mod tests {
             })
             .await
             .unwrap();
-        assert!(ctx.lore_block.contains("[power_system] 灵气"));
-        assert!(ctx.lore_block.contains("[world_rule] 禁空令"));
+        assert!(ctx.lore_block.contains("灵气浓度决定修行上限"), "首章应注入关键设定全文: {}", ctx.lore_block);
+        assert!(ctx.lore_block.contains("类型仙侠"), "首章应注入 premise 全文: {}", ctx.lore_block);
         assert!(
-            !ctx.lore_block.contains("灵气浓度决定修行上限"),
-            "无引用时不应注入 content: {}",
+            !ctx.lore_block.contains("城内禁止飞行"),
+            "首章非关键条目（world_rule）应仅标题: {}",
             ctx.lore_block
         );
+        assert!(ctx.lore_block.contains("[world_rule] 禁空令"));
     }
 
     /// drive：outline_near=true 时大纲仅含当前章（含细纲），不含其它章。

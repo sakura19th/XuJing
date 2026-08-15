@@ -60,7 +60,7 @@ impl<'a> ProjectRepo<'a> {
                 contrast_surface, contrast_truth, contrast_reveal,
                 core_trauma, bottom_line, growth_arc,
                 primary_drive, secondary_drive, function_type, antagonist_level, core_threat,
-                appearance, voice_catchphrase, signature_gesture, signature_prop, image_notes,
+                appearance, voice_catchphrase, voice_samples, signature_gesture, signature_prop, image_notes,
                 family_background, emotional_ties, bond_with_protagonist,
                 debut_note, exit_note, reusable, card_json, updated_at
             ) VALUES (
@@ -70,9 +70,9 @@ impl<'a> ProjectRepo<'a> {
                 ?14,?15,?16,
                 ?17,?18,?19,
                 ?20,?21,?22,?23,?24,
-                ?25,?26,?27,?28,?29,
-                ?30,?31,?32,
-                ?33,?34,?35,?36, datetime('now')
+                ?25,?26,?27,?28,?29,?30,
+                ?31,?32,?33,
+                ?34,?35,?36,?37, datetime('now')
             )"#,
             rusqlite::params![
                 id,
@@ -101,6 +101,7 @@ impl<'a> ProjectRepo<'a> {
                 g("core_threat"),
                 g("appearance"),
                 g("voice_catchphrase"),
+                g("voice_samples"),
                 g("signature_gesture"),
                 g("signature_prop"),
                 g("image_notes"),

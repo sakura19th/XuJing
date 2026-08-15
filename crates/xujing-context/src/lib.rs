@@ -12,5 +12,5 @@ pub use assembler::{
     ContextAssembler, ContextError,
 };
 pub use registry::AssemblerRegistry;
-pub use sql_template::SqlTemplateAssembler;
+pub use sql_template::{premise_style_seed, style_seed_from_lore, SqlTemplateAssembler};
 pub use stub::StubAssembler;

@@ -9,8 +9,8 @@ pub use builtin::{
     EditorCommand, ExtractCommand, ForkCommand, GcCommand, GoalAutoCommand, GoalCommand,
     GlobalCraftsCommand, HelpCommand, HistoryCommand, MaintainCommand, ModeChange, ModeCommand,
     ModelCommand, NewCommand, OutlineCommand, ResumeCommand, RewindCommand, SaveCommand,
-    SceneCommand, SessionsCommand, SkipCommand, StatusCommand, UsageCommand, WorldbuildCommand,
-    WriteCommand,
+    SceneCommand, SessionsCommand, SkipCommand, StatusCommand, StyleSampleCommand, UsageCommand,
+    WorldbuildCommand, WriteCommand,
 };
 pub use command::{CommandContext, CommandError, CommandResult, SlashCommand};
 pub use registry::CommandRegistry;

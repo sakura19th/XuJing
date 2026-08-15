@@ -28,6 +28,9 @@ pub struct DomainSnapshot {
     pub body_audit_red: bool,
     pub body_audit_green: bool,
     pub crafts_present: bool,
+    /// 从零开书且无文风锚（style_reference.txt / 文风卡 / 题材种子 三者皆无）。
+    /// 仅当为 true 且写第 1 章无前文正文时，编排层在开写前 Halt 请用户提供文风锚。
+    pub style_anchor_missing: bool,
     pub maintain_audit_done: bool,
     pub editor_audit_done: bool,
     pub max_plan_items: u32,

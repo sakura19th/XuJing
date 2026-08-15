@@ -61,6 +61,88 @@ fn resolve_default_style_path(project_root: Option<&Path>) -> PathBuf {
         .unwrap_or_else(|| PathBuf::from("config/default_cn_web_novel_style.txt"))
 }
 
+/// 题材文风种子目录名（相对 `config/`）。
+pub const STYLE_SEEDS_DIR: &str = "style_seeds";
+
+/// 从 premise 文本探测题材 key（确定性关键词表，专名无关；未命中返回 None）。
+/// 顺序：先更具体的题材词，后宽泛词，避免「系统/现代」等宽词抢跑。
+pub fn genre_from_text(text: &str) -> Option<&'static str> {
+    const GENRE_KEYWORDS: &[(&str, &str)] = &[
+        ("无限流", "wuxianliu"),
+        ("快穿", "wuxianliu"),
+        ("末世", "moshi"),
+        ("废土", "moshi"),
+        ("丧尸", "moshi"),
+        ("武侠", "wuxia"),
+        ("仙侠", "xuanhuan"),
+        ("修真", "xuanhuan"),
+        ("玄幻", "xuanhuan"),
+        ("西幻", "xuanhuan"),
+        ("赛博", "kehuan"),
+        ("星际", "kehuan"),
+        ("科幻", "kehuan"),
+        ("刑侦", "xuanyi"),
+        ("惊悚", "xuanyi"),
+        ("推理", "xuanyi"),
+        ("灵异", "xuanyi"),
+        ("悬疑", "xuanyi"),
+        ("甜宠", "tianchong"),
+        ("言情", "tianchong"),
+        ("恋爱", "tianchong"),
+        ("古言", "lishi"),
+        ("权谋", "lishi"),
+        ("历史", "lishi"),
+        ("职场", "dushi"),
+        ("都市", "dushi"),
+    ];
+    GENRE_KEYWORDS
+        .iter()
+        .find(|(kw, _)| text.contains(kw))
+        .map(|(_, file)| *file)
+}
+
+/// 解析某题材种子文件路径（优先项目内 config/style_seeds/，再仓库，再当前目录）。
+fn resolve_seed_path(project_root: Option<&Path>, genre_key: &str) -> Option<PathBuf> {
+    let fname = format!("{genre_key}.txt");
+    if let Some(root) = project_root {
+        let in_project = root.join("config").join(STYLE_SEEDS_DIR).join(&fname);
+        if in_project.is_file() {
+            return Some(in_project);
+        }
+    }
+    let from_manifest = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../..")
+        .join("config")
+        .join(STYLE_SEEDS_DIR)
+        .join(&fname);
+    if from_manifest.is_file() {
+        return Some(from_manifest);
+    }
+    std::env::current_dir()
+        .ok()
+        .map(|c| c.join("config").join(STYLE_SEEDS_DIR).join(&fname))
+        .filter(|p| p.is_file())
+}
+
+/// 加载某题材文风种子正文；无文件/空返回 None。
+pub fn style_seed_for_genre(project_root: Option<&Path>, genre_key: &str) -> Option<String> {
+    let path = resolve_seed_path(project_root, genre_key)?;
+    let bytes = std::fs::read(&path).ok()?;
+    let s = decode_text_bytes(&bytes).ok()?;
+    let t = s.trim();
+    if t.is_empty() {
+        None
+    } else {
+        Some(t.to_string())
+    }
+}
+
+/// 给定 premise 文本，探测题材并返回对应种子正文；未命中返回 None。
+pub fn style_seed_from_premise(project_root: Option<&Path>, premise_text: &str) -> Option<String> {
+    let key = genre_from_text(premise_text)?;
+    style_seed_for_genre(project_root, key)
+}
+
 /// 内置「中国网文文风」默认（可被项目/仓库 config 覆盖）。
 pub fn default_cn_web_novel_style(project_root: Option<&Path>) -> String {
     let path = resolve_default_style_path(project_root);
@@ -73,6 +155,25 @@ pub fn default_cn_web_novel_style(project_root: Option<&Path>) -> String {
         }
     }
     FALLBACK_CN_WEB_NOVEL_STYLE.to_string()
+}
+
+/// 将文风锚文本写入项目根 `style_reference.txt`（/style-sample save 固化样段用）。
+/// 已有文件先备份为 `style_reference.txt.bak`（只保留最近一份）；返回写入路径。
+pub fn save_style_reference(project_root: Option<&Path>, text: &str) -> std::io::Result<PathBuf> {
+    let Some(root) = project_root else {
+        return Err(std::io::Error::other("未提供项目根，无法写入 style_reference.txt"));
+    };
+    let trimmed = text.trim();
+    if trimmed.is_empty() {
+        return Err(std::io::Error::other("文风锚文本为空，拒绝写入"));
+    }
+    let path = root.join(STYLE_REFERENCE_FILENAME);
+    if path.is_file() {
+        let bak = root.join(format!("{STYLE_REFERENCE_FILENAME}.bak"));
+        std::fs::copy(&path, &bak)?;
+    }
+    std::fs::write(&path, format!("{trimmed}\n"))?;
+    Ok(path)
 }
 
 const FALLBACK_CN_WEB_NOVEL_STYLE: &str = "\
@@ -151,25 +252,27 @@ pub fn load_style_reference(project_root: Option<&Path>) -> StyleReferenceLoad {
     }
 }
 
-/// 拼装注入块：参考 txt（硬）+ 技法辅说明 + 无技法时默认中国网文。
+/// 拼装注入块：参考 txt（硬）+ 题材种子 + 技法辅说明 + 无技法时默认中国网文。
 ///
 /// `has_craft_style`：库内是否有可用文风技法（prompt/profile 非空）。
 /// `deai_highest`：抗AI是否仍为最高优先（仅 polish 保留兜底时为 true；
-/// body/drive/audit 生成与审计侧为 false，文风优先级为 参考 > 全局技法 > 库内技法 > 默认）。
+/// body/drive/audit 生成与审计侧为 false，文风优先级为 参考 > 题材种子 > 全局技法 > 库内技法 > 默认）。
+/// `style_seed`：已加载的题材文风种子正文（按 genre 命中；无则 None）。
 pub fn render_style_guidance_block(
     project_root: Option<&Path>,
     has_craft_style: bool,
     deai_highest: bool,
+    style_seed: Option<&str>,
 ) -> String {
     let loaded = load_style_reference(project_root);
     let default_style = default_cn_web_novel_style(project_root);
 
     let mut parts = Vec::new();
     let priority_text = if deai_highest {
-        "【文风优先级】抗AI（body_deai）> 本参考（style_reference.txt）> 库内文风技法 > 默认中国网文。\n\
+        "【文风优先级】抗AI（body_deai）> 本参考（style_reference.txt）> 题材文风种子 > 库内文风技法 > 默认中国网文。\n\
 与参考冲突时听参考；与抗AI冲突时听抗AI。文风以节奏感、画面感、对话温度、情绪氛围、视角贴身为主，少用字数/处数配额。"
     } else {
-        "【文风优先级】本参考（style_reference.txt）> 全局技法五类 > 库内文风技法 > 默认中国网文。\n\
+        "【文风优先级】本参考（style_reference.txt）> 题材文风种子 > 全局技法五类 > 库内文风技法 > 默认中国网文。\n\
 与技法冲突时听参考。文风以节奏感、画面感、对话温度、情绪氛围、视角贴身为主，少用字数/处数配额。"
     };
     parts.push(priority_text.to_string());
@@ -186,12 +289,18 @@ pub fn render_style_guidance_block(
         ));
     } else {
         parts.push(format!(
-            "【style_reference.txt】{}\n（当前无用户参考文，按下方默认/技法执行）",
+            "【style_reference.txt】{}\n（当前无用户参考文，按下方题材种子/默认/技法执行）",
             if loaded.note.is_empty() {
                 "未放置"
             } else {
                 loaded.note.as_str()
             }
+        ));
+    }
+
+    if let Some(seed) = style_seed {
+        parts.push(format!(
+            "【题材文风种子 · 按题材命中，次于 style_reference、高于技法/默认】\n{seed}"
         ));
     }
 
@@ -309,7 +418,7 @@ mod tests {
     #[test]
     fn guidance_without_craft_includes_default() {
         let dir = tempdir().unwrap();
-        let block = render_style_guidance_block(Some(dir.path()), false, false);
+        let block = render_style_guidance_block(Some(dir.path()), false, false, None);
         assert!(block.contains("中国网文") || block.contains("默认"));
         assert!(block.contains("优先级") || block.contains("抗AI"));
     }
@@ -322,7 +431,7 @@ mod tests {
             "参考：极简白描。",
         )
         .unwrap();
-        let block = render_style_guidance_block(Some(dir.path()), true, true);
+        let block = render_style_guidance_block(Some(dir.path()), true, true, None);
         assert!(block.contains("极简白描"));
         assert!(block.contains("硬参考") || block.contains("style_reference"));
     }
@@ -349,5 +458,24 @@ mod tests {
         assert!(!ex.is_empty());
         assert!(ex.contains("甲"));
         assert!(ex.contains("截断") || ex.chars().count() <= 600);
+    }
+
+    #[test]
+    fn save_style_reference_writes_and_backs_up() {
+        let dir = tempdir().unwrap();
+        let root = dir.path();
+        fs::write(root.join(STYLE_REFERENCE_FILENAME), "旧参考").unwrap();
+        let path = save_style_reference(Some(root), "  新样段  ").unwrap();
+        assert_eq!(path, root.join(STYLE_REFERENCE_FILENAME));
+        let loaded = load_style_reference(Some(root));
+        assert!(loaded.present);
+        assert_eq!(loaded.text, "新样段");
+        // 旧文件备份保留
+        let bak = fs::read_to_string(root.join(format!("{STYLE_REFERENCE_FILENAME}.bak"))).unwrap();
+        assert_eq!(bak, "旧参考");
+        // 空文本拒绝
+        assert!(save_style_reference(Some(root), "   ").is_err());
+        // 无项目根拒绝
+        assert!(save_style_reference(None, "x").is_err());
     }
 }

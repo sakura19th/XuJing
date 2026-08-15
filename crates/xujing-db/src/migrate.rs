@@ -908,6 +908,44 @@ CREATE TABLE IF NOT EXISTS {name} (
         current = 17;
     }
 
+    // v18: 从零创作质量——技法样本入库（sample/sample_anchor）+ 人物声音样本 + 场景氛围/时间
+    if current < 18 {
+        let mut alters: Vec<String> = Vec::new();
+        for table in [
+            "crafts_writing_styles",
+            "crafts_shuangdian",
+            "crafts_character",
+            "crafts_foreshadowing",
+            "crafts_outline_master",
+            "crafts_outline_volume_chapter",
+            "crafts_outline_beats",
+        ] {
+            alters.push(format!("ALTER TABLE {table} ADD COLUMN sample TEXT NOT NULL DEFAULT ''"));
+            alters.push(format!(
+                "ALTER TABLE {table} ADD COLUMN sample_anchor TEXT NOT NULL DEFAULT ''"
+            ));
+        }
+        alters.push(
+            "ALTER TABLE characters ADD COLUMN voice_samples TEXT NOT NULL DEFAULT ''".to_string(),
+        );
+        alters.push(
+            "ALTER TABLE scenes ADD COLUMN atmosphere TEXT NOT NULL DEFAULT ''".to_string(),
+        );
+        alters.push("ALTER TABLE scenes ADD COLUMN time TEXT NOT NULL DEFAULT ''".to_string());
+        for sql in &alters {
+            match conn.execute(sql, []) {
+                Ok(_) => {}
+                Err(e) if e.to_string().contains("duplicate column") => {}
+                Err(e) => return Err(DbError::Migrate(e.to_string())),
+            }
+        }
+        conn.execute(
+            "INSERT OR IGNORE INTO schema_migrations (version) VALUES (18)",
+            [],
+        )?;
+        current = 18;
+    }
+
     let _ = current;
     Ok(())
 }
@@ -1010,5 +1048,35 @@ mod tests {
             )
             .unwrap();
         assert_eq!(has_seq, 1);
+    }
+
+    #[test]
+    fn migrate_v18_adds_sample_voice_samples_and_scene_fields() {
+        let dir = tempdir().unwrap();
+        let path = dir.path().join("test.db");
+        let conn = open_db(&path).unwrap();
+        let col_count = |table: &str, col: &str| -> i32 {
+            conn.query_row(
+                &format!("SELECT COUNT(*) FROM pragma_table_info('{table}') WHERE name='{col}'"),
+                [],
+                |row| row.get(0),
+            )
+            .unwrap()
+        };
+        for table in [
+            "crafts_writing_styles",
+            "crafts_shuangdian",
+            "crafts_character",
+            "crafts_foreshadowing",
+            "crafts_outline_master",
+            "crafts_outline_volume_chapter",
+            "crafts_outline_beats",
+        ] {
+            assert_eq!(col_count(table, "sample"), 1, "missing sample in {table}");
+            assert_eq!(col_count(table, "sample_anchor"), 1, "missing sample_anchor in {table}");
+        }
+        assert_eq!(col_count("characters", "voice_samples"), 1);
+        assert_eq!(col_count("scenes", "atmosphere"), 1);
+        assert_eq!(col_count("scenes", "time"), 1);
     }
 }

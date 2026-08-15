@@ -28,6 +28,10 @@ pub struct Scene {
     pub project_id: String,
     pub name: String,
     pub description: String,
+    /// 一句话氛围锚（可写进正文的感官基调；空则不注入）。
+    pub atmosphere: String,
+    /// 场景时间锚（如「入夜」「卯时三刻」；空则不注入）。
+    pub time: String,
     pub is_placeholder: bool,
 }
 
@@ -59,6 +63,7 @@ pub struct Character {
     pub core_threat: String,
     pub appearance: String,
     pub voice_catchphrase: String,
+    pub voice_samples: String,
     pub signature_gesture: String,
     pub signature_prop: String,
     pub image_notes: String,
@@ -206,7 +211,7 @@ pub(super) const CHARACTER_SELECT_COLS: &str = "id, project_id, name, role, desc
  COALESCE(core_trauma,''), COALESCE(bottom_line,''), COALESCE(growth_arc,''),
  COALESCE(primary_drive,''), COALESCE(secondary_drive,''), COALESCE(function_type,''),
  COALESCE(antagonist_level,''), COALESCE(core_threat,''),
- COALESCE(appearance,''), COALESCE(voice_catchphrase,''), COALESCE(signature_gesture,''),
+ COALESCE(appearance,''), COALESCE(voice_catchphrase,''), COALESCE(voice_samples,''), COALESCE(signature_gesture,''),
  COALESCE(signature_prop,''), COALESCE(image_notes,''),
  COALESCE(family_background,''), COALESCE(emotional_ties,''), COALESCE(bond_with_protagonist,''),
  COALESCE(debut_note,''), COALESCE(exit_note,''), COALESCE(reusable, 0),
@@ -240,17 +245,18 @@ pub(super) fn map_character_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Cha
         core_threat: row.get(23)?,
         appearance: row.get(24)?,
         voice_catchphrase: row.get(25)?,
-        signature_gesture: row.get(26)?,
-        signature_prop: row.get(27)?,
-        image_notes: row.get(28)?,
-        family_background: row.get(29)?,
-        emotional_ties: row.get(30)?,
-        bond_with_protagonist: row.get(31)?,
-        debut_note: row.get(32)?,
-        exit_note: row.get(33)?,
-        reusable: row.get::<_, i64>(34)? != 0,
-        card_json: row.get(35)?,
-        updated_at: row.get(36)?,
+        voice_samples: row.get(26)?,
+        signature_gesture: row.get(27)?,
+        signature_prop: row.get(28)?,
+        image_notes: row.get(29)?,
+        family_background: row.get(30)?,
+        emotional_ties: row.get(31)?,
+        bond_with_protagonist: row.get(32)?,
+        debut_note: row.get(33)?,
+        exit_note: row.get(34)?,
+        reusable: row.get::<_, i64>(35)? != 0,
+        card_json: row.get(36)?,
+        updated_at: row.get(37)?,
     })
 }
 
@@ -302,6 +308,9 @@ pub struct CraftRow {
     pub style_path: String,
     pub prompt_block: String,
     pub profile_json: String,
+    /// 样本文本（匿名化范文片段；crafts_custom 无此列，恒为空）。
+    pub sample: String,
+    pub sample_anchor: String,
     pub version: i64,
 }
 
@@ -322,6 +331,10 @@ pub struct CraftBundleRow {
     pub prompt_block: String,
     #[serde(default)]
     pub profile_json: String,
+    #[serde(default)]
+    pub sample: String,
+    #[serde(default)]
+    pub sample_anchor: String,
     #[serde(default = "default_version_one")]
     pub version: i64,
 }
@@ -421,6 +434,21 @@ pub fn craft_body_for_agent(
 /// 跨线程简述（永远不用完整 profile）。
 pub fn craft_brief(prompt_block: &str, one_liner: &str) -> String {
     craft_body_for_agent("", "writing_styles", prompt_block, "", one_liner)
+}
+
+/// 样本非空时追加「〔样本〕」段（锚备注可选）；空样本原样返回。
+/// 技法卡 sample 为匿名化范文片段，注入时始终随行（无论 owner 与否）。
+pub fn append_craft_sample(body: &str, sample: &str, sample_anchor: &str) -> String {
+    let s = sample.trim();
+    if s.is_empty() {
+        return body.to_string();
+    }
+    let anchor = sample_anchor.trim();
+    if anchor.is_empty() {
+        format!("{body}\n〔样本〕\n{s}")
+    } else {
+        format!("{body}\n〔样本 · {anchor}〕\n{s}")
+    }
 }
 
 /// 审计用完整档案：有实质 profile 则 pretty JSON，否则 prompt_block / one_liner。
@@ -662,6 +690,7 @@ mod tests {
                     style_path: "克制留白型".into(),
                     prompt_block: "v1 内容".into(),
                     profile_json: "{}".into(),
+                    ..Default::default()
                 },
             )
             .unwrap();
@@ -677,6 +706,7 @@ mod tests {
                     style_path: "克制留白型".into(),
                     prompt_block: "v2 最新".into(),
                     profile_json: "{}".into(),
+                    ..Default::default()
                 },
             )
             .unwrap();
@@ -696,6 +726,7 @@ mod tests {
                 style_path: "".into(),
                 prompt_block: "两人对答宜短促。".into(),
                 profile_json: "{}".into(),
+                ..Default::default()
             },
         )
         .unwrap();
@@ -723,6 +754,7 @@ mod tests {
             style_path: "分析前三章对话节奏".into(),
             prompt_block: "冲突升级靠对白断句".into(),
             profile_json: r#"{"summary":"节奏紧"}"#.into(),
+            ..Default::default()
         };
         assert_eq!(
             repo.commit_craft_kind(CraftExtractKind::Custom, &p.id, &row)
@@ -791,6 +823,7 @@ mod tests {
                 style_path: "".into(),
                 prompt_block: "示例内容".into(),
                 profile_json: "{}".into(),
+                ..Default::default()
             },
         )
         .unwrap();
@@ -803,6 +836,7 @@ mod tests {
                 style_path: "".into(),
                 prompt_block: "真内容".into(),
                 profile_json: "{}".into(),
+                ..Default::default()
             },
         )
         .unwrap();
@@ -824,6 +858,7 @@ mod tests {
                 style_path: "".into(),
                 prompt_block: "又回来了".into(),
                 profile_json: "{}".into(),
+                ..Default::default()
             },
         )
         .unwrap();
@@ -1034,6 +1069,7 @@ mod tests {
                 style_path: "".into(),
                 prompt_block: "人物简述块".into(),
                 profile_json: r#"{"support_archetypes":["军师"],"trait_stability":"稳"}"#.into(),
+                ..Default::default()
             },
         )
         .unwrap();
@@ -1081,6 +1117,7 @@ mod tests {
                 style_path: "".into(),
                 prompt_block: "文风简述块".into(),
                 profile_json: r#"{"tone":"cold","anti_ai_markers":["断句长"]}"#.into(),
+                ..Default::default()
             },
         )
         .unwrap();
@@ -1094,6 +1131,7 @@ mod tests {
                 style_path: "".into(),
                 prompt_block: "爽点简述块".into(),
                 profile_json: r#"{"dimensions":["打脸"],"density_rules":{}}"#.into(),
+                ..Default::default()
             },
         )
         .unwrap();
@@ -1154,5 +1192,74 @@ mod tests {
                 && c.craft_type != "character"),
             "polish 不应含人物/爽点技法"
         );
+    }
+
+    /// sample/sample_anchor：upsert 写入 → latest/audit 读回含样本；空样本不注入。
+    #[test]
+    fn craft_sample_roundtrip() {
+        let dir = tempdir().unwrap();
+        let conn = open_db(&dir.path().join("p.db")).unwrap();
+        let repo = ProjectRepo::new(&conn);
+        let p = repo
+            .create_project("试作", dir.path().to_str().unwrap())
+            .unwrap();
+        let row = xujing_core::CraftProfileRow {
+            title: "文风卡".into(),
+            source_path: "extractor/ref.txt".into(),
+            one_liner: "短句冷峻".into(),
+            prompt_block: "节奏快，对白短。".into(),
+            sample: "他数到三，门外没了声。".into(),
+            sample_anchor: "原作第2章".into(),
+            ..Default::default()
+        };
+        repo.upsert_craft_profile(
+            xujing_core::CraftExtractKind::WritingStyle,
+            &p.id,
+            &row,
+        )
+        .unwrap();
+        let latest = repo
+            .latest_craft_row(xujing_core::CraftExtractKind::WritingStyle, &p.id)
+            .unwrap()
+            .expect("应有技法行");
+        assert_eq!(latest.sample, "他数到三，门外没了声。");
+        assert_eq!(latest.sample_anchor, "原作第2章");
+        let with_sample =
+            append_craft_sample(&latest.prompt_block, &latest.sample, &latest.sample_anchor);
+        assert!(with_sample.contains("〔样本 · 原作第2章〕"), "got {with_sample}");
+        assert!(with_sample.contains("他数到三"));
+        // 空样本原样返回
+        assert_eq!(append_craft_sample("正文", "", ""), "正文");
+        // 审计完整块也带样本
+        let audit_block = repo.render_body_audit_crafts_full(&p.id).unwrap();
+        assert!(audit_block.contains("〔样本 · 原作第2章〕"), "got {audit_block}");
+    }
+
+    /// atmosphere/time：upsert_scene_full 写入 → list_scenes 读回；空锚不报错。
+    #[test]
+    fn scene_atmosphere_time_roundtrip() {
+        let dir = tempdir().unwrap();
+        let conn = open_db(&dir.path().join("p.db")).unwrap();
+        let repo = ProjectRepo::new(&conn);
+        let p = repo
+            .create_project("试作", dir.path().to_str().unwrap())
+            .unwrap();
+        repo.upsert_scene_full(&p.id, "开场", "城南旧当铺", "雨后青苔味，柜台灯昏黄", "入夜", None)
+            .unwrap();
+        let scenes = repo.list_scenes(&p.id).unwrap();
+        assert_eq!(scenes.len(), 1);
+        assert_eq!(scenes[0].atmosphere, "雨后青苔味，柜台灯昏黄");
+        assert_eq!(scenes[0].time, "入夜");
+        // 覆盖更新（同名 upsert）改氛围
+        repo.upsert_scene_full(&p.id, "开场", "城南旧当铺", "灯灭了一半", "子时", None)
+            .unwrap();
+        let after = repo.list_scenes(&p.id).unwrap();
+        assert_eq!(after.len(), 1);
+        assert_eq!(after[0].atmosphere, "灯灭了一半");
+        assert_eq!(after[0].time, "子时");
+        // 旧 upsert_scene 不清锚
+        repo.upsert_scene(&p.id, "开场", "城南旧当铺改", None).unwrap();
+        let kept = repo.list_scenes(&p.id).unwrap();
+        assert_eq!(kept[0].atmosphere, "灯灭了一半", "旧 upsert 不应清空锚");
     }
 }

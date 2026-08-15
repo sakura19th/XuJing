@@ -95,6 +95,9 @@ pub fn execute_item(goal: &ThreadGoal, item: &GoalPlanItem, snap: &DomainSnapsho
             let ch = item
                 .chapter_no
                 .unwrap_or_else(|| snap.current_chapter_no.max(1));
+            if let Some(halt) = style_anchor_gate(ch, snap) {
+                return halt;
+            }
             PlanStep::SetChapterAndNudge {
                 chapter_no: ch,
                 item_id: id,
@@ -106,6 +109,9 @@ pub fn execute_item(goal: &ThreadGoal, item: &GoalPlanItem, snap: &DomainSnapsho
             let ch = item
                 .chapter_no
                 .unwrap_or_else(|| snap.current_chapter_no.max(1));
+            if let Some(halt) = style_anchor_gate(ch, snap) {
+                return halt;
+            }
             // 幂等守卫：该章已有正文且用户未要求改稿/强执行 → 直接标记完成，阻断重派重复生成
             if snap.chapter_has_body(ch)
                 && !goal_wants_revision(goal, item)
@@ -179,6 +185,9 @@ pub fn execute_item(goal: &ThreadGoal, item: &GoalPlanItem, snap: &DomainSnapsho
                     let ch = item
                         .chapter_no
                         .unwrap_or_else(|| snap.current_chapter_no.max(1));
+                    if let Some(halt) = style_anchor_gate(ch, snap) {
+                        return halt;
+                    }
                     return PlanStep::SetChapterAndNudge {
                         chapter_no: ch,
                         item_id: id,
@@ -190,6 +199,9 @@ pub fn execute_item(goal: &ThreadGoal, item: &GoalPlanItem, snap: &DomainSnapsho
                     let ch = item
                         .chapter_no
                         .unwrap_or_else(|| snap.current_chapter_no.max(1));
+                    if let Some(halt) = style_anchor_gate(ch, snap) {
+                        return halt;
+                    }
                     return PlanStep::SetChapterAndDriveNudge {
                         chapter_no: ch,
                         item_id: id,
@@ -233,5 +245,18 @@ pub fn execute_item(goal: &ThreadGoal, item: &GoalPlanItem, snap: &DomainSnapsho
             id,
             evidence: "写库门闩由上层处理".into(),
         },
+    }
+}
+
+/// 从零开书文风锚门闩：写第 1 章且无前文正文且缺文风锚时 Halt，请用户先提供锚。
+/// 续写/改写/多章推进（章号 >1 或已有正文）一律跳过。
+fn style_anchor_gate(ch: i64, snap: &DomainSnapshot) -> Option<PlanStep> {
+    if ch == 1 && !snap.chapter_has_body(1) && snap.style_anchor_missing {
+        Some(PlanStep::Halt {
+                reason: "从零开书缺文风锚：请先放 style_reference.txt，或 /style-sample 生成开篇锚样并 save 固化，或 /gc 生成文风卡，或给一句文风描述/试写片段（题材种子未命中）"
+                    .into(),
+        })
+    } else {
+        None
     }
 }

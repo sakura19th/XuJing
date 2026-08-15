@@ -88,6 +88,8 @@ impl<'a> ProjectRepo<'a> {
             project_id: project_id.to_string(),
             name: name.to_string(),
             description: description.to_string(),
+            atmosphere: String::new(),
+            time: String::new(),
             is_placeholder,
         })
     }
@@ -95,7 +97,7 @@ impl<'a> ProjectRepo<'a> {
 
     pub fn list_scenes(&self, project_id: &str) -> Result<Vec<Scene>, DbError> {
         let mut stmt = self.conn.prepare(
-            "SELECT id, project_id, name, description, COALESCE(is_placeholder, 0) FROM scenes WHERE project_id = ?1 ORDER BY sort_order, created_at",
+            "SELECT id, project_id, name, description, COALESCE(is_placeholder, 0), COALESCE(atmosphere,''), COALESCE(time,'') FROM scenes WHERE project_id = ?1 ORDER BY sort_order, created_at",
         )?;
         let rows = stmt.query_map([project_id], |row| {
             Ok(Scene {
@@ -104,6 +106,8 @@ impl<'a> ProjectRepo<'a> {
                 name: row.get(2)?,
                 description: row.get(3)?,
                 is_placeholder: row.get::<_, i64>(4)? != 0,
+                atmosphere: row.get(5)?,
+                time: row.get(6)?,
             })
         })?;
         Ok(rows.filter_map(|r| r.ok()).collect())
@@ -112,7 +116,7 @@ impl<'a> ProjectRepo<'a> {
 
     pub fn find_scene_by_name(&self, project_id: &str, name: &str) -> Result<Option<Scene>, DbError> {
         let mut stmt = self.conn.prepare(
-            "SELECT id, project_id, name, description, COALESCE(is_placeholder, 0) FROM scenes WHERE project_id = ?1 AND name = ?2 LIMIT 1",
+            "SELECT id, project_id, name, description, COALESCE(is_placeholder, 0), COALESCE(atmosphere,''), COALESCE(time,'') FROM scenes WHERE project_id = ?1 AND name = ?2 LIMIT 1",
         )?;
         let mut rows = stmt.query_map(rusqlite::params![project_id, name], |row| {
             Ok(Scene {
@@ -121,6 +125,8 @@ impl<'a> ProjectRepo<'a> {
                 name: row.get(2)?,
                 description: row.get(3)?,
                 is_placeholder: row.get::<_, i64>(4)? != 0,
+                atmosphere: row.get(5)?,
+                time: row.get(6)?,
             })
         })?;
         Ok(rows.next().transpose()?)
@@ -160,6 +166,8 @@ impl<'a> ProjectRepo<'a> {
                 project_id: project_id.to_string(),
                 name: name.to_string(),
                 description: description.to_string(),
+                atmosphere: String::new(),
+                time: String::new(),
                 is_placeholder: false,
             });
         }
@@ -173,6 +181,8 @@ impl<'a> ProjectRepo<'a> {
                 project_id: project_id.to_string(),
                 name: name.to_string(),
                 description: description.to_string(),
+                atmosphere: existing.atmosphere,
+                time: existing.time,
                 is_placeholder: false,
             })
         } else if let Some(ph) = self
@@ -189,10 +199,68 @@ impl<'a> ProjectRepo<'a> {
                 project_id: project_id.to_string(),
                 name: name.to_string(),
                 description: description.to_string(),
+                atmosphere: ph.atmosphere,
+                time: ph.time,
                 is_placeholder: false,
             })
         } else {
             self.insert_scene(project_id, name, description)
+        }
+    }
+
+    /// 带氛围/时间锚的全字段版本；更新时同时写 atmosphere/time（空串即清空）。
+    pub fn upsert_scene_full(
+        &self,
+        project_id: &str,
+        name: &str,
+        description: &str,
+        atmosphere: &str,
+        time: &str,
+        id: Option<&str>,
+    ) -> Result<Scene, DbError> {
+        if let Some(id) = id {
+            let n = self.conn.execute(
+                "UPDATE scenes SET name = ?1, description = ?2, atmosphere = ?3, time = ?4, is_placeholder = 0 WHERE id = ?5 AND project_id = ?6",
+                rusqlite::params![name, description, atmosphere, time, id, project_id],
+            )?;
+            if n == 0 {
+                return Err(DbError::NotFound(format!("scene {id}")));
+            }
+            return Ok(Scene {
+                id: id.to_string(),
+                project_id: project_id.to_string(),
+                name: name.to_string(),
+                description: description.to_string(),
+                atmosphere: atmosphere.to_string(),
+                time: time.to_string(),
+                is_placeholder: false,
+            });
+        }
+        if let Some(existing) = self.find_scene_by_name(project_id, name)? {
+            self.conn.execute(
+                "UPDATE scenes SET description = ?1, atmosphere = ?2, time = ?3, is_placeholder = 0 WHERE id = ?4",
+                rusqlite::params![description, atmosphere, time, existing.id],
+            )?;
+            Ok(Scene {
+                id: existing.id,
+                project_id: project_id.to_string(),
+                name: name.to_string(),
+                description: description.to_string(),
+                atmosphere: atmosphere.to_string(),
+                time: time.to_string(),
+                is_placeholder: false,
+            })
+        } else {
+            let s = self.insert_scene(project_id, name, description)?;
+            self.conn.execute(
+                "UPDATE scenes SET atmosphere = ?1, time = ?2 WHERE id = ?3",
+                rusqlite::params![atmosphere, time, s.id],
+            )?;
+            Ok(Scene {
+                atmosphere: atmosphere.to_string(),
+                time: time.to_string(),
+                ..s
+            })
         }
     }
 

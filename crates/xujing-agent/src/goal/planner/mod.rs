@@ -544,6 +544,50 @@ mod tests {
     }
 
     #[test]
+    fn from_zero_ch1_without_style_anchor_halts() {
+        let mut g = base_goal();
+        g.phase = GoalPhase::Executing;
+        let mut item = pending_item("1", "写第1章", "drive.chapter", Some(1));
+        item.thread = Some("drive".into());
+        g.items = vec![item];
+        let step = plan_next(
+            &g,
+            &DomainSnapshot {
+                current_chapter_no: 1,
+                chapters_with_body: vec![],
+                style_anchor_missing: true,
+                ..Default::default()
+            },
+        );
+        assert!(
+            matches!(step, PlanStep::Halt { ref reason } if reason.contains("文风锚")),
+            "got {step:?}"
+        );
+    }
+
+    #[test]
+    fn continuation_ch2_skips_style_anchor_gate() {
+        let mut g = base_goal();
+        g.phase = GoalPhase::Executing;
+        let mut item = pending_item("1", "写第2章", "drive.chapter", Some(2));
+        item.thread = Some("drive".into());
+        g.items = vec![item];
+        let step = plan_next(
+            &g,
+            &DomainSnapshot {
+                current_chapter_no: 2,
+                chapters_with_body: vec![1],
+                style_anchor_missing: true,
+                ..Default::default()
+            },
+        );
+        assert!(
+            matches!(step, PlanStep::SetChapterAndDriveNudge { chapter_no: 2, .. }),
+            "got {step:?}"
+        );
+    }
+
+    #[test]
     fn drive_chapter_force_reexec_still_nudges() {
         let mut g = base_goal();
         g.phase = GoalPhase::Executing;
@@ -914,6 +958,20 @@ mod tests {
         assert_eq!(infer_audit_mode("重写第三章并梳理大纲"), "strict");
         // 其它默认 strict
         assert_eq!(infer_audit_mode("随便写点"), "strict");
+    }
+
+    #[test]
+    fn infer_audit_mode_creation_intents() {
+        // 从零开书/创作/新书/建设定 → minimal（够开写即放行）
+        assert_eq!(infer_audit_mode("从零写一本玄幻小说"), "minimal");
+        assert_eq!(infer_audit_mode("开书：都市异能"), "minimal");
+        assert_eq!(infer_audit_mode("创作一本悬疑"), "minimal");
+        assert_eq!(infer_audit_mode("开新书"), "minimal");
+        assert_eq!(infer_audit_mode("建设定"), "minimal");
+        // 大纲/梳理/审计类仍 strict（即使含创作词）
+        assert_eq!(infer_audit_mode("创作大纲"), "strict");
+        assert_eq!(infer_audit_mode("修订设定"), "strict");
+        assert_eq!(infer_audit_mode("梳理设定"), "strict");
     }
 
     #[test]

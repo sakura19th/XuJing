@@ -154,6 +154,7 @@ pub fn profile_to_writing_style_row(profile: &Value, source_path: &str) -> Writi
         style_path,
         prompt_block,
         profile_json,
+        ..Default::default()
     }
 }
 

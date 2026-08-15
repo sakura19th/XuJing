@@ -109,7 +109,7 @@ impl Tool for BodyAuditTool {
                 .or_else(|| v.as_str().and_then(|s| s.trim().parse::<i64>().ok()))
         });
 
-        let (audit_chapter_no, chapter_context, world_context, db_body, prev_chapter_context, earlier_chapters_context, crafts_full_block) = {
+        let (audit_chapter_no, chapter_context, world_context, db_body, prev_chapter_context, earlier_chapters_context, crafts_full_block, style_seed) = {
             let conn = self
                 .conn
                 .lock()
@@ -176,6 +176,11 @@ impl Tool for BodyAuditTool {
                     }
                 }
             }
+            let style_seed = xujing_context::premise_style_seed(
+                &repo,
+                &self.project_id,
+                Some(&self.project_root),
+            );
             (
                 audit_no,
                 chapter_context,
@@ -184,6 +189,7 @@ impl Tool for BodyAuditTool {
                 prev_chapter_context,
                 earlier_chapters_context,
                 crafts_full_block,
+                style_seed,
             )
         };
         if chapter_text.is_empty() {
@@ -235,6 +241,7 @@ impl Tool for BodyAuditTool {
                 Some(&self.project_root),
                 !crafts_full_block.contains("〔文风〕未注入"),
                 false,
+                style_seed.as_deref(),
             ),
             "deai_block": xujing_templates::render_deai_block(Some(&self.project_root)),
             "iron_scan_block": xujing_templates::render_iron_scan_block(

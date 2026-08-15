@@ -7,10 +7,11 @@
 - 不输出可发表正文；不调度其它 Skill。
 
 【参数型写法（强制）】
-- structure_patterns.nodes：只用职责节点名（开场钩子/激励事件/中点/核心挫败/高潮/结局回扣），禁止「某人做某事」剧情步骤。
-- qichengzhuanhe：阶段职责与 do/dont，禁止情节句。
+- structure_patterns.nodes：职责节点名（开场钩子/激励事件/中点/核心挫败/高潮/结局回扣）；「某人做某事」剧情步骤须**换皮为甲/乙匿名**（保留甲对乙做什么、因果、反转），不逐字照抄。
+- qichengzhuanhe：阶段职责与 do/dont；情节句须换皮为甲/乙匿名，保留因果与反转，不逐字照抄。
 - cast_distribution / plot_type_mix：配额与占比区间，禁止本书阵容/题材克隆摘要。
 - prompt_block 思路：只写结构约束，禁止「创作一部××题材作品」式导语。
+- **数字配额降级**：three_act_ratio / 配角上限 / 各占比等一律作**参考区间/黄灯阈值**，非强制理想值；样本不足时标 confidence 低即可。
 
 本段：第 {{ chunk_index + 1 }} / {{ chunk_total }}；约 {{ approx_tokens }} tokens。
 文本：

@@ -22,6 +22,7 @@ pub(crate) fn build_domain_snapshot(params: &RunParams) -> DomainSnapshot {
         body_audit_red: params.goal_body_audit_red,
         body_audit_green: params.goal_body_audit_green,
         crafts_present: false,
+        style_anchor_missing: false,
         maintain_audit_done: params.goal_maintain_audit_done,
         editor_audit_done: params.goal_editor_audit_done,
         max_plan_items: params.goal_max_plan_items,
@@ -119,7 +120,36 @@ pub(crate) fn build_domain_snapshot(params: &RunParams) -> DomainSnapshot {
     } else {
         snap.crafts_present = true;
     }
+    // 从零开书文风锚就绪检查：style_reference.txt / 库内文风卡 / 题材种子 三者皆无 → 缺锚。
+    snap.style_anchor_missing =
+        style_anchor_missing(&repo, &params.project_id, &params.project_root);
     snap
+}
+
+/// 从零开书是否缺少具体文风锚（style_reference.txt 非空 OR 文风卡实质 OR 题材种子命中）。
+pub(crate) fn style_anchor_missing(
+    repo: &ProjectRepo<'_>,
+    project_id: &str,
+    project_root: &std::path::Path,
+) -> bool {
+    if xujing_templates::load_style_reference(Some(project_root)).present {
+        return false;
+    }
+    if let Ok(Some(row)) = repo.latest_craft_row(CraftExtractKind::WritingStyle, project_id) {
+        let brief = xujing_db::craft_brief(&row.prompt_block, &row.one_liner);
+        if !brief.trim().is_empty() || xujing_db::profile_json_substantial(&row.profile_json) {
+            return false;
+        }
+    }
+    if let Ok(lore) = repo.list_lore_entries(project_id, None, 200) {
+        if let Some(premise) = lore.iter().find(|e| e.entry_type == "premise") {
+            let text = format!("{} {}", premise.title, premise.content);
+            if xujing_templates::style_seed_from_premise(Some(project_root), &text).is_some() {
+                return false;
+            }
+        }
+    }
+    true
 }
 
 pub(crate) fn snapshot_summary_text(params: &RunParams) -> String {

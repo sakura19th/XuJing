@@ -79,8 +79,8 @@ pub use schema_card::{
     agent_writable_entities, schema_card_for_agent, schema_query_text, CHARACTER_FIELD_ALIASES,
 };
 pub use repo::{
-    agent_owns_craft, craft_body_for_agent, craft_brief, craft_full_for_audit,
-    profile_json_substantial, Character,
+    agent_owns_craft, append_craft_sample, craft_body_for_agent, craft_brief,
+    craft_full_for_audit, profile_json_substantial, Character,
     CharacterWithState, CraftBundleRow, CraftRow, CraftSnippet, CraftsBundle, EventRow, LoreEntry,
     OutputRow, Project, ProjectRepo, Scene, UsageRow, UsageSummary, WorldbuildState, CRAFT_TABLES,
 };

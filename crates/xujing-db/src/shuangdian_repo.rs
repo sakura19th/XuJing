@@ -218,6 +218,7 @@ impl ProjectRepo<'_> {
             style_path: "爽点·本书计划".into(),
             prompt_block,
             profile_json,
+            ..Default::default()
         };
         self.upsert_craft_profile(CraftExtractKind::Shuangdian, project_id, &craft)?;
         Ok(())

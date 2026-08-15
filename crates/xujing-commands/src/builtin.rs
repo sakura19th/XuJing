@@ -24,7 +24,7 @@ impl SlashCommand for HelpCommand {
 /help /status /mode\n\
 /sessions /new /resume [id] /fork [turn] /rewind /compact\n\
 /agent [main|worldbuild|outline|body|maintain|character|shuangdian|editor|polish|drive|lore]  /skip  /worldbuild  /outline  /write  /drive  /maintain  /editor\n\
-/goal [目标|pause|resume|clear|status]  /goal-auto [目标|…]  /extract [run|reverse|resume|back|runs]  /gc|/global-crafts [run|resume|runs]  /craft  /usage\n\
+/goal [目标|pause|resume|clear|status]  /goal-auto [目标|…]  /extract [run|reverse|resume|back|runs]  /gc|/global-crafts [run|resume|runs]  /style-sample [期望|gen|save]  /craft  /usage\n\
 /scene /character /model /history /save\n\
 /rewind：↑↓ 选择要改口的用户消息 · Enter 回到发送前并可改口重发 · Esc 取消\n\
 Idle：Shift+Enter 换行 · Tab 补全（↑↓ 预览栏 · Enter 确认）· 闪烁光标\n\
@@ -313,10 +313,50 @@ fn gc_slash_execute(args: &str) -> Result<CommandResult, CommandError> {
     }
 }
 
-/// `/gc`：本机全局技法提取（段效/章纲/世界观/人物案例/爽点）。
-pub struct GcCommand;
+/// `/style-sample`：从零开书写第1章前的「开篇锚样」定调（生成 200–400 字样段 → 用户一句话定调 → save 固化进 style_reference.txt）。
+pub struct StyleSampleCommand;
 
 #[async_trait]
+impl SlashCommand for StyleSampleCommand {
+    fn name(&self) -> &str {
+        "style-sample"
+    }
+
+    fn description(&self) -> &str {
+        "开篇文风锚样（生成定调样段 / save 固化进 style_reference.txt）"
+    }
+
+    async fn execute(
+        &self,
+        args: &str,
+        _ctx: &CommandContext,
+    ) -> Result<CommandResult, CommandError> {
+        let args = args.trim();
+        if args.is_empty() {
+            return Ok(CommandResult {
+                message: "__STYLE_SAMPLE__gen__".into(),
+            });
+        }
+        let mut parts = args.splitn(2, char::is_whitespace);
+        let verb = parts.next().unwrap_or("").trim();
+        let rest = parts.next().unwrap_or("").trim();
+        match verb {
+            "gen" => Ok(CommandResult {
+                message: format!("__STYLE_SAMPLE__gen__{rest}"),
+            }),
+            "save" => Ok(CommandResult {
+                message: "__STYLE_SAMPLE__save".into(),
+            }),
+            _ => Err(CommandError::Message(
+                "用法：/style-sample [一句话文风期望] | /style-sample gen [期望] | /style-sample save\n生成 200–400 字开篇定调样段；满意后 /style-sample save 把最近样段固化进项目 style_reference.txt（旧文件备份 .bak）"
+                    .into(),
+            )),
+        }
+    }
+}
+
+/// `/gc`：本机全局技法提取（段效/章纲/世界观/人物案例/爽点）。
+pub struct GcCommand;#[async_trait]
 impl SlashCommand for GcCommand {
     fn name(&self) -> &str {
         "gc"

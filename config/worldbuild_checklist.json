@@ -43,6 +43,12 @@
       "satisfy": { "characters_min": 2, "exclude_placeholder": true }
     },
     {
+      "id": "style",
+      "title": "文风锚（从零必问；题材种子兜底）",
+      "required": false,
+      "satisfy": { "lore_type": "premise", "min_count": 1 }
+    },
+    {
       "id": "background",
       "title": "初始背景",
       "required": false,
