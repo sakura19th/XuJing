@@ -886,7 +886,7 @@ pub(crate) fn maybe_continue_goal(
                     Ok(()) => {
                         params.goal_active_item_id = Some(item_id);
                         lines.push(sys(format!(
-                            "Goal · Drive 闭环第{chapter_no}章（细纲门闩→正文→采纳）"
+            "Goal · Drive 闭环第{chapter_no}章（效果确认→细纲→正文→采纳）"
                         )));
                     }
                     Err(e) => lines.push(err(format!("Goal Drive 设章失败：{e}"))),

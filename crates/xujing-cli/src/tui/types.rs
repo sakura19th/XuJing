@@ -248,6 +248,8 @@ pub(crate) enum UserInputPurpose {
     DriveBeatsGate,
     /// Drive 正文门闩：修改 | 审计 | 采纳
     DriveProseGate,
+    /// Drive 效果澄清门闩：继续说明 | 确认并出细纲
+    DriveClarifyGate,
     /// 手动 /drive 重写已有正文章：确认重写 | 取消
     DriveRewriteConfirm,
 }

@@ -88,7 +88,7 @@
 - 流程：`planning`（主模型 checklist）→ `executing`（派发域 Agent）→ 全勾后 `verifying` → complete / 重计划。**每次设目标新建 Goal**（清计划/运行时，不清世界库）。
 - **派发隔离**：域 Agent 无总目标、空 transcript；指令仅本项 title/brief/章号。`get_goal`/`update_goal` **仅 narrative**。
 - **打勾**：动作发生后 Goal LLM 对照项标题判断；黄灯可完成；禁仅凭绿灯/已有正文秒勾；not_done+retry ≤2；审计红灯/无总评硬覆盖 `done=false`。
-- **写章默认 `drive.chapter`**（`/write <章号>` 同）：细纲 gen→AuditBeats（**只建议**）→红则改细纲（≤2）→非红 **按拍 GenShot**（`drive_prose`，每拍约 400–800 字+末句续写）→每拍铁律预检→`drive_shot_audit` 镜级审（红则改正拍≤2）→拼章→`body_audit scope=stitch` 章级换题审→红则改正文（≤2）→采纳。fallback 与 `goal_plan` 对齐：每章只排 `drive.chapter`（闭环已含审+采纳），**不再强制** `body.audit`。`body.set_chapter` 仅用户明确自由写。`body.audit` **按章**就绪。
+- **写章默认 `drive.chapter`**（`/write <章号> [要求]` 同）：**人手**先效果澄清（Clarify：铰链提问或【效果】草案→用户确认）→细纲 gen→AuditBeats（**只建议**）→红则改细纲（≤2）→非红 **按拍 GenShot**（`drive_prose`，每拍约 400–800 字+末句续写）→每拍铁律预检→`drive_shot_audit` 镜级审（红则改正拍≤2）→拼章→`body_audit scope=stitch` 章级换题审→红则改正文（≤2）→采纳。**Unattended（`/goal-auto`）跳过效果澄清**直接细纲。fallback 与 `goal_plan` 对齐：每章只排 `drive.chapter`（闭环已含审+采纳），**不再强制** `body.audit`。`body.set_chapter` 仅用户明确自由写。`body.audit` **按章**就绪。
 - **交付门闩**：拟写入未闭合/空响应/无拟写入/铁律自检失败，同项最多重试 2 次后暂停。
 - **审计红灯闭环**：ForceAudit 须文末 `总评：红灯|黄灯|绿灯`；红灯 → 域 Agent 修补写库 → 再 ForceAudit（`max_audit_fix_rounds`，默认 2）。`audit_mode`：`minimal` 只修致命红；`strict` 红+黄同修。修补轮定点改句、禁整章换皮；**须跨 entity 一致性**（同规则多实体引用用 `db_query` 逐一同步）。修补摘录保【矛盾定点】/清单红项/总评。**同一红项跨轮重复（签名重叠）判 stalled 直接转用户介入，不再空转**。Unattended 修补写回直接入库再复审。用尽仍红默认暂停；`auto_accept_audit_exhaust` 或 Unattended+仅文风红可采纳。**修补写库 title/name 沿用原条目原名，禁「（审计修补版）」等后缀**（upsert 按 entry_type+title/name 精确匹配，后缀会新建双源条目）；**数值/公式改动须与全库其它引用处常量自洽**（如校准后灵觉 1→5 需 4 属性点=40 积分，非 1 属性点）。
 - **Drive 审计闭环**：细纲/正文审计后编排层优先取审计 tool 完整输出（含标准 `总评：` 行）作灯色依据，模型复述作回退；nudge 强制复述保留总评行。`DRIVE_MAX_AUDIT_FIX_ROUNDS`（默认 2）内**仅红灯**自动改稿；**黄灯（含无人值守）不强制改稿**，直接进采纳门闩；无人值守时门闩由 LLM 代确认（与 Goal 一致）。正文修补轮用尽后：**仅文风类红灯（`ai_smell`/`style_taboo`）且无人值守 → 默认采纳**，避免「改不完的 AI 味」死循环；**报号连排（镜级 `shot_list_cadence` / stitch `roster_cadence`）非文风类**，用尽仍红不默认采纳。灯色解析失败保守视为未通过，绝不误放行。**采纳写正文**：编排层从会话【正文】草稿确定性拆出纯正文（`split_prose_draft`）注入 `chapter_body`，不依赖模型抄写整章；`body: |` 多行解析按 literal 处理，正文内 `title:`/`---` 不截断 body。**拼接短名**：只取细纲 `title:`（`resolve_stitch_title`），禁止第 1 拍正文 `title:` 覆盖细纲短名。**交付门闩**：拟写入含 `chapter_body` 但写库失败（过短/解析空/缺 outline_chapter_id）→ 禁止 `DriveStage::Done`、禁止「已采纳入库」，计入 Goal 交付失败（≤2 后暂停）。**event/character_state 场景引用**：`scene_id` 为中文名或 `scene_name` 时按名查 `scenes` 解析为 UUID，找不到落空（不写中文名当 FK 导致整条失败）。**锁字保真**：细纲 `lock_terms:` 块抽锁字清单注入正文/改稿 prompt（块止于顶层字段或 `【细纲结束】`，禁吞结束标记）；`body_audit` 传 `beats_ref` 以细纲原文核对锁字原字兑现，近义改写红灯。**细纲人物温度**：半数以上拍摘要仅为核验步骤、无对照/内心/反常 → `beat_temperature` 红。**结构门闩**：细纲须含【细纲】块+编号 beats+`ending_hook` 行，gen/revise 输出无效直接另开改稿轮（计 fix_count），审计非红但结构无效也强制改稿。**幂等**：已写章无人值守自动跳过（planner 置 Done 不重派）；手动 `/drive` 对已有正文弹重写确认。
@@ -133,7 +133,7 @@
 | worldbuild | 开书必做维（仅设定、不含剧情与开场；清单见 `worldbuild_checklist.json`；禁写 scene） |
 | outline | 方向级纲领；O1 写开场 scene（地点/时间/初始处境/激励事件），第1章须落地该开场；O5 审计**仅用户主动**；不审未发生后续洞 |
 | body | 自由正文/跳过细纲；B2 title+正文 → audit → 拟写入；**非**默认写章 |
-| drive | **默认写章**：细纲→审细纲→**按拍写正文+镜级审**→拼接→stitch 审正文→采纳；草稿 SessionMeta |
+| drive | **默认写章**：效果确认→细纲→审细纲→**按拍写正文+镜级审**→拼接→stitch 审正文→采纳；草稿 SessionMeta |
 | polish | 抗AI > style_ref > 技法；默认真微调；可结构大改；仅 `chapter_body` |
 | character | 完整卡+关系；worldbuild 仅 L1 简卡 |
 | shuangdian | 卷/章爽点节点 S0–S4 |
@@ -148,7 +148,7 @@
 /help /status /mode
 /sessions /resume [id前缀] /fork [turn] /rewind /compact
 /agent [main|worldbuild|outline|body|drive|maintain|character|shuangdian|editor|polish|lore]
-/skip /worldbuild /outline [audit] /write [<章号>=Drive闭环|status|audit] /drive /maintain [audit] /editor [audit]
+/skip /worldbuild /outline [audit] /write [<章号> [要求]=Drive闭环|status|audit] /drive /maintain [audit] /editor [audit]
 /goal|/goal-auto [<目标>|pause|resume|clear|status]
 /extract [run|reverse|resume|back|runs]  /gc|/global-crafts [run|resume|runs]
 /craft /usage /scene /character /model /history /save
@@ -246,6 +246,7 @@ xujing llm-check --project ./my-novel
 
 | 日期 | 变更 |
 |------|------|
+| 2026-08-15 | **Drive 写章前效果确认**：人手 `/write`/`/drive`/`/goal` 先 Clarify（铰链或【效果】草案→确认）再细纲；`/goal-auto` 跳过；`/write <章号> [要求]` 与 `/drive` 对齐 |
 | 2026-08-14 | **开场归大纲**：建设定删 `opening_scene`、硬禁 scene；outline O1 写开场 scene，第1章须落地；大纲清单新增必做 `opening_scene` |
 | 2026-08-14 | **压清单腔 + 锁字脏项**：细纲半数拍无人物温度红；镜级/stitch 报号连排红（非文风）；接缝禁复贴末句；`lock_terms` 块止于【细纲结束】 |
 | 2026-08-14 | **Drive 一拍一镜**：正文按细纲 beats 逐拍生成（末句续写+可选 pe:）→每拍 `drive_shot_audit`→拼接→`body_audit scope=stitch` 章级换题审；`DriveRuntime` 增 shot_*；拆分 tui/drive 与 agent/drive |

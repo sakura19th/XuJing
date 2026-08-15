@@ -325,38 +325,36 @@ pub(crate) async fn handle_slash_agent(
             );
             return true;
         }
-        if let Ok(chapter_no) = arg.parse::<i64>() {
-            if chapter_no < 1 {
-                lines.push(err("章号须 ≥ 1"));
-                return true;
-            }
-            // 默认写章走 Drive 闭环（细纲→审计→db_query正文→采纳）
-            let brief = format!("写第{chapter_no}章");
-            if let Err(e) = begin_drive_chapter(
-                params,
-                chapter_no,
-                &brief,
-                None,
-                ui_mode,
-                lines,
-                turn,
-                &params.tools.clone(),
-                gen_tx,
-                follow_bottom,
-            ) {
-                lines.push(err(e));
+        // /write <章号> [写作要求] — 与 /drive 对齐
+        let Some((chapter_no, brief)) = parse_drive_chapter_brief(arg) else {
+            match writing_status_text(params) {
+                Ok(msg) => {
+                    lines.push(sys(msg));
+                    lines.push(sys(
+                        "默认写章：/write <章号> [要求] 走 Drive（先确认效果再细纲）。自由正文用 /agent body；审计用 /write audit。",
+                    ));
+                }
+                Err(e) => lines.push(err(e)),
             }
             return true;
+        };
+        if chapter_no < 1 {
+            lines.push(err("章号须 ≥ 1"));
+            return true;
         }
-        // 空参/非数字：显示进度提示（不切入 body）
-        match writing_status_text(params) {
-            Ok(msg) => {
-                lines.push(sys(msg));
-                lines.push(sys(
-                    "默认写章：/write <章号> 走 Drive 闭环。自由正文用 /agent body；审计用 /write audit。",
-                ));
-            }
-            Err(e) => lines.push(err(e)),
+        if let Err(e) = begin_drive_chapter(
+            params,
+            chapter_no,
+            &brief,
+            None,
+            ui_mode,
+            lines,
+            turn,
+            &params.tools.clone(),
+            gen_tx,
+            follow_bottom,
+        ) {
+            lines.push(err(e));
         }
         return true;
     }

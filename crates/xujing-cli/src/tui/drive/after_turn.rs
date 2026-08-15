@@ -17,6 +17,17 @@ pub(crate) fn maybe_enter_drive_gate_after_turn(
         return false;
     };
     let stage = drive_ref.stage;
+    // 效果澄清轮：抽【效果】或等待补充
+    if stage.awaits_clarify_gate() {
+        return handle_clarify_after_turn(
+            params,
+            ui_mode,
+            lines,
+            narrative,
+            gen_tx,
+            follow_bottom,
+        );
+    }
     // 按拍循环须先分流，避免与下方 as_mut 借用冲突
     if stage.awaits_prose_gate() && drive_ref.in_shot_loop() {
         return handle_shot_prose_after_turn(

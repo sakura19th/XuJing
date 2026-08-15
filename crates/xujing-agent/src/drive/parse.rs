@@ -127,6 +127,19 @@ pub fn validate_beats_draft(draft: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// 从助手正文抽取【效果】…【效果结束】。
+/// 缺标记返回空串（不当作已确认，避免把铰链提问文当成效果草案）。
+pub fn extract_effect_draft(narrative: &str) -> String {
+    if let Some(inner) = extract_between(narrative, "【效果】", "【效果结束】") {
+        let t = inner.trim();
+        if t.is_empty() {
+            return String::new();
+        }
+        return format!("【效果】\n{t}\n【效果结束】");
+    }
+    String::new()
+}
+
 /// 从助手正文抽取【细纲】…【细纲结束】；缺标记则整段（截断）。
 pub fn extract_beats_draft(narrative: &str) -> String {
     if let Some(inner) = extract_between(narrative, "【细纲】", "【细纲结束】") {
@@ -505,6 +518,17 @@ mod tests {
         let d = extract_beats_draft(n);
         assert!(d.contains("title: 开场"));
         assert!(d.starts_with("【细纲】"));
+    }
+
+    #[test]
+    fn extract_effect_draft_with_and_without_markers() {
+        let with = "先问一句\n【效果】\n读者情绪：冷\n章末钩：石灯\n【效果结束】\n后";
+        let d = extract_effect_draft(with);
+        assert!(d.starts_with("【效果】"));
+        assert!(d.contains("读者情绪：冷"));
+        assert!(d.contains("章末钩：石灯"));
+        assert!(extract_effect_draft("只有铰链提问，没有效果块").is_empty());
+        assert!(extract_effect_draft("【效果】\n\n【效果结束】").is_empty());
     }
 
     #[test]

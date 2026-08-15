@@ -8,6 +8,10 @@ use serde::{Deserialize, Serialize};
 pub enum DriveStage {
     #[default]
     Idle,
+    /// 写章前效果澄清（讨论/出【效果】草案；确认前不出细纲）
+    Clarify,
+    /// 等待用户补充效果说明或口头确认
+    WaitingClarify,
     /// 正在/刚完成生成细纲 → 细纲门闩
     GenBeats,
     ReviseBeats,
@@ -30,6 +34,8 @@ impl DriveStage {
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Idle => "idle",
+            Self::Clarify => "clarify",
+            Self::WaitingClarify => "waiting_clarify",
             Self::GenBeats => "gen_beats",
             Self::ReviseBeats => "revise_beats",
             Self::AuditBeats => "audit_beats",
@@ -52,6 +58,11 @@ impl DriveStage {
         matches!(self, Self::GenProse | Self::ReviseProse | Self::AuditProse)
     }
 
+    /// 效果澄清讨论轮（刚完成一轮 Clarify 生成）。
+    pub fn awaits_clarify_gate(self) -> bool {
+        matches!(self, Self::Clarify)
+    }
+
     pub fn allows_writeback(self) -> bool {
         matches!(self, Self::Accepting)
     }
@@ -63,9 +74,12 @@ impl DriveStage {
         match self {
             Self::Idle
             | Self::Done
+            | Self::WaitingClarify
             | Self::WaitingModifyBeats
             | Self::WaitingModifyProse
             | Self::WaitingRewriteConfirm => &[],
+            // 效果澄清：可查章纲/设定，禁技法选型与审计
+            Self::Clarify => &["db_query", "reference_read", "writing_progress"],
             Self::GenBeats => &[
                 "global_crafts_list",
                 "global_crafts_get",
@@ -98,6 +112,11 @@ impl DriveStage {
             Self::GenProse | Self::ReviseProse | Self::AuditProse | Self::WaitingModifyProse
         )
     }
+
+    /// 效果澄清阶段（禁技法与细纲/正文产出）。
+    pub fn is_clarify_work(self) -> bool {
+        matches!(self, Self::Clarify | Self::WaitingClarify)
+    }
 }
 
 /// 会话级 Drive 草稿与阶段（写入 SessionMeta；/resume 可续）。
@@ -109,6 +128,9 @@ pub struct DriveRuntime {
     pub chapter_no: i64,
     #[serde(default)]
     pub brief: String,
+    /// 效果澄清草案（【效果】…【效果结束】；确认后写入 brief；旧会话缺字段为空）。
+    #[serde(default)]
+    pub effect_draft: String,
     #[serde(default)]
     pub beats_draft: String,
     #[serde(default)]
@@ -205,9 +227,10 @@ impl DriveRuntime {
 
     pub fn start(chapter_no: i64, brief: impl Into<String>) -> Self {
         Self {
-            stage: DriveStage::GenBeats,
+            stage: DriveStage::Clarify,
             chapter_no,
             brief: brief.into(),
+            effect_draft: String::new(),
             beats_draft: String::new(),
             prose_draft: String::new(),
             lock_terms: Vec::new(),
@@ -277,6 +300,8 @@ mod tests {
     #[test]
     fn start_zeros_audit_fix_counters() {
         let rt = DriveRuntime::start(3, "写第三章");
+        assert_eq!(rt.stage, DriveStage::Clarify);
+        assert!(rt.effect_draft.is_empty());
         assert_eq!(rt.beats_audit_fix_count, 0);
         assert_eq!(rt.prose_audit_fix_count, 0);
         assert_eq!(rt.prose_precheck_fix_count, 0);
@@ -285,6 +310,19 @@ mod tests {
         assert!(rt.last_audit_yellow_hints.is_empty());
         assert_eq!(DRIVE_MAX_AUDIT_FIX_ROUNDS, 2);
         assert_eq!(DRIVE_MAX_PRECHECK_FIX_ROUNDS, 2);
+    }
+
+    #[test]
+    fn clarify_tools_no_crafts_or_audit() {
+        let t = DriveStage::Clarify.allowed_tools();
+        assert!(t.contains(&"db_query"));
+        assert!(t.contains(&"reference_read"));
+        assert!(t.contains(&"writing_progress"));
+        assert!(!t.iter().any(|n| n.contains("global_crafts")));
+        assert!(!t.contains(&"craft_lookup"));
+        assert!(!t.contains(&"drive_beats_audit"));
+        assert!(!t.contains(&"body_audit"));
+        assert!(DriveStage::WaitingClarify.allowed_tools().is_empty());
     }
 
     #[test]

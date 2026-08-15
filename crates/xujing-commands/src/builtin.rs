@@ -206,7 +206,7 @@ marker_cmd!(OutlineCommand, "outline", "大纲进度/进入线程/audit", "__OUT
 marker_cmd!(
     WriteCommand,
     "write",
-    "默认写章 Drive：/write <章号>|status|audit",
+    "默认写章 Drive：/write <章号> [要求]|status|audit",
     "__WRITE__"
 );
 marker_cmd!(

@@ -196,7 +196,7 @@ async fn run_loop(
         ));
     } else if params.status.agent_thread == "drive" {
         lines.push(sys(
-            "Drive 默认写章：细纲+技法→审细纲（非红）→db_query正文只跟拍→审正文→采纳写库。草稿不入库。/write <章号> 或 /drive <章号> [要求]。",
+            "Drive 默认写章：效果确认→细纲+技法→审细纲（非红）→按拍正文→审正文→采纳写库。草稿不入库。/write <章号> [要求] 或 /drive <章号> [要求]。",
         ));
     } else if params.status.worldbuild_status == "deferred"
         || params.status.worldbuild_status == "in_progress"

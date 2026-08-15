@@ -266,6 +266,15 @@ pub(crate) async fn finish_user_input_cancel(
         UserInputPurpose::DriveBeatsGate | UserInputPurpose::DriveProseGate => {
             lines.push(sys("已取消 Drive 门闩。可用 /drive <章号> 重新开始。"));
         }
+        UserInputPurpose::DriveClarifyGate => {
+            lines.push(sys(
+                "已取消效果确认卡片。可继续输入补充，或说「确认」后出细纲。",
+            ));
+            if let Some(d) = params.session_meta.drive.as_mut() {
+                d.stage = DriveStage::WaitingClarify;
+            }
+            persist_drive_runtime(params);
+        }
         UserInputPurpose::DriveRewriteConfirm => {
             lines.push(sys("已取消重写。原正文保持现状，Drive 未启动。"));
             params.session_meta.drive = None;
@@ -721,6 +730,18 @@ pub(crate) async fn apply_user_input_response(
         }
         UserInputPurpose::DriveProseGate => {
             handle_drive_prose_gate(
+                &resp,
+                ui_mode,
+                lines,
+                params,
+                turn,
+                tools,
+                gen_tx,
+                follow_bottom,
+            );
+        }
+        UserInputPurpose::DriveClarifyGate => {
+            handle_drive_clarify_gate(
                 &resp,
                 ui_mode,
                 lines,

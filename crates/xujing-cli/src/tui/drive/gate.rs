@@ -12,6 +12,9 @@ pub(crate) fn maybe_rewrite_drive_user_text(params: &mut RunParams, text: String
     let last_audit = drive.last_audit.clone();
     let lock_terms = drive.lock_terms.clone();
     match stage {
+        DriveStage::WaitingClarify => {
+            rewrite_waiting_clarify_user_text(params, text.clone()).unwrap_or(text)
+        }
         DriveStage::WaitingModifyBeats => {
             if let Some(d) = params.session_meta.drive.as_mut() {
                 d.stage = DriveStage::ReviseBeats;
@@ -128,11 +131,12 @@ pub(crate) fn handle_drive_slash(
     if arg.is_empty() || arg == "status" {
         if let Some(d) = params.session_meta.drive.as_ref() {
             lines.push(sys(format!(
-                "Drive · 第{}章 · stage={} · 拍={}/{} · 细纲{}字 · 正文{}字 · 已存拍{}",
+                "Drive · 第{}章 · stage={} · 拍={}/{} · 效果{}字 · 细纲{}字 · 正文{}字 · 已存拍{}",
                 d.chapter_no,
                 d.stage.as_str(),
                 d.shot_index,
                 d.shot_total,
+                d.effect_draft.chars().count(),
                 d.beats_draft.chars().count(),
                 d.prose_draft.chars().count(),
                 d.shot_bodies.iter().filter(|b| !b.trim().is_empty()).count(),
@@ -142,10 +146,7 @@ pub(crate) fn handle_drive_slash(
         }
         return;
     }
-    let mut parts = arg.splitn(2, char::is_whitespace);
-    let first = parts.next().unwrap_or("").trim();
-    let rest = parts.next().unwrap_or("").trim();
-    let Ok(chapter_no) = first.parse::<i64>() else {
+    let Some((chapter_no, brief)) = parse_drive_chapter_brief(arg) else {
         lines.push(err("用法：/drive <章号> [写作要求] 或 /drive status"));
         return;
     };
@@ -153,11 +154,6 @@ pub(crate) fn handle_drive_slash(
         lines.push(err("章号须 ≥ 1"));
         return;
     }
-    let brief = if rest.is_empty() {
-        format!("写第{chapter_no}章")
-    } else {
-        rest.to_string()
-    };
     if let Err(e) = begin_drive_chapter(
         params,
         chapter_no,
@@ -172,6 +168,24 @@ pub(crate) fn handle_drive_slash(
     ) {
         lines.push(err(e));
     }
+}
+
+/// 解析 `<章号> [要求]`（`/write` / `/drive` 共用）。
+pub(crate) fn parse_drive_chapter_brief(arg: &str) -> Option<(i64, String)> {
+    let arg = arg.trim();
+    if arg.is_empty() {
+        return None;
+    }
+    let mut parts = arg.splitn(2, char::is_whitespace);
+    let first = parts.next()?.trim();
+    let rest = parts.next().unwrap_or("").trim();
+    let chapter_no: i64 = first.parse().ok()?;
+    let brief = if rest.is_empty() {
+        format!("写第{chapter_no}章")
+    } else {
+        rest.to_string()
+    };
+    Some((chapter_no, brief))
 }
 
 pub(crate) fn begin_drive_chapter(
@@ -189,12 +203,16 @@ pub(crate) fn begin_drive_chapter(
     set_writing_chapter(params, chapter_no)?;
     // 幂等守卫：手动路径（无 goal_item_id）且该章已有正文 → 弹确认，防误覆盖已写章
     if goal_item_id.is_none() && chapter_has_body_in_db(params, chapter_no)? {
-        if let Some(d) = params.session_meta.drive.as_mut() {
-            d.stage = DriveStage::WaitingRewriteConfirm;
-            d.chapter_no = chapter_no;
-            d.brief = brief.to_string();
-            d.goal_item_id = goal_item_id.clone();
-        }
+        let mut rt = params
+            .session_meta
+            .drive
+            .take()
+            .unwrap_or_else(|| DriveRuntime::start(chapter_no, brief));
+        rt.stage = DriveStage::WaitingRewriteConfirm;
+        rt.chapter_no = chapter_no;
+        rt.brief = brief.to_string();
+        rt.goal_item_id = goal_item_id.clone();
+        params.session_meta.drive = Some(rt);
         persist_drive_runtime(params);
         lines.push(sys(format!(
             "Drive · 第{chapter_no}章已有正文。重写采纳后将覆盖原稿，请确认…"
@@ -210,7 +228,7 @@ pub(crate) fn begin_drive_chapter(
                 "重写确认",
                 &format!("第{chapter_no}章已有正文，是否重写覆盖？"),
                 "继续重写",
-                "清空草稿，重新走 细纲→审计→正文→采纳 闭环",
+                "清空草稿，重新走 效果确认→细纲→审计→正文→采纳 闭环",
                 "取消",
                 "不启动 Drive，保持现状",
             ),
@@ -225,16 +243,11 @@ pub(crate) fn begin_drive_chapter(
     rt.goal_item_id = goal_item_id;
     params.session_meta.drive = Some(rt);
     persist_drive_runtime(params);
-    let nudge = render_drive_beats_gen(&params.project_root, chapter_no, brief);
-    lines.push(sys(format!(
-        "Drive · 第{chapter_no}章 · 生成细纲（草稿不入库）…"
-    )));
-    start_generation(
-        nudge,
+    launch_drive_generation(
+        params,
         ui_mode,
         lines,
         turn,
-        params,
         tools,
         gen_tx,
         follow_bottom,
@@ -299,16 +312,11 @@ pub(crate) fn handle_drive_rewrite_gate(
     rt.goal_item_id = goal_item_id;
     params.session_meta.drive = Some(rt);
     persist_drive_runtime(params);
-    let nudge = render_drive_beats_gen(&params.project_root, chapter_no, &brief);
-    lines.push(sys(format!(
-        "Drive · 第{chapter_no}章 · 重新生成细纲（草稿不入库）…"
-    )));
-    start_generation(
-        nudge,
+    launch_drive_generation(
+        params,
         ui_mode,
         lines,
         turn,
-        params,
         tools,
         gen_tx,
         follow_bottom,
@@ -417,5 +425,22 @@ pub(crate) fn handle_drive_prose_gate(
         gen_tx,
         follow_bottom,
     );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::parse_drive_chapter_brief;
+
+    #[test]
+    fn parse_write_drive_brief_with_and_without_rest() {
+        let (n, b) = parse_drive_chapter_brief("3").unwrap();
+        assert_eq!(n, 3);
+        assert_eq!(b, "写第3章");
+        let (n, b) = parse_drive_chapter_brief("3 开场三百字冲突").unwrap();
+        assert_eq!(n, 3);
+        assert_eq!(b, "开场三百字冲突");
+        assert!(parse_drive_chapter_brief("abc").is_none());
+        assert!(parse_drive_chapter_brief("").is_none());
+    }
 }
 

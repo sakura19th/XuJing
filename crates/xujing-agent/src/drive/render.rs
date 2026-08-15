@@ -36,6 +36,41 @@ fn render_named(project_root: &Path, name: &str, ctx: &serde_json::Value, fallba
     fallback
 }
 
+pub fn render_drive_clarify(project_root: &Path, chapter_no: i64, brief: &str) -> String {
+    let ctx = json!({ "chapter_no": chapter_no, "brief": brief });
+    render_named(
+        project_root,
+        "drive_clarify.jinja",
+        &ctx,
+        format!(
+            "【drive · 第{chapter_no}章 · 效果澄清】\n用户要求：\n{brief}\n请核实本章效果（铰链提问或【效果】草案）。禁止细纲/正文/拟写入。"
+        ),
+    )
+}
+
+pub fn render_drive_clarify_continue(
+    project_root: &Path,
+    chapter_no: i64,
+    brief: &str,
+    effect_draft: &str,
+    user_note: &str,
+) -> String {
+    let ctx = json!({
+        "chapter_no": chapter_no,
+        "brief": brief,
+        "effect_draft": effect_draft,
+        "user_note": user_note,
+    });
+    render_named(
+        project_root,
+        "drive_clarify_continue.jinja",
+        &ctx,
+        format!(
+            "【drive · 第{chapter_no}章 · 效果澄清续轮】\n补充：{user_note}\n上轮效果：\n{effect_draft}\n初始要求：\n{brief}\n请修订【效果】或继续提问。禁止细纲/正文。"
+        ),
+    )
+}
+
 pub fn render_drive_beats_gen(project_root: &Path, chapter_no: i64, brief: &str) -> String {
     let ctx = json!({ "chapter_no": chapter_no, "brief": brief });
     render_named(
