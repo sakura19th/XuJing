@@ -14,9 +14,10 @@ use serde::Serialize;
 use tokio::sync::mpsc;
 
 use xujing_agent::ToolRegistry;
-use xujing_core::{GoalStatus, SessionStore};
+use xujing_core::{DriveStage, GoalStatus, SessionStore};
 use xujing_db::ProjectRepo;
 
+use crate::gate_sink::{GateMode, GateSink};
 use crate::tui::{
     self, ChatLine, ExtractPreviewBuf, GenMsg, LineKind, RunParams, ThinkingPanel, UiMode,
 };
@@ -25,6 +26,7 @@ use crate::tui::{
 pub(crate) struct HeadlessRequest {
     pub(crate) message: String,
     pub(crate) auto_confirm: bool,
+    pub(crate) gate: GateMode,
     pub(crate) max_turns: Option<usize>,
 }
 
@@ -54,6 +56,7 @@ pub(crate) async fn run_entry(
     message: String,
     session: Option<String>,
     auto_confirm: bool,
+    gate: GateMode,
     max_turns: Option<usize>,
     out: Option<PathBuf>,
 ) -> Result<()> {
@@ -63,6 +66,7 @@ pub(crate) async fn run_entry(
     let req = HeadlessRequest {
         message,
         auto_confirm,
+        gate,
         max_turns,
     };
     let mut report = run(params, req).await?;
@@ -101,6 +105,15 @@ pub(crate) async fn run(mut params: RunParams, req: HeadlessRequest) -> Result<H
     let (gen_tx, mut gen_rx) = mpsc::unbounded_channel::<GenMsg>();
     let tools = params.tools.clone();
 
+    let gate_sink = match req.gate {
+        GateMode::Dsh => {
+            let sink = GateSink::new(&params.project_root, params.session_meta.id.clone());
+            sink.clear_stale();
+            Some(sink)
+        }
+        GateMode::Auto => None,
+    };
+
     lines.push(tui::sys(format!(
         "无头会话 · sess {} · 线程 {} · 输入：{}",
         short_session(&params.session_meta.id),
@@ -111,6 +124,7 @@ pub(crate) async fn run(mut params: RunParams, req: HeadlessRequest) -> Result<H
     dispatch(
         req.message.trim(),
         req.auto_confirm,
+        req.gate,
         &mut params,
         &mut ui_mode,
         &mut lines,
@@ -121,8 +135,13 @@ pub(crate) async fn run(mut params: RunParams, req: HeadlessRequest) -> Result<H
     )
     .await;
 
-    // 安全上限：60 分钟墙钟（Goal 内部已有 stalled/红环检测，正常远短于此）。
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(3600);
+    // 安全上限：auto 60 分钟；dsh 模式卡片逐张等人决策（单卡最长 600s），放宽到 4 小时。
+    let wall_secs = if matches!(req.gate, GateMode::Dsh) {
+        4 * 3600
+    } else {
+        3600
+    };
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(wall_secs);
     let mut rendered = 0usize;
     loop {
         tui::sync_status(&mut params);
@@ -139,8 +158,101 @@ pub(crate) async fn run(mut params: RunParams, req: HeadlessRequest) -> Result<H
             &mut follow_bottom,
             &mut turn,
             true,
+            gate_sink.as_ref(),
         )
         .await;
+
+        // DSH 门闩：Assist 模式下系统门闩卡片（写库/计划/验收/Drive）在此落盘等答案。
+        let mut gate_paused = false;
+        if let Some(sink) = gate_sink.as_ref() {
+            if let UiMode::AwaitingUserInput { .. } = &ui_mode {
+                let taken = std::mem::replace(&mut ui_mode, UiMode::Idle);
+                if let UiMode::AwaitingUserInput { overlay, purpose } = taken {
+                    let kind = purpose.kind_label();
+                    let objective = params
+                        .session_meta
+                        .goal
+                        .as_ref()
+                        .map(|g| g.objective.clone())
+                        .unwrap_or_default();
+                    let checklist = params
+                        .session_meta
+                        .goal
+                        .as_ref()
+                        .map(|g| g.format_checklist())
+                        .unwrap_or_default();
+                    let mut summary = tui::snapshot_summary_text(&params);
+                    summary.push_str(&tui::drive_gate_context_summary(&params));
+                    let resp = sink
+                        .await_answer(&overlay.request, kind, &objective, &checklist, &summary)
+                        .await;
+                    match resp {
+                        Some(resp) => {
+                            lines.push(tui::sys(format!("DSH 门闩〔{kind}〕已作答")));
+                            tui::apply_user_input_response(
+                                purpose,
+                                resp,
+                                &overlay.request,
+                                &mut ui_mode,
+                                &mut lines,
+                                &mut params,
+                                &mut queue,
+                                &mut turn,
+                                &tools,
+                                &gen_tx,
+                                &mut follow_bottom,
+                            )
+                            .await;
+                        }
+                        None => {
+                            lines.push(tui::sys(format!(
+                                "DSH 门闩〔{kind}〕等待超时，暂停 Goal。"
+                            )));
+                            tui::pause_active_goal(&mut params, &mut lines, "DSH 门闩等待超时");
+                            gate_paused = true;
+                        }
+                    }
+                }
+            }
+        }
+
+        // dsh 门闩：「修改」未带 note 时 stage 停在 WaitingModify* 且无卡片可等（无头不会有人打字），
+        // 重新挂对应门闩卡；卡上下文已提示 DSH 须带 note 重答，不至空转到总超时。
+        // 仅 dsh：auto 模式保持原行为（无人值守路径不产生 WaitingModify* 卡）。
+        if gate_sink.is_some() && !gate_paused && matches!(ui_mode, UiMode::Idle) {
+            let waiting = params.session_meta.drive.as_ref().map(|d| {
+                (
+                    d.stage,
+                    d.last_audit.contains("【审计】"),
+                )
+            });
+            match waiting {
+                Some((DriveStage::WaitingModifyBeats, audited)) => {
+                    lines.push(tui::sys("DSH 门闩：修改未带修改意见，重新挂细纲门闩…"));
+                    tui::show_drive_beats_gate(
+                        &mut params,
+                        &mut ui_mode,
+                        &mut lines,
+                        &gen_tx,
+                        &mut follow_bottom,
+                        audited,
+                    );
+                }
+                Some((DriveStage::WaitingModifyProse, audited)) => {
+                    lines.push(tui::sys("DSH 门闩：修改未带修改意见，重新挂正文门闩…"));
+                    tui::show_drive_prose_gate(
+                        &mut params,
+                        &mut ui_mode,
+                        &mut lines,
+                        &gen_tx,
+                        &mut follow_bottom,
+                        audited,
+                    );
+                }
+                _ => {}
+            }
+        }
+
         flush(&lines, &mut rendered);
 
         let idle = matches!(ui_mode, UiMode::Idle);
@@ -181,6 +293,7 @@ pub(crate) async fn run(mut params: RunParams, req: HeadlessRequest) -> Result<H
 async fn dispatch(
     text: &str,
     auto_confirm: bool,
+    gate: GateMode,
     params: &mut RunParams,
     ui_mode: &mut UiMode,
     lines: &mut Vec<ChatLine>,
@@ -200,7 +313,8 @@ async fn dispatch(
                 Ok(res) => {
                     let mut msg = res.message;
                     // /goal 在无头下改写为无人值守（LLM 代确认），避免交互卡片。
-                    if name == "goal" && auto_confirm {
+                    // dsh 模式保留 Assist，卡片交给 DSH 逐张决策。
+                    if name == "goal" && auto_confirm && gate == GateMode::Auto {
                         msg = format!("__GOAL_AUTO__{}", args);
                     }
                     tui::handle_slash(&msg, lines, params, turn, ui_mode, follow_bottom, gen_tx)

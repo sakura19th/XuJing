@@ -48,9 +48,6 @@ pub(super) fn tools_guidance_block(config: &AgentConfig) -> String {
             "drive_beats_audit" => {
                 "- drive_beats_audit：对本章细纲稿做窄审计（只审细纲 vs 库；禁止因后续章洞红灯）。须传 beats_text；可选 chapter_no。审计轮只出建议，**禁止同轮输出新细纲**（改稿由编排层下一轮启动）。"
             }
-            "drive_shot_audit" => {
-                "- drive_shot_audit：对当前一拍正文做镜级窄审计（文风/本拍细纲/接缝/锁字）。须传 shot_text、chapter_no、shot_index、shot_total、beat_summary；可选 ending_hook/lock_terms/prev_handoff。审计轮只出建议，**禁止同轮改正文**。"
-            }
             "outline_audit" => {
                 "- outline_audit：对当前大纲做一致性审计（返回【审计】报告）；**仅用户主动要求**（/outline audit 或「审计大纲」）时调用；勿因交付线自动审计，勿因尚未开写的后续章洞拦冻结。"
             }

@@ -131,15 +131,12 @@ pub(crate) fn handle_drive_slash(
     if arg.is_empty() || arg == "status" {
         if let Some(d) = params.session_meta.drive.as_ref() {
             lines.push(sys(format!(
-                "Drive · 第{}章 · stage={} · 拍={}/{} · 效果{}字 · 细纲{}字 · 正文{}字 · 已存拍{}",
+                "Drive · 第{}章 · stage={} · 效果{}字 · 细纲{}字 · 正文{}字",
                 d.chapter_no,
                 d.stage.as_str(),
-                d.shot_index,
-                d.shot_total,
                 d.effect_draft.chars().count(),
                 d.beats_draft.chars().count(),
                 d.prose_draft.chars().count(),
-                d.shot_bodies.iter().filter(|b| !b.trim().is_empty()).count(),
             )));
         } else {
             lines.push(sys("Drive 未启动。用法：/drive <章号> [写作要求]"));
@@ -339,7 +336,21 @@ pub(crate) fn handle_drive_beats_gate(
             d.stage = DriveStage::WaitingModifyBeats;
         }
         persist_drive_runtime(params);
-        lines.push(sys("请输入细纲修改意见后发送。"));
+        // 无头 dsh：note 即修改意见，直接发起改稿；TUI 点「修改」未带 note 仍等打字。
+        if let Some(note) = resp.selected_note("drive_beats").map(str::to_string) {
+            crate::tui::start_generation(
+                note,
+                ui_mode,
+                lines,
+                turn,
+                params,
+                tools,
+                gen_tx,
+                follow_bottom,
+            );
+        } else {
+            lines.push(sys("请输入细纲修改意见后发送。"));
+        }
         return;
     }
     if label.contains("审计") {
@@ -354,16 +365,30 @@ pub(crate) fn handle_drive_beats_gate(
         );
         return;
     }
-    // 生成正文：须细纲审计非红 → 按拍循环
-    let _ = start_drive_shot_loop(
-        params,
-        ui_mode,
-        lines,
-        turn,
-        tools,
-        gen_tx,
-        follow_bottom,
-    );
+    if label.contains("生成正文") {
+        // 生成正文：须细纲审计非红 → 整章一次生成
+        let _ = start_drive_prose_gen(
+            params,
+            ui_mode,
+            lines,
+            turn,
+            tools,
+            gen_tx,
+            follow_bottom,
+        );
+        return;
+    }
+    // 未识别选项（含 dsh 越界 choice 落「其它」）：重新挂卡等重答，绝不兜底进正文。
+    let audited = params
+        .session_meta
+        .drive
+        .as_ref()
+        .map(|d| d.last_audit.contains("【审计】"))
+        .unwrap_or(false);
+    lines.push(sys(format!(
+        "细纲门闩收到未识别选项「{label}」，请重新选择。"
+    )));
+    show_drive_beats_gate(params, ui_mode, lines, gen_tx, follow_bottom, audited);
 }
 
 pub(crate) fn handle_drive_prose_gate(
@@ -382,49 +407,58 @@ pub(crate) fn handle_drive_prose_gate(
             d.stage = DriveStage::WaitingModifyProse;
         }
         persist_drive_runtime(params);
-        lines.push(sys("请输入正文修改意见后发送。"));
-        return;
-    }
-    if label.contains("审计") {
-        // 已拼接章：stitch 审计；仍在拍循环：镜级审计
-        if params
-            .session_meta
-            .drive
-            .as_ref()
-            .map(|d| d.in_shot_loop())
-            .unwrap_or(false)
-        {
-            start_drive_shot_audit(
-                params,
+        // 无头 dsh：note 即修改意见，直接发起改稿；TUI 点「修改」未带 note 仍等打字。
+        if let Some(note) = resp.selected_note("drive_prose").map(str::to_string) {
+            crate::tui::start_generation(
+                note,
                 ui_mode,
                 lines,
                 turn,
+                params,
                 tools,
                 gen_tx,
                 follow_bottom,
             );
         } else {
-            start_drive_prose_stitch_audit(
-                params,
-                ui_mode,
-                lines,
-                turn,
-                tools,
-                gen_tx,
-                follow_bottom,
-            );
+            lines.push(sys("请输入正文修改意见后发送。"));
         }
         return;
     }
-    start_drive_accept(
-        params,
-        ui_mode,
-        lines,
-        turn,
-        tools,
-        gen_tx,
-        follow_bottom,
-    );
+    if label.contains("审计") {
+        start_drive_prose_audit(
+            params,
+            ui_mode,
+            lines,
+            turn,
+            tools,
+            gen_tx,
+            follow_bottom,
+        );
+        return;
+    }
+    if label.contains("采纳") {
+        start_drive_accept(
+            params,
+            ui_mode,
+            lines,
+            turn,
+            tools,
+            gen_tx,
+            follow_bottom,
+        );
+        return;
+    }
+    // 未识别选项（含 dsh 越界 choice 落「其它」）：重新挂卡等重答，绝不兜底采纳写库。
+    let audited = params
+        .session_meta
+        .drive
+        .as_ref()
+        .map(|d| d.last_audit.contains("【审计】"))
+        .unwrap_or(false);
+    lines.push(sys(format!(
+        "正文门闩收到未识别选项「{label}」，请重新选择。"
+    )));
+    show_drive_prose_gate(params, ui_mode, lines, gen_tx, follow_bottom, audited);
 }
 
 #[cfg(test)]

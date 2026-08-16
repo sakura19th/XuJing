@@ -2,6 +2,7 @@
 
 mod complete;
 mod config;
+mod gate_sink;
 mod headless;
 mod init;
 mod input_state;
@@ -111,6 +112,9 @@ enum Commands {
         /// 无头下 /goal 是否按无人值守（Unattended）代确认（默认 true）
         #[arg(long, default_value_t = true, action = clap::ArgAction::Set)]
         auto_confirm: bool,
+        /// 无头门闩模式：auto=无人值守代确认（现状）；dsh=DSH 逐张卡片决策
+        #[arg(long, default_value = "auto")]
+        gate: String,
         /// 单次编排最大轮数（可选）
         #[arg(long)]
         max_turns: Option<usize>,
@@ -191,11 +195,21 @@ async fn main() -> Result<()> {
             message,
             session,
             auto_confirm,
+            gate,
             max_turns,
             out,
         } => {
-            headless::run_entry(project_root, message, session, auto_confirm, max_turns, out)
-                .await
+            let gate = crate::gate_sink::GateMode::parse(&gate).map_err(anyhow::Error::msg)?;
+            headless::run_entry(
+                project_root,
+                message,
+                session,
+                auto_confirm,
+                gate,
+                max_turns,
+                out,
+            )
+            .await
         }
     }
 }
@@ -670,7 +684,6 @@ fn build_run_params(p: SessionPrelude) -> Result<tui::RunParams> {
             "global_crafts_get".into(),
             "body_audit".into(),
             "drive_beats_audit".into(),
-            "drive_shot_audit".into(),
         ];
     }
     let (_, drive_prov) =

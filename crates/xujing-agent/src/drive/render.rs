@@ -362,6 +362,47 @@ pub fn render_drive_accept(
     )
 }
 
+/// 整章一次生成正文（细纲施工单整章写满，不再按拍分次）。
+pub fn render_drive_prose_gen(
+    project_root: &Path,
+    chapter_no: i64,
+    brief: &str,
+    beats_draft: &str,
+    ending_hook: &str,
+    lock_terms: &[String],
+    prev_chapter_state: &str,
+    yellow_hints: &str,
+) -> String {
+    let style_excerpt = xujing_templates::style_reference_excerpt(
+        Some(project_root),
+        xujing_templates::STYLE_REFERENCE_EXCERPT_CHARS,
+    );
+    let ctx = json!({
+        "chapter_no": chapter_no,
+        "brief": brief,
+        "beats_draft": beats_draft,
+        "ending_hook": ending_hook,
+        "lock_terms_block": render_lock_terms_block(lock_terms),
+        "prev_chapter_state": prev_chapter_state,
+        "yellow_hints": yellow_hints,
+        "style_excerpt": style_excerpt,
+    });
+    let mut fallback = format!(
+        "【drive · 生成第{chapter_no}章正文】\n要求：{brief}\n细纲施工单：\n{beats_draft}\n{}请按细纲整章一次写满 2500～3500 字；输出【正文】。禁止拟写入；禁止调用审计。",
+        lock_terms_fallback(lock_terms),
+    );
+    if !prev_chapter_state.trim().is_empty() {
+        fallback.push_str(&format!("\n上章末状态：\n{}", prev_chapter_state.trim()));
+    }
+    if !ending_hook.trim().is_empty() {
+        fallback.push_str(&format!("\n章末 hook：{}", ending_hook.trim()));
+    }
+    render_named(project_root, "drive_prose_gen.jinja", &ctx, fallback)
+}
+
+// —— 以下 shot_* 渲染属旧按拍分镜编排（2026-08-16 起整章一次生成，CLI 编排已无调用方）。
+// 保留以便回滚按拍模式；模板 drive_prose_shot_*.jinja 同步保留。
+
 /// 按拍生成正文（一镜）。
 pub fn render_drive_prose_shot_gen(
     project_root: &Path,
@@ -519,6 +560,28 @@ mod tests {
         assert!(c.contains("总评：黄灯"), "{c}");
         assert!(!c.contains("【自拟五维】"), "{c}");
         assert!(!c.contains("【清单逐项】"), "{c}");
+    }
+
+    #[test]
+    fn prose_gen_is_whole_chapter() {
+        let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let s = render_drive_prose_gen(
+            &root,
+            3,
+            "写第三章",
+            "1. 开场冲突 | 落点\nending_hook: 门后有人",
+            "门后有人",
+            &[],
+            "上章末",
+            "改向",
+        );
+        assert!(s.contains("第3章"), "{s}");
+        assert!(s.contains("【正文】"), "{s}");
+        assert!(s.contains("禁止拟写入"), "{s}");
+        assert!(s.contains("门后有人"), "{s}");
+        // 整章一次生成：不出现拍号分镜标记。
+        assert!(!s.contains("第 1/"), "{s}");
+        assert!(!s.contains("本拍"), "{s}");
     }
 }
 

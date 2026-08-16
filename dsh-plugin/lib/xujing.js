@@ -55,10 +55,11 @@ function isExplicitPath(p) {
 }
 
 /** Build a PowerShell command that runs `xujing exec` headlessly. */
-export function buildExecCommand({ bin, project, message, session, autoConfirm = true, maxTurns, out }) {
+export function buildExecCommand({ bin, project, message, session, autoConfirm = true, gate, maxTurns, out }) {
   let cmd = `& ${pwshQuote(bin)} exec --project ${pwshQuote(project)} --message ${pwshQuote(message)}`;
   if (session) cmd += ` --session ${pwshQuote(session)}`;
   if (!autoConfirm) cmd += ` --auto-confirm ${autoConfirm}`; // default is true; only emit when false is explicit
+  if (gate) cmd += ` --gate ${pwshQuote(gate)}`;
   if (Number.isInteger(maxTurns) && maxTurns > 0) cmd += ` --max-turns ${maxTurns}`;
   if (out) cmd += ` --out ${pwshQuote(out)}`;
   return cmd;
@@ -155,4 +156,51 @@ export function readChapters(dbPath, includeBody = false) {
 
 export function readTextFile(path) {
   return readFileSync(path, 'utf8');
+}
+
+// —— `--gate dsh` 门闩邮箱协议（纯逻辑，便于单测）——
+
+/** xujing 写卡片、DSH 读卡片的邮箱路径。 */
+export function gateFilePath(project) {
+  return join(project, '.xujing', 'gate.json');
+}
+
+/** DSH 写答案、xujing 轮询读取的邮箱路径。 */
+export function gateAnswerPath(project) {
+  return join(project, '.xujing', 'gate.answer.json');
+}
+
+/** 答案选项 token → 0-based 下标；无效返回 null。 */
+export function choiceToIndex(choice) {
+  if (choice === undefined || choice === null) return null;
+  const s = String(choice).trim().toLowerCase();
+  if (s === 'a') return 0;
+  if (s === 'b') return 1;
+  if (s === 'c') return 2;
+  if (/^\d+$/.test(s)) {
+    const n = parseInt(s, 10);
+    return Number.isInteger(n) && n >= 0 ? n : null;
+  }
+  return null;
+}
+
+/** 解析 xujing 写的卡片 JSON（`gate.json`）为规范化对象；失败返回 null。 */
+export function parseGateCard(jsonText) {
+  if (!jsonText || jsonText.trim() === '') return null;
+  try {
+    const raw = JSON.parse(jsonText);
+    return {
+      gateId: raw.gate_id || '',
+      kind: raw.kind || '',
+      questions: Array.isArray(raw.questions) ? raw.questions : [],
+      context: raw.context && typeof raw.context === 'object' ? raw.context : {},
+    };
+  } catch {
+    return null;
+  }
+}
+
+/** 由 answers 数组构造答案文件 JSON 字符串。`answers` = [{question_id, choice_index, note?}] */
+export function buildGateAnswerJson(gateId, answers) {
+  return JSON.stringify({ gate_id: gateId, answers }, null, 0);
 }

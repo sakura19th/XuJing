@@ -40,7 +40,7 @@ pub use drive::{
     parse_drive_ending_hook, parse_drive_title, render_drive_accept,
     render_drive_beats_audit_revise, render_drive_beats_gen, render_drive_beats_revise,
     render_drive_clarify, render_drive_clarify_continue, render_drive_prose_audit_revise,
-    render_drive_prose_precheck_revise, render_drive_prose_revise,
+    render_drive_prose_gen, render_drive_prose_precheck_revise, render_drive_prose_revise,
     render_drive_prose_shot_audit_revise, render_drive_prose_shot_gen,
     render_drive_prose_shot_precheck_revise, render_lock_terms_block, render_shot_audit_digest,
     resolve_stitch_title, shot_handoff_tail, split_beat_pe, split_prose_draft,

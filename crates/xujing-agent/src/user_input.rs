@@ -72,6 +72,17 @@ impl UserInputResponse {
             .map(|s| s.as_str())
     }
 
+    /// 取某题的备注（去掉 `user_note: ` 前缀，trim 后非空才返回）。
+    /// 供无头 dsh 门闩把「修改」选项附带的 note 直接当作改稿意见使用。
+    pub fn selected_note(&self, question_id: &str) -> Option<&str> {
+        let a = self.answers.get(question_id)?;
+        a.answers
+            .iter()
+            .find_map(|s| s.strip_prefix(USER_NOTE_PREFIX))
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+    }
+
     pub fn is_yes(&self, question_id: &str) -> bool {
         let Some(label) = self.selected_label(question_id) else {
             return false;
@@ -426,5 +437,26 @@ mod tests {
         );
         assert!(resp.is_yes("commit"));
         assert!(!resp.is_no("commit"));
+    }
+
+    #[test]
+    fn selected_note_extracts_user_note() {
+        let mut resp = UserInputResponse::default();
+        resp.answers.insert(
+            "drive_prose".into(),
+            UserInputAnswer {
+                answers: vec!["修改".into(), "user_note: 定点改稿".into()],
+            },
+        );
+        assert_eq!(resp.selected_note("drive_prose"), Some("定点改稿"));
+        assert_eq!(resp.selected_note("missing"), None);
+        // 空备注返回 None
+        resp.answers.insert(
+            "q2".into(),
+            UserInputAnswer {
+                answers: vec!["修改".into(), "user_note:   ".into()],
+            },
+        );
+        assert_eq!(resp.selected_note("q2"), None);
     }
 }

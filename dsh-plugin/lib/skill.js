@@ -9,7 +9,8 @@ export const SKILL = String.raw`
 
 1. **明确目标与预期**：从用户要求抽取——写第几章、题材/世界观、主角设定、爽点类型、文风、目标读者、字数/节奏预期。未写明就先用 ask_user_question 澄清，不要脑补。
 2. **侦察现状**：用 xujing_status 看版本/项目/锁/LLM profile；用 xujing_db_query 看 world.db（chapters / outline_* / characters / scenes / crafts_* / lore_entries 等）确认已写到哪、设定是否齐。
-3. **生成**：用 xujing_exec 发指令。多章目标用 \`/goal-auto <目标>\`（无人值守，xujing 内部会做 Drive 细纲→按拍正文→镜级审→拼章→章级审→采纳的闭环）；单章用 \`/goal-auto 写第N章 ...\` 或纯文本指令。**每次 exec 只跑一章/一个目标项**，逐章可审计、可中断。
+3. **生成（DSH 逐张门闩卡片）**：默认用 \`xujing_exec {gate:"dsh", message:"/goal <目标>"}\` 启动（后台进程，立即返回 jobId），然后循环：\`xujing_gate_read\` 读卡 → 需要上下文就 \`xujing_db_query\` 查 world.db（chapters.body / 审计摘录 / checklist / lore）→ 像人类编辑一样 \`xujing_gate_answer\` 选一项（a/b/c + 可选 note）→ 直到 \`xujing_gate_wait\` 收尾拿报告。**每张门闩卡都必须由 DSH 显式决策，绝不静默放行**。\`xujing_exec {gate:"auto"}\`（/goal-auto 无人值守）仅作显式回退。
+   Drive 写章门闩顺序：效果确认 → 细纲门闩（修改/审计/生成正文）→ **整章一次生成** → 整章 \`body_audit\`(full) → 正文门闩（修改/再审计/采纳）。**正文/细纲门闩卡片的 context.summary 已含「审计总评：红/黄/绿 + 定点问题」**，按卡即可决策，不必翻会话文件。
 4. **检查结果**：读 xujing_exec 返回的报告（ok/chapters/errors/narrative_tail）；用 xujing_db_query 读刚写入的章正文（chapters.body）与相关状态。
 5. **审核**：对照「用户预期」与下方「现代网文标准」给每章打灯（绿灯/黄灯/红灯）。审核用 xujing 自带清单做 SSOT，不要自己发明条目。
 6. **判定与纠偏**：
@@ -25,7 +26,7 @@ export const SKILL = String.raw`
 
 - 总体文风与节奏：\`config/default_cn_web_novel_style.txt\`
 - 正文铁律：\`config/body_checklist.json\`、\`config/body_audit_checklist.json\`
-- Drive 细纲/镜级/拼接审计：\`config/drive_beats_audit_checklist.json\`、\`config/drive_shot_audit_checklist.json\`、\`config/drive_prose_stitch_checklist.json\`
+- Drive 细纲审计：\`config/drive_beats_audit_checklist.json\`
 - 大纲：\`config/outline_checklist.json\`、\`config/outline_audit_checklist.json\`
 - 抗 AI 味：\`config/body_deai_rules.json\`、\`templates/body_deai.jinja\`
 - 网文读者服务（失得配平/爽点≥5且多元/每章情绪弧≥2次升降/反派输得起）：\`templates/model_compare_agent_user.jinja\` 中「网文读者服务」块
@@ -34,7 +35,11 @@ export const SKILL = String.raw`
 
 ## 自动化门闩（重要）
 
-- **全自动**：xujing_status / xujing_db_query / xujing_exec（生成+审计+落库）——不要为这些打断用户。
+- **全自动（对用户）**：xujing_status / xujing_db_query / xujing_exec（auto 模式）不打断用户。**dsh 模式下**，门闩卡片的决定由 DSH 代表用户做出（这就是「DSH 代替人类」），同样不打断用户；但**每张卡必须经 xujing_gate_answer 显式作答**，不得依赖 xujing 内部 LLM 代确认。
+- **门闩卡决策纪律（Drive 写章）**：
+  - 细纲门闩：审计非红才「生成正文」；红（或黄且含边界项：锁字保真/跨章连续/世界一致）先「修改」（note 逐条给定点意见）；纯文风黄可「生成正文」，黄灯改向会注入正文生成吸收。
+  - 正文门闩：卡片「审计总评」为**红**，或黄且含边界项 →「修改」（note 逐条给定点意见）；**纯文风黄 / 绿 →「采纳」**。
+  - **黄灯不追改**：纯文风黄（叠词密度、画面直观度等）最多改 1 次就采纳，禁止反复「修改→再审」空转；审计报告自己写了「无需重写/不调整结构」的黄灯一律采纳收口。
 - **改前确认**：任何对 xujing 配置/模板/提示词或 Rust 代码的修改、以及 xujing_build 重编译，**执行前先用 ask_user_question 征得用户同意**（说明改什么、为什么、预期效果）。得到同意前不要 edit/write/重编译。
 - 卡死/红灯循环/LLM 无 key 等硬失败：停下，用中文把现象、定位、建议一并报告给用户。
 

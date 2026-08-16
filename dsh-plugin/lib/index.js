@@ -1,7 +1,8 @@
 // dsh-xujing: a DeepSeek Harness plugin that drives the xujing AI fiction engine.
 //
 // Registers:
-//   - tools: xujing_status, xujing_exec, xujing_db_query, xujing_build
+//   - tools: xujing_status, xujing_exec, xujing_db_query, xujing_build,
+//            xujing_gate_read, xujing_gate_answer, xujing_gate_wait
 //   - a system-prompt section (tool:xujing)
 //   - a runtime skill (xujing-autopilot) encoding the generate→audit→loop SOP + web-novel rubric
 import z from '@deepseek-ai/schemastery';
@@ -24,9 +25,11 @@ function apply(ctx, config = {}) {
     name: 'tool:xujing',
     order: 110,
     text:
-      'When driving the xujing novel engine: give explicit chapter numbers and requirements in xujing_exec messages; ' +
-      'always read the generated result (xujing_exec report / xujing_db_query) and audit it against expectations and the xujing-autopilot skill rubric before continuing; ' +
-      'ask the user (ask_user_question) before editing xujing config/templates/code or running xujing_build. Generation and audit run unattended.',
+      'When driving the xujing novel engine: start goals with xujing_exec {gate:"dsh", message:"/goal ..."} and drive each gate card via xujing_gate_read → xujing_db_query (inspect) → xujing_gate_answer → xujing_gate_wait, deciding like a human editor (never leave a gate unanswered); ' +
+      'use xujing_exec {gate:"auto"} (/goal-auto) only as an explicit fallback. ' +
+      'Drive chapters are written whole-chapter-at-once then audited once with body_audit (full); the gate card context.summary already carries the audit light (审计总评: 红/黄/绿) plus fixpoints, so decide red→revise, yellow/green→accept without chasing yellow style nits. ' +
+      'always read generated results (xujing_exec / xujing_gate_wait report / xujing_db_query) and audit them against expectations and the xujing-autopilot skill rubric before continuing; ' +
+      'ask the user (ask_user_question) before editing xujing config/templates/code or running xujing_build.',
   });
 
   ctx.skills.register({

@@ -11,6 +11,12 @@ import {
   queryWorldDb,
   listTables,
   readChapters,
+  choiceToIndex,
+  parseGateCard,
+  buildGateAnswerJson,
+  gateFilePath,
+  gateAnswerPath,
+  buildExecCommand,
 } from '../lib/xujing.js';
 
 let failures = 0;
@@ -78,6 +84,65 @@ check('queryWorldDb read-only select + listTables + readChapters', () => {
 
   assert.throws(() => queryWorldDb(dbPath, 'DELETE FROM chapters'), /read-only/);
   rmSync(dir, { recursive: true, force: true });
+});
+
+check('choiceToIndex maps a/b/c and digits', () => {
+  assert.equal(choiceToIndex('a'), 0);
+  assert.equal(choiceToIndex('B'), 1);
+  assert.equal(choiceToIndex('c'), 2);
+  assert.equal(choiceToIndex('0'), 0);
+  assert.equal(choiceToIndex('2'), 2);
+  assert.equal(choiceToIndex('x'), null);
+  assert.equal(choiceToIndex(undefined), null);
+});
+
+check('parseGateCard normalizes the gate.json card', () => {
+  const raw = JSON.stringify({
+    gate_id: 'sess-1',
+    kind: 'writeback',
+    questions: [{ id: 'pending', header: '写库', question: '写吗？', options: [{ label: '是', description: '入库' }] }],
+    context: { objective: '写第1章', summary: 'current_chapter=1' },
+  });
+  const card = parseGateCard(raw);
+  assert.equal(card.gateId, 'sess-1');
+  assert.equal(card.kind, 'writeback');
+  assert.equal(card.questions[0].header, '写库');
+  assert.equal(card.context.objective, '写第1章');
+  assert.equal(parseGateCard('not json'), null);
+});
+
+check('parseGateCard preserves drive audit light in context.summary', () => {
+  const raw = JSON.stringify({
+    gate_id: 'sess-2',
+    kind: 'drive_prose_gate',
+    questions: [{ id: 'drive_prose', header: '正文门闩', question: '如何处理？', options: [{ label: '修改', description: '改正文' }, { label: '再审计', description: '再审' }, { label: '采纳', description: '入库' }] }],
+    context: { objective: '写第1章', summary: 'current_chapter=1\n[drive] 第1章 stage=audit_prose 细纲=300字 正文=3096字 审计总评：黄灯\n[drive 审计要点]\n【AI味定点】\n总评：黄灯' },
+  });
+  const card = parseGateCard(raw);
+  assert.equal(card.kind, 'drive_prose_gate');
+  assert.ok(card.context.summary.includes('审计总评：黄灯'), card.context.summary);
+  assert.ok(card.context.summary.includes('【AI味定点】'), card.context.summary);
+});
+
+check('buildGateAnswerJson echoes gateId and answers', () => {
+  const json = buildGateAnswerJson('sess-1', [{ question_id: 'pending', choice_index: 0, note: '可以' }]);
+  const parsed = JSON.parse(json);
+  assert.equal(parsed.gate_id, 'sess-1');
+  assert.equal(parsed.answers[0].choice_index, 0);
+  assert.equal(parsed.answers[0].note, '可以');
+});
+
+check('gate file paths live under .xujing', () => {
+  assert.equal(gateFilePath('C:\\proj'), join('C:\\proj', '.xujing', 'gate.json'));
+  assert.equal(gateAnswerPath('C:\\proj'), join('C:\\proj', '.xujing', 'gate.answer.json'));
+});
+
+check('buildExecCommand emits --gate for dsh', () => {
+  const cmd = buildExecCommand({ bin: 'xujing', project: 'P', message: '/goal 写', gate: 'dsh', out: 'O.json' });
+  assert.ok(cmd.includes('--gate'));
+  assert.ok(cmd.includes('dsh'));
+  const auto = buildExecCommand({ bin: 'xujing', project: 'P', message: '/goal-auto 写', out: 'O.json' });
+  assert.ok(!auto.includes('--gate'));
 });
 
 if (failures > 0) {

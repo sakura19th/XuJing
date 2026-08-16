@@ -69,7 +69,7 @@ impl DriveStage {
 
     /// 本阶段允许暴露给模型的工具名（与 agent tools 求交）。
     /// 正文 gen/revise：db_query + reference_read（查设定核对硬锁/参考文档，禁技法选型）；采纳：空列表。
-    /// 拍循环中的 AuditProse 请用 [`DriveRuntime::allowed_tools`]（会换成 `drive_shot_audit`）。
+    /// AuditProse 恒为 `body_audit`（整章一次审计，见 [`DriveRuntime::allowed_tools`]）。
     pub fn allowed_tools(self) -> &'static [&'static str] {
         match self {
             Self::Idle
@@ -193,11 +193,8 @@ impl DriveRuntime {
         self.shot_index > 0
     }
 
-    /// 运行时工具白名单：拍循环中的 AuditProse 用 `drive_shot_audit`，拼接后用 `body_audit`。
+    /// 运行时工具白名单：正文 AuditProse 用 `body_audit`（整章一次审计）。
     pub fn allowed_tools(&self) -> &'static [&'static str] {
-        if self.in_shot_loop() && matches!(self.stage, DriveStage::AuditProse) {
-            return &["drive_shot_audit"];
-        }
         self.stage.allowed_tools()
     }
 
@@ -326,14 +323,14 @@ mod tests {
     }
 
     #[test]
-    fn runtime_allowed_tools_shot_vs_stitch() {
+    fn runtime_allowed_tools_prose_audit_uses_body_audit() {
         let mut rt = DriveRuntime::start(1, "t");
         rt.stage = DriveStage::AuditProse;
         assert_eq!(rt.allowed_tools(), &["body_audit"]);
+        // 遗留拍态不影响白名单（整章审计统一 body_audit）。
         rt.begin_shot(1, 3);
-        assert_eq!(rt.allowed_tools(), &["drive_shot_audit"]);
-        rt.finish_shot_loop();
         assert_eq!(rt.allowed_tools(), &["body_audit"]);
+        rt.finish_shot_loop();
         assert_eq!(rt.shot_index, 0);
     }
 }

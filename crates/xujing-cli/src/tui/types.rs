@@ -254,6 +254,28 @@ pub(crate) enum UserInputPurpose {
     DriveRewriteConfirm,
 }
 
+impl UserInputPurpose {
+    /// 门闩卡片 kind 标签（供 `--gate dsh` 落盘给 DSH 判断用途）。
+    pub(crate) fn kind_label(&self) -> &'static str {
+        match self {
+            UserInputPurpose::EditorDispatch { .. } => "editor_dispatch",
+            UserInputPurpose::EditorCommitWrite { .. } => "editor_commit",
+            UserInputPurpose::EditorToolElicit { .. } => "elicit",
+            UserInputPurpose::PendingWriteback { .. } => "writeback",
+            UserInputPurpose::CraftConfirm { .. } => "craft_confirm",
+            UserInputPurpose::GlobalCraftConfirm { .. } => "global_craft_confirm",
+            UserInputPurpose::ExtractOverwrite { .. } => "extract_overwrite",
+            UserInputPurpose::StyleAudit { .. } => "style_audit",
+            UserInputPurpose::GoalPlanConfirm => "goal_plan",
+            UserInputPurpose::GoalVerifyContinue { .. } => "goal_verify",
+            UserInputPurpose::DriveBeatsGate => "drive_beats",
+            UserInputPurpose::DriveProseGate => "drive_prose",
+            UserInputPurpose::DriveClarifyGate => "drive_clarify",
+            UserInputPurpose::DriveRewriteConfirm => "drive_rewrite",
+        }
+    }
+}
+
 pub(crate) fn routing_follows_default(params: &RunParams, purpose: &str) -> bool {
     let empty = |k: &str| {
         params

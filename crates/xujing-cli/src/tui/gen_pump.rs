@@ -1,6 +1,8 @@
 //! gen_rx 非阻塞泵：流式增量 / 阶段 / 提取 / 审计 / Goal 回调。
 use super::*;
 
+use crate::gate_sink::GateSink;
+
 /// 排空当前 gen 通道；返回是否收到过消息。
 pub(crate) async fn pump_gen_msgs(
     gen_rx: &mut mpsc::UnboundedReceiver<GenMsg>,
@@ -15,6 +17,7 @@ pub(crate) async fn pump_gen_msgs(
     follow_bottom: &mut bool,
     turn: &mut u32,
     headless: bool,
+    gate_sink: Option<&GateSink>,
 ) -> bool {
 // 非阻塞收生成结果 / 流式增量 / 阶段切换 / 提取进度
 let mut got_msg = false;
@@ -78,12 +81,39 @@ while let Ok(msg) = gen_rx.try_recv() {
             response_tx,
         } => {
             if headless {
-                // 无头模式：不挂交互卡片，自动取消本次提问并继续（Goal 门闩走 GoalGateJudging）。
-                let n = request.questions.len();
-                lines.push(sys(format!(
-                    "无头模式：跳过交互提问（{n} 题），自动取消。"
-                )));
-                let _ = response_tx.send(None);
+                if let Some(sink) = gate_sink {
+                    // DSH 门闩：Tool Loop 提问（request_user_input）落盘等答案。
+                    let kind = "elicit";
+                    let objective = params
+                        .session_meta
+                        .goal
+                        .as_ref()
+                        .map(|g| g.objective.clone())
+                        .unwrap_or_default();
+                    let checklist = params
+                        .session_meta
+                        .goal
+                        .as_ref()
+                        .map(|g| g.format_checklist())
+                        .unwrap_or_default();
+                    let summary = snapshot_summary_text(params);
+                    let resp = sink
+                        .await_answer(&request, kind, &objective, &checklist, &summary)
+                        .await;
+                    if resp.is_some() {
+                        lines.push(sys("DSH 门闩〔elicit〕已作答"));
+                    } else {
+                        lines.push(sys("DSH 门闩〔elicit〕等待超时，自动取消。"));
+                    }
+                    let _ = response_tx.send(resp);
+                } else {
+                    // 无头模式：不挂交互卡片，自动取消本次提问并继续（Goal 门闩走 GoalGateJudging）。
+                    let n = request.questions.len();
+                    lines.push(sys(format!(
+                        "无头模式：跳过交互提问（{n} 题），自动取消。"
+                    )));
+                    let _ = response_tx.send(None);
+                }
                 *follow_bottom = true;
             } else if let UiMode::Generating {
                 cancel,

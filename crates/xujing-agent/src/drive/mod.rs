@@ -14,7 +14,7 @@ pub use render::{
     condense_audit_report_for_revise, render_drive_accept, render_drive_beats_audit_revise,
     render_drive_beats_gen, render_drive_beats_revise, render_drive_clarify,
     render_drive_clarify_continue, render_drive_prose_audit_revise,
-    render_drive_prose_precheck_revise, render_drive_prose_revise,
+    render_drive_prose_gen, render_drive_prose_precheck_revise, render_drive_prose_revise,
     render_drive_prose_shot_audit_revise, render_drive_prose_shot_gen,
     render_drive_prose_shot_precheck_revise, render_lock_terms_block,
 };

@@ -28,21 +28,6 @@ pub(crate) fn maybe_enter_drive_gate_after_turn(
             follow_bottom,
         );
     }
-    // 按拍循环须先分流，避免与下方 as_mut 借用冲突
-    if stage.awaits_prose_gate() && drive_ref.in_shot_loop() {
-        return handle_shot_prose_after_turn(
-            params,
-            ui_mode,
-            lines,
-            narrative,
-            tool_summaries,
-            turn,
-            tools,
-            gen_tx,
-            follow_bottom,
-            unattended,
-        );
-    }
 
     let Some(drive) = params.session_meta.drive.as_mut() else {
         return false;
@@ -176,9 +161,9 @@ pub(crate) fn maybe_enter_drive_gate_after_turn(
             if drive_beats_audit_ok(&last_audit) {
                 if unattended {
                     lines.push(sys(
-                        "Drive · 细纲审计非红 · 无人值守自动按拍写正文…",
+                        "Drive · 细纲审计非红 · 无人值守自动整章写正文…",
                     ));
-                    let _ = start_drive_shot_loop(
+                    let _ = start_drive_prose_gen(
                         params,
                         ui_mode,
                         lines,
@@ -226,7 +211,7 @@ pub(crate) fn maybe_enter_drive_gate_after_turn(
         let fix_count = drive.prose_audit_fix_count;
         persist_drive_runtime(params);
 
-        // 章级 stitch 后的 gen/revise（整章定点改）：预检 → stitch 再审 / 门闩
+        // 整章 gen/revise（定点改）：预检 → 章级 body_audit 再审 / 门闩
         if matches!(stage, DriveStage::GenProse | DriveStage::ReviseProse) {
             let prose_draft = params
                 .session_meta
@@ -265,11 +250,11 @@ pub(crate) fn maybe_enter_drive_gate_after_turn(
                 );
                 return true;
             }
-            // 拼接后默认再走 stitch 审计（人手也自动审一次）
+            // 整章生成后默认走章级 body_audit（人手也自动审一次）
             lines.push(sys(format!(
-                "Drive · 第{chapter_no}章正文就绪 · 进入章级 stitch 审计…"
+                "Drive · 第{chapter_no}章正文就绪 · 进入章级 body_audit（full）…"
             )));
-            start_drive_prose_stitch_audit(
+            start_drive_prose_audit(
                 params,
                 ui_mode,
                 lines,

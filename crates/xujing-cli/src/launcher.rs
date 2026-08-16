@@ -39,7 +39,6 @@ const ADVANCED_ROUTING: &[(&str, &str)] = &[
     ("drive_prose", "Drive 正文"),
     ("body_audit", "正文审计"),
     ("drive_beats_audit", "细纲审计"),
-    ("drive_shot_audit", "单拍审计"),
     ("outline_audit", "大纲审计"),
     ("worldbuild_audit", "建设定审计"),
     ("maintain_audit", "库维护审计"),

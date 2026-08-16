@@ -2,7 +2,8 @@
 //! 审计与改稿分轮：审计轮只调 audit tool 出建议；改稿轮由正文/细纲模型按审计改稿。
 use super::*;
 use xujing_agent::{
-    extract_lock_terms, render_drive_prose_precheck_revise, split_prose_draft,
+    condense_audit_report_for_revise, extract_lock_terms, parse_drive_ending_hook,
+    render_drive_prose_gen, render_drive_prose_precheck_revise, split_prose_draft,
     validate_beats_draft, ToolCallSummary,
 };
 use xujing_core::StateChange;
@@ -14,7 +15,6 @@ mod beats;
 mod clarify;
 mod gate;
 mod prose;
-mod shot;
 
 pub(crate) use after_turn::*;
 pub(crate) use accept::*;
@@ -22,7 +22,6 @@ pub(crate) use beats::*;
 pub(crate) use clarify::*;
 pub(crate) use gate::*;
 pub(crate) use prose::*;
-pub(crate) use shot::*;
 
 /// 从 tool_summaries 提取审计完整报告：优先审计工具摘要里带标准「总评」行的，
 /// 其次审计工具摘要里任意含【审计】的；老摘要无 tool 字段时回退到文本启发式。
@@ -146,5 +145,44 @@ pub(crate) fn drive_audit_needs_fix(last_audit: &str, _unattended: bool) -> bool
         Some(AuditLight::Yellow) => audit_yellow_has_boundary_issue(t),
         _ => false,
     }
+}
+
+/// dsh 门闩卡片附加上下文：drive 阶段 + 审计灯色 + 定点问题 + 字数。
+/// 无 drive 态返回空串（不影响其它门闩卡）。
+pub(crate) fn drive_gate_context_summary(params: &RunParams) -> String {
+    let Some(d) = params.session_meta.drive.as_ref() else {
+        return String::new();
+    };
+    let light = match audit_report_light(&d.last_audit) {
+        Some(AuditLight::Green) => "绿灯",
+        Some(AuditLight::Yellow) => "黄灯",
+        Some(AuditLight::Red) => "红灯",
+        None => "无/未审计",
+    };
+    let mut out = format!(
+        "\n[drive] 第{}章 stage={} 细纲={}字 正文={}字 审计总评：{}",
+        d.chapter_no,
+        d.stage.as_str(),
+        d.beats_draft.chars().count(),
+        d.prose_draft.chars().count(),
+        light,
+    );
+    if matches!(
+        d.stage,
+        DriveStage::WaitingModifyBeats | DriveStage::WaitingModifyProse
+    ) {
+        out.push_str(
+            "\n[drive] 上次已选「修改」但未带修改意见：请重选「修改」并在 note 逐条给定点修改意见（或改选其它选项）。",
+        );
+    }
+    if !d.last_audit.trim().is_empty() {
+        let mut fix = condense_audit_report_for_revise(&d.last_audit);
+        if fix.chars().count() > 1500 {
+            fix = fix.chars().skip(fix.chars().count() - 1500).collect();
+        }
+        out.push_str("\n[drive 审计要点]\n");
+        out.push_str(fix.trim());
+    }
+    out
 }
 
