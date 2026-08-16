@@ -767,6 +767,9 @@ mod goal_fix_tests {
         assert!(!skip_hint_matches_domain(outline_hint, NudgeDomain::Body));
         assert!(!skip_hint_matches_domain(body_hint, NudgeDomain::Outline));
         assert!(skip_hint_matches_domain(body_hint, NudgeDomain::Body));
+        // 维护域横跨所有实体类型，跳过提示全量注入
+        assert!(skip_hint_matches_domain(outline_hint, NudgeDomain::Maintain));
+        assert!(skip_hint_matches_domain(body_hint, NudgeDomain::Maintain));
         // 无法解析 entity 前缀的保留给所有域
         assert!(skip_hint_matches_domain(
             "跳过未知动作 x/upsert: ?",

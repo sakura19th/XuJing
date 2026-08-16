@@ -5897,7 +5897,7 @@ checksum = "e450f9b2ed1dff33c94c12589a87338689467b9c4f5d8a5710bd09a847d2c8a7"
 
 [[package]]
 name = "xujing-agent"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "async-trait",
  "futures",
@@ -5920,7 +5920,7 @@ dependencies = [
 
 [[package]]
 name = "xujing-assets"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "dirs",
  "tracing",
@@ -5928,7 +5928,7 @@ dependencies = [
 
 [[package]]
 name = "xujing-cli"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "aes-gcm",
  "anyhow",
@@ -5968,7 +5968,7 @@ dependencies = [
 
 [[package]]
 name = "xujing-commands"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "async-trait",
  "serde",
@@ -5979,7 +5979,7 @@ dependencies = [
 
 [[package]]
 name = "xujing-context"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "async-trait",
  "rusqlite",
@@ -5996,7 +5996,7 @@ dependencies = [
 
 [[package]]
 name = "xujing-core"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -6015,7 +6015,7 @@ dependencies = [
 
 [[package]]
 name = "xujing-craft"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "async-trait",
  "encoding_rs",
@@ -6035,7 +6035,7 @@ dependencies = [
 
 [[package]]
 name = "xujing-db"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "rusqlite",
  "serde",
@@ -6050,7 +6050,7 @@ dependencies = [
 
 [[package]]
 name = "xujing-llm"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "async-trait",
  "futures",
@@ -6065,7 +6065,7 @@ dependencies = [
 
 [[package]]
 name = "xujing-templates"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "encoding_rs",
  "minijinja",
@@ -6079,7 +6079,7 @@ dependencies = [
 
 [[package]]
 name = "xujing-web"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "anyhow",
  "axum",

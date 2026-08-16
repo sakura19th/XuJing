@@ -217,7 +217,14 @@ pub fn execute_item(goal: &ThreadGoal, item: &GoalPlanItem, snap: &DomainSnapsho
                 mode: snap.effective_audit_mode().to_string(),
             }
         }
-        CapabilityId::MaintainScan | CapabilityId::MaintainAudit => PlanStep::ForceAudit {
+        CapabilityId::MaintainScan => PlanStep::SwitchAndNudge {
+            thread: "maintain".into(),
+            domain: NudgeDomain::Maintain,
+            item_id: id,
+            audit_fix: false,
+            mode: snap.effective_audit_mode().to_string(),
+        },
+        CapabilityId::MaintainAudit => PlanStep::ForceAudit {
             tool_name: "maintain_audit".into(),
             thread: "maintain".into(),
             item_id: id,

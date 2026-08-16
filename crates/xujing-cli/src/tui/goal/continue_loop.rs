@@ -332,6 +332,7 @@ pub(crate) fn skip_hint_matches_domain(hint: &str, domain: NudgeDomain) -> bool 
         NudgeDomain::Outline | NudgeDomain::OutlineFreeze => !is_body_state,
         NudgeDomain::Body | NudgeDomain::Drive => !is_outline,
         NudgeDomain::Worldbuild => !is_outline && !is_body_state,
+        NudgeDomain::Maintain => true,
     }
 }
 

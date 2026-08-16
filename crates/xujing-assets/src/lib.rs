@@ -10,6 +10,11 @@ use std::sync::OnceLock;
 use tracing::warn;
 
 /// 资源版本随 crate 版本（workspace 版本）走，升级即重新解压。
+///
+/// ⚠️ 版本号是资源的失效键：assets 只在版本号变化时才重解压（`.complete` 幂等短路）。
+/// 因此**任何**对 templates/config/web 静态的改动，都必须同步 bump workspace 版本第三位
+/// （0.1.X → 0.1.(X+1)），否则已解压目录不覆盖、继续用旧资源。历史坑：整章写章、
+/// 维护删除等改动曾因未 bump 版本导致旧「按拍」资源残留、运行时仍走按拍。
 const ASSETS_VERSION: &str = env!("CARGO_PKG_VERSION");
 
 /// 进程内记忆化解压结果：首启只解压一次，同进程多线程并发调用由 OnceLock 串行化，

@@ -13,6 +13,7 @@ pub enum NudgeDomain {
     OutlineFreeze,
     Body,
     Drive,
+    Maintain,
 }
 
 impl NudgeDomain {
@@ -23,6 +24,7 @@ impl NudgeDomain {
             Self::OutlineFreeze => "outline_freeze",
             Self::Body => "body",
             Self::Drive => "drive",
+            Self::Maintain => "maintain",
         }
     }
 }
@@ -109,6 +111,7 @@ pub fn render_domain_nudge(
         NudgeDomain::OutlineFreeze => "goal_nudge_outline_freeze.jinja",
         NudgeDomain::Body => "goal_nudge_body.jinja",
         NudgeDomain::Drive => "goal_nudge_drive.jinja",
+        NudgeDomain::Maintain => "goal_nudge_maintain.jinja",
     };
     if let Ok(eng) = TemplateEngine::from_dir(&templates_dir(project_root)) {
         if let Ok(s) = eng.render(template, &ctx) {
@@ -135,6 +138,7 @@ pub fn render_audit_fix_nudge(
         NudgeDomain::Outline | NudgeDomain::OutlineFreeze => "大纲",
         NudgeDomain::Body => "正文",
         NudgeDomain::Drive => "Drive",
+        NudgeDomain::Maintain => "维护",
     };
     // 注入当前章正文（旧稿）：修补轮必须在此稿上定点改句，禁止整章换皮重写。
     let current_body_block = current_body
@@ -451,6 +455,9 @@ fn fallback_nudge(
                 "【编排派发 · Drive 闭环】{task_block}\n请跑完第{ch}章 drive 闭环（细纲门闩→正文门闩→采纳写库）。未采纳禁止拟写入。"
             )
         }
+        NudgeDomain::Maintain => format!(
+            "【编排派发 · 维护】{task_block}\n请按 M0–M3 推进库维护：盘点/扫描后直接输出含 action（update/delete/merge）的【本轮拟写入】…【拟写入结束】并入库；确认由编排层门闩卡片完成，禁止只出审计报告/盘点结论而不落库。"
+        ),
     }
 }
 
@@ -609,6 +616,40 @@ mod tests {
         assert!(
             nudge.contains("拟写入"),
             "missing write-back requirement: {nudge}"
+        );
+    }
+
+    #[test]
+    fn maintain_nudge_demands_write_block() {
+        let mut g = sample_goal();
+        g.objective = "清理世界库重复条目".into();
+        g.items[0].title = "盘点并删除重复设定条目".into();
+        g.items[0].capability = "maintain.scan".into();
+        g.items[0].thread = Some("maintain".into());
+        g.items[0].brief = Some("盘点后直接输出含 action:delete/update/merge 的拟写入块并入库".into());
+        let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let nudge = render_domain_nudge(
+            &root,
+            &g,
+            NudgeDomain::Maintain,
+            None,
+            Some(&g.items[0]),
+        );
+        assert!(
+            nudge.contains("【编排派发 · 维护】"),
+            "missing maintain dispatch marker: {nudge}"
+        );
+        assert!(
+            nudge.contains("拟写入") && nudge.contains("action"),
+            "maintain nudge must demand write block with action: {nudge}"
+        );
+        assert!(
+            nudge.contains("盘点并删除重复设定条目"),
+            "nudge missing item title: {nudge}"
+        );
+        assert!(
+            !nudge.contains(&g.objective),
+            "maintain nudge must not include goal objective: {nudge}"
         );
     }
 }

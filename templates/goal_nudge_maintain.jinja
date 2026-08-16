@@ -1,0 +1,8 @@
+【编排派发 · 维护】
+{% if item_task %}
+
+{{ item_task }}
+{% endif %}
+请按 M0–M3 推进库维护：先盘点/扫描定位重复、断链、空字段、占位残留，然后**直接输出**含 `action`（update / delete / merge）的完整【本轮拟写入】…【拟写入结束】并入库。删除/合并必须落到具体条目的 title 或 id，禁止停在「建议删除」口头层。
+本轮禁止只交审计报告、讨论稿、「本轮不写入」或「等你确认」。写库确认由编排层门闩卡片完成。
+白名单实体：lore_entry / character / scene / event / item / item_state / faction_state / relationship / outline_ref。禁止大改 outline_volumes / outline_chapters / outline_beats / chapters 正文。
