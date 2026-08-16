@@ -254,7 +254,10 @@ pub fn default_templates_engine() -> Option<TemplateEngine> {
     let from_manifest = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("../..")
         .join("templates");
-    TemplateEngine::from_dir(&from_manifest).ok()
+    if from_manifest.is_dir() {
+        return TemplateEngine::from_dir(&from_manifest).ok();
+    }
+    xujing_assets::templates_dir().and_then(|d| TemplateEngine::from_dir(&d).ok())
 }
 
 #[cfg(test)]

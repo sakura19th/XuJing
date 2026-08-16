@@ -1,0 +1,10 @@
+[package]
+name = "xujing-assets"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "虚静内置资源（templates / config / web 静态）内嵌与首启解压"
+
+[dependencies]
+dirs = { workspace = true }
+tracing = { workspace = true }

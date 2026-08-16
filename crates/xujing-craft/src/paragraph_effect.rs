@@ -1015,16 +1015,20 @@ fn default_templates_dir() -> Option<PathBuf> {
         .ok()
         .map(|c| c.join("templates"))
         .filter(|p| p.is_dir())
+        .or_else(xujing_assets::templates_dir)
 }
 
 fn load_factors_block() -> String {
-    let candidates = [
+    let mut candidates = vec![
         PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .join("../..")
             .join("config")
             .join("paragraph_effect_factors.json"),
         PathBuf::from("config/paragraph_effect_factors.json"),
     ];
+    if let Some(cfg) = xujing_assets::config_dir() {
+        candidates.push(cfg.join("paragraph_effect_factors.json"));
+    }
     for p in candidates {
         if let Ok(raw) = std::fs::read_to_string(&p) {
             if let Ok(v) = serde_json::from_str::<Value>(&raw) {

@@ -930,12 +930,13 @@ fn prepare_run_dir(
 
 fn default_templates_dir() -> Option<PathBuf> {
     let candidates = [
-        PathBuf::from("templates"),
-        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        Some(PathBuf::from("templates")),
+        Some(PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .join("../..")
-            .join("templates"),
+            .join("templates")),
+        xujing_assets::templates_dir(),
     ];
-    candidates.into_iter().find(|p| p.is_dir())
+    candidates.into_iter().flatten().find(|p| p.is_dir())
 }
 
 #[cfg(test)]

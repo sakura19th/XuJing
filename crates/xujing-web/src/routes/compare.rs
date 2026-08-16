@@ -3,9 +3,13 @@ use super::*;
 
 
 pub(super) fn templates_dir() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+    let from_manifest = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("../..")
-        .join("templates")
+        .join("templates");
+    if from_manifest.is_dir() {
+        return from_manifest;
+    }
+    xujing_assets::templates_dir().unwrap_or(from_manifest)
 }
 
 pub(super) fn render_compare_system(optional_user_system: Option<&str>) -> String {

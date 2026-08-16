@@ -5,6 +5,7 @@ mod config;
 mod init;
 mod input_state;
 mod instructions;
+mod launcher;
 mod llm_setup;
 mod markdown_view;
 mod paste_burst;
@@ -86,6 +87,8 @@ enum Commands {
         #[arg(long, default_value = "127.0.0.1")]
         host: String,
     },
+    /// 打开图形启动器（面向不熟悉终端的用户；无参数时默认进入）
+    Launcher,
     /// 强制清除 CLI 运行锁
     Unlock,
     /// 加密凭证管理（暂不推荐；优先在 ~/.xujing/llm.toml profiles 写 api_key）
@@ -122,7 +125,8 @@ async fn main() -> Result<()> {
         None => std::env::current_dir().context("无法读取当前工作目录")?,
     };
 
-    match cli.command.unwrap_or(Commands::Run { session: None }) {
+    match cli.command.unwrap_or(Commands::Launcher) {
+        Commands::Launcher => launcher::run_launcher().map_err(|e| anyhow::anyhow!("{e}")),
         Commands::Init { name, path } => {
             let target = path.unwrap_or(project_root);
             let project_name = name.unwrap_or_else(|| {
@@ -199,6 +203,10 @@ async fn llm_check(project_root: PathBuf) -> Result<()> {
         }
         Err(e) => bail!("llm-check 失败：{e}"),
     }
+}
+
+fn agent_config_candidates(project_root: &std::path::Path, agent_id: &str) -> Vec<PathBuf> {
+    xujing_assets::config_candidates(project_root, &format!("{agent_id}_agent.json"))
 }
 
 async fn run_session(project_root: PathBuf, resume_id: Option<String>) -> Result<()> {
@@ -441,13 +449,8 @@ async fn finish_run(
 
     let mut thread_providers: HashMap<String, Arc<dyn xujing_llm::LlmProvider>> = HashMap::new();
 
-    let mut agent_cfg = AgentConfig::load_first(&[
-        project_root.join("config").join("narrative_agent.json"),
-        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("../..")
-            .join("config")
-            .join("narrative_agent.json"),
-    ]);
+    let mut agent_cfg =
+        AgentConfig::load_first(&agent_config_candidates(&project_root, "narrative"));
     let (_, main_prov) =
         llm_setup::resolve_agent_llm(&llm, "main", &mut agent_cfg, &mut provider_cache)?;
     thread_providers.insert("main".into(), main_prov);
@@ -455,13 +458,8 @@ async fn finish_run(
         .create(agent_cfg, project_root.clone())
         .context("create narrative agent")?;
 
-    let mut wb_cfg = AgentConfig::load_first(&[
-        project_root.join("config").join("worldbuild_agent.json"),
-        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("../..")
-            .join("config")
-            .join("worldbuild_agent.json"),
-    ]);
+    let mut wb_cfg =
+        AgentConfig::load_first(&agent_config_candidates(&project_root, "worldbuild"));
     if wb_cfg.agent_id != "worldbuild" {
         wb_cfg.agent_id = "worldbuild".into();
         wb_cfg.system_prompt_template = "worldbuild_system.jinja".into();
@@ -475,13 +473,8 @@ async fn finish_run(
         .create(wb_cfg, project_root.clone())
         .context("create worldbuild agent")?;
 
-    let mut outline_cfg = AgentConfig::load_first(&[
-        project_root.join("config").join("outline_agent.json"),
-        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("../..")
-            .join("config")
-            .join("outline_agent.json"),
-    ]);
+    let mut outline_cfg =
+        AgentConfig::load_first(&agent_config_candidates(&project_root, "outline"));
     if outline_cfg.agent_id != "outline" {
         outline_cfg.agent_id = "outline".into();
         outline_cfg.system_prompt_template = "outline_system.jinja".into();
@@ -495,13 +488,8 @@ async fn finish_run(
         .create(outline_cfg, project_root.clone())
         .context("create outline agent")?;
 
-    let mut body_cfg = AgentConfig::load_first(&[
-        project_root.join("config").join("body_agent.json"),
-        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("../..")
-            .join("config")
-            .join("body_agent.json"),
-    ]);
+    let mut body_cfg =
+        AgentConfig::load_first(&agent_config_candidates(&project_root, "body"));
     if body_cfg.agent_id != "body" {
         body_cfg.agent_id = "body".into();
         body_cfg.system_prompt_template = "body_system.jinja".into();
@@ -515,13 +503,8 @@ async fn finish_run(
         .create(body_cfg, project_root.clone())
         .context("create body agent")?;
 
-    let mut maintain_cfg = AgentConfig::load_first(&[
-        project_root.join("config").join("maintain_agent.json"),
-        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("../..")
-            .join("config")
-            .join("maintain_agent.json"),
-    ]);
+    let mut maintain_cfg =
+        AgentConfig::load_first(&agent_config_candidates(&project_root, "maintain"));
     if maintain_cfg.agent_id != "maintain" {
         maintain_cfg.agent_id = "maintain".into();
         maintain_cfg.system_prompt_template = "maintain_system.jinja".into();
@@ -536,13 +519,8 @@ async fn finish_run(
         .create(maintain_cfg, project_root.clone())
         .context("create maintain agent")?;
 
-    let mut character_cfg = AgentConfig::load_first(&[
-        project_root.join("config").join("character_agent.json"),
-        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("../..")
-            .join("config")
-            .join("character_agent.json"),
-    ]);
+    let mut character_cfg =
+        AgentConfig::load_first(&agent_config_candidates(&project_root, "character"));
     if character_cfg.agent_id != "character" {
         character_cfg.agent_id = "character".into();
         character_cfg.system_prompt_template = "character_system.jinja".into();
@@ -561,13 +539,8 @@ async fn finish_run(
         .create(character_cfg, project_root.clone())
         .context("create character agent")?;
 
-    let mut shuangdian_cfg = AgentConfig::load_first(&[
-        project_root.join("config").join("shuangdian_agent.json"),
-        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("../..")
-            .join("config")
-            .join("shuangdian_agent.json"),
-    ]);
+    let mut shuangdian_cfg =
+        AgentConfig::load_first(&agent_config_candidates(&project_root, "shuangdian"));
     if shuangdian_cfg.agent_id != "shuangdian" {
         shuangdian_cfg.agent_id = "shuangdian".into();
         shuangdian_cfg.system_prompt_template = "shuangdian_system.jinja".into();
@@ -582,13 +555,8 @@ async fn finish_run(
         .create(shuangdian_cfg, project_root.clone())
         .context("create shuangdian agent")?;
 
-    let mut editor_cfg = AgentConfig::load_first(&[
-        project_root.join("config").join("editor_agent.json"),
-        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("../..")
-            .join("config")
-            .join("editor_agent.json"),
-    ]);
+    let mut editor_cfg =
+        AgentConfig::load_first(&agent_config_candidates(&project_root, "editor"));
     if editor_cfg.agent_id != "editor" {
         editor_cfg.agent_id = "editor".into();
         editor_cfg.system_prompt_template = "editor_system.jinja".into();
@@ -607,13 +575,8 @@ async fn finish_run(
         .create(editor_cfg, project_root.clone())
         .context("create editor agent")?;
 
-    let mut polish_cfg = AgentConfig::load_first(&[
-        project_root.join("config").join("polish_agent.json"),
-        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("../..")
-            .join("config")
-            .join("polish_agent.json"),
-    ]);
+    let mut polish_cfg =
+        AgentConfig::load_first(&agent_config_candidates(&project_root, "polish"));
     if polish_cfg.agent_id != "polish" {
         polish_cfg.agent_id = "polish".into();
         polish_cfg.system_prompt_template = "polish_system.jinja".into();
@@ -633,13 +596,8 @@ async fn finish_run(
         .create(polish_cfg, project_root.clone())
         .context("create polish agent")?;
 
-    let mut drive_cfg = AgentConfig::load_first(&[
-        project_root.join("config").join("drive_agent.json"),
-        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("../..")
-            .join("config")
-            .join("drive_agent.json"),
-    ]);
+    let mut drive_cfg =
+        AgentConfig::load_first(&agent_config_candidates(&project_root, "drive"));
     if drive_cfg.agent_id != "drive" {
         drive_cfg.agent_id = "drive".into();
         drive_cfg.system_prompt_template = "drive_system.jinja".into();

@@ -6,6 +6,7 @@ license.workspace = true
 description = "虚静数据层 — SQLite schema、迁移、Repository"
 
 [dependencies]
+xujing-assets = { workspace = true }
 xujing-core = { workspace = true }
 rusqlite = { workspace = true }
 serde = { workspace = true }

@@ -500,10 +500,11 @@ fn prepare_run_dir(project_root: &Path, source: &str) -> Result<PathBuf, Evoluti
 
 fn default_templates_dir() -> Option<PathBuf> {
     let candidates = [
-        PathBuf::from("templates"),
-        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../templates"),
+        Some(PathBuf::from("templates")),
+        Some(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../templates")),
+        xujing_assets::templates_dir(),
     ];
-    candidates.into_iter().find(|p| p.is_dir())
+    candidates.into_iter().flatten().find(|p| p.is_dir())
 }
 
 #[cfg(test)]

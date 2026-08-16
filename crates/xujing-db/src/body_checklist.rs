@@ -112,7 +112,7 @@ pub fn default_body_checklist() -> BodyChecklist {
 
 pub fn load_body_checklist(project_root: &Path) -> (BodyChecklist, Vec<String>) {
     let mut warnings = Vec::new();
-    let candidates = [
+    let mut candidates = vec![
         project_root.join(".xujing").join("body_checklist.json"),
         project_root.join("config").join("body_checklist.json"),
         PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -120,6 +120,9 @@ pub fn load_body_checklist(project_root: &Path) -> (BodyChecklist, Vec<String>) 
             .join("config")
             .join("body_checklist.json"),
     ];
+    if let Some(cfg) = xujing_assets::config_dir() {
+        candidates.push(cfg.join("body_checklist.json"));
+    }
     for path in &candidates {
         if path.exists() {
             match fs::read_to_string(path) {

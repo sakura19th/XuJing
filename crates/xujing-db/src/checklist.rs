@@ -181,7 +181,7 @@ pub fn default_checklist() -> WorldbuildChecklist {
 /// 近路径优先：项目 `.xujing/` → 项目 `config/` → 仓库 `config/` → 内置默认。
 pub fn load_checklist(project_root: &Path) -> (WorldbuildChecklist, Vec<String>) {
     let mut warnings = Vec::new();
-    let candidates = [
+    let mut candidates = vec![
         project_root.join(".xujing").join("worldbuild_checklist.json"),
         project_root.join("config").join("worldbuild_checklist.json"),
         PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -189,6 +189,9 @@ pub fn load_checklist(project_root: &Path) -> (WorldbuildChecklist, Vec<String>)
             .join("config")
             .join("worldbuild_checklist.json"),
     ];
+    if let Some(cfg) = xujing_assets::config_dir() {
+        candidates.push(cfg.join("worldbuild_checklist.json"));
+    }
     for path in &candidates {
         if !path.is_file() {
             continue;

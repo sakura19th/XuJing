@@ -21,7 +21,7 @@ fn templates_dir(project_root: &Path) -> PathBuf {
             return c;
         }
     }
-    project_root.join("templates")
+    xujing_assets::templates_dir().unwrap_or_else(|| project_root.join("templates"))
 }
 
 fn render_named(project_root: &Path, name: &str, ctx: &serde_json::Value, fallback: String) -> String {

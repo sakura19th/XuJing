@@ -170,13 +170,21 @@ pub fn build_router(state: AppState) -> Router {
 }
 
 pub(super) fn static_dir_path() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("static")
+    let from_manifest = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("static");
+    if from_manifest.is_dir() {
+        return from_manifest;
+    }
+    xujing_assets::static_dir().unwrap_or(from_manifest)
 }
 
 pub(super) fn repo_config_dir() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+    let from_manifest = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("../..")
-        .join("config")
+        .join("config");
+    if from_manifest.is_dir() {
+        return from_manifest;
+    }
+    xujing_assets::config_dir().unwrap_or(from_manifest)
 }
 
 #[derive(Serialize)]

@@ -44,7 +44,36 @@ flowchart LR
 
 ## 安装
 
-仓库目前以 **从源码编译** 为主。Windows 推荐用根目录的 `install.bat`（先 `cargo build --release`，再拷到 `%USERPROFILE%\.cargo\bin`，避免裸 `cargo install` 反复拉 crates.io 超时）。
+### 免编译安装（Windows，推荐给普通用户）
+
+从发布页下载 `xujing-v<版本>-windows-x64.zip`，解压即得单个 `xujing.exe`。**无需安装 Rust / Node / Visual Studio / VC++ 运行库**，解压即用。
+
+不熟悉终端的用户直接**双击 `xujing.exe`**，会打开图形启动器：在里面选/新建小说目录、配模型、一键开写作或网页，全程不用敲命令。
+
+命令行用户：
+
+```bat
+:: 建项目（就地初始化当前目录，或用 --path 指定）
+cd /d D:\我的小说
+xujing init --name 试作
+
+:: TUI 写作
+xujing run --project D:\我的小说
+
+:: Web 查看（默认 http://127.0.0.1:7878）
+xujing serve --project D:\我的小说
+
+:: 图形启动器
+xujing launcher
+```
+
+模板、配置与 Web 前端均已内嵌进 `xujing.exe`；首次运行会自动解压到 `%USERPROFILE%\.xujing\assets\`，不依赖源码目录。详见压缩包内 `安装说明.txt`。
+
+### 从源码编译（开发者）
+
+仓库同时保留源码编译方式。Windows 推荐用根目录的 `install.bat`（先 `cargo build --release`，再拷到 `%USERPROFILE%\.cargo\bin`，避免裸 `cargo install` 反复拉 crates.io 超时）。发布打包用 `package.ps1`（会静态链接 CRT，产出免运行库的单文件 `xujing.exe`）。
+
+> 图形启动器（egui）已并入 `xujing-cli`；首次构建需联网拉取 `eframe` 等依赖，国内可先配 crates.io 镜像（rsproxy/清华/中科大）再 `cargo fetch`。
 
 **Windows**
 

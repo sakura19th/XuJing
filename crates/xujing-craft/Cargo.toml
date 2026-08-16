@@ -6,6 +6,7 @@ license.workspace = true
 description = "虚静叙事技法 — 进化策略与技法库接口"
 
 [dependencies]
+xujing-assets = { workspace = true }
 xujing-core = { workspace = true }
 xujing-db = { workspace = true }
 xujing-llm = { workspace = true }

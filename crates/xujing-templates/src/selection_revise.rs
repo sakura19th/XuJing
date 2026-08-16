@@ -15,6 +15,7 @@ fn resolve_templates_dir() -> Option<PathBuf> {
         .ok()
         .map(|c| c.join("templates"))
         .filter(|p| p.is_dir())
+        .or_else(xujing_assets::templates_dir)
 }
 
 fn fallback_selection_revise(

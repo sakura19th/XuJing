@@ -11,6 +11,7 @@ members = [
     "crates/xujing-templates",
     "crates/xujing-commands",
     "crates/xujing-web",
+    "crates/xujing-assets",
 ]
 
 [workspace.package]
@@ -31,6 +32,7 @@ xujing-llm = { path = "crates/xujing-llm" }
 xujing-templates = { path = "crates/xujing-templates" }
 xujing-commands = { path = "crates/xujing-commands" }
 xujing-web = { path = "crates/xujing-web" }
+xujing-assets = { path = "crates/xujing-assets" }
 
 aes-gcm = "0.10"
 anyhow = "1"
@@ -60,3 +62,6 @@ tempfile = "3"
 unicode-width = "0.2"
 pulldown-cmark = "0.12"
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+
+eframe = "0.28"
+rfd = "0.14"

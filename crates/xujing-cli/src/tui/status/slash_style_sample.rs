@@ -101,9 +101,14 @@ async fn style_sample_gen(brief: &str, lines: &mut Vec<ChatLine>, params: &RunPa
         if in_project.is_dir() {
             in_project
         } else {
-            PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            let from_manifest = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
                 .join("../..")
-                .join("templates")
+                .join("templates");
+            if from_manifest.is_dir() {
+                from_manifest
+            } else {
+                xujing_assets::templates_dir().unwrap_or(from_manifest)
+            }
         }
     };
     let engine = match xujing_templates::TemplateEngine::from_dir(&templates_dir) {

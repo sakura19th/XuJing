@@ -143,12 +143,7 @@ pub fn load_project_instructions(project_root: &Path) -> String {
 }
 
 fn agent_config_candidates(project_root: &Path, agent_id: &str) -> Vec<PathBuf> {
-    let file = format!("{agent_id}_agent.json");
-    let repo_cfg = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../..")
-        .join("config")
-        .join(&file);
-    vec![project_root.join("config").join(&file), repo_cfg]
+    xujing_assets::config_candidates(project_root, &format!("{agent_id}_agent.json"))
 }
 
 fn templates_dir() -> Option<PathBuf> {
@@ -162,6 +157,7 @@ fn templates_dir() -> Option<PathBuf> {
         .ok()
         .map(|c| c.join("templates"))
         .filter(|p| p.is_dir())
+        .or_else(xujing_assets::templates_dir)
 }
 
 fn compare_mode_override(agent_id: &str, chapter_no: Option<u32>) -> String {

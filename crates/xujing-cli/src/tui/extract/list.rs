@@ -156,7 +156,7 @@ pub(crate) fn list_extractor_summary(params: &RunParams) -> Result<String, Strin
 }
 
 pub(crate) fn resolve_craft_types(project_root: &PathBuf) -> Vec<xujing_craft::CraftTypeDef> {
-    let candidates = [
+    let mut candidates = vec![
         project_root.join("config"),
         PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .join("../..")
@@ -166,6 +166,9 @@ pub(crate) fn resolve_craft_types(project_root: &PathBuf) -> Vec<xujing_craft::C
             .map(|c| c.join("config"))
             .unwrap_or_default(),
     ];
+    if let Some(cfg) = xujing_assets::config_dir() {
+        candidates.push(cfg);
+    }
     for dir in &candidates {
         if let Ok(types) = load_craft_types(dir) {
             return types;

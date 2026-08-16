@@ -6,6 +6,7 @@ license.workspace = true
 description = "虚静 Agent — 生命周期、工具调度、Registry"
 
 [dependencies]
+xujing-assets = { workspace = true }
 xujing-context = { workspace = true }
 xujing-core = { workspace = true }
 xujing-craft = { workspace = true }

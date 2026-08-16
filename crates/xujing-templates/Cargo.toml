@@ -6,6 +6,7 @@ license.workspace = true
 description = "虚静 minijinja 模板加载与渲染"
 
 [dependencies]
+xujing-assets = { workspace = true }
 encoding_rs = { workspace = true }
 minijinja = { workspace = true, features = ["json"] }
 serde = { workspace = true }

@@ -52,11 +52,15 @@ impl TemplateEngine {
         self.env.templates().map(|(n, _)| n.to_string()).collect()
     }
 
-    /// 便捷路径：仓库根 `templates/`（相对本 crate）。
+    /// 便捷路径：仓库根 `templates/`（相对本 crate）；缺时回退到内嵌资源解压目录。
     pub fn default_templates_path() -> PathBuf {
-        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        let from_manifest = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .join("../..")
-            .join("templates")
+            .join("templates");
+        if from_manifest.is_dir() {
+            return from_manifest;
+        }
+        xujing_assets::templates_dir().unwrap_or(from_manifest)
     }
 }
 

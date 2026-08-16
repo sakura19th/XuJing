@@ -21,10 +21,16 @@ pub(super) fn resolve_config_file(project_root: &Path, name: &str) -> PathBuf {
     if in_project.is_file() {
         return in_project;
     }
-    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+    let from_manifest = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("../..")
         .join("config")
-        .join(name)
+        .join(name);
+    if from_manifest.is_file() {
+        return from_manifest;
+    }
+    xujing_assets::config_dir()
+        .map(|c| c.join(name))
+        .unwrap_or(from_manifest)
 }
 
 pub(super) fn load_audit_checklist(project_root: &Path, filename: &str) -> Result<String, ToolError> {
@@ -62,6 +68,7 @@ pub(super) fn resolve_templates_dir() -> Option<PathBuf> {
         .ok()
         .map(|c| c.join("templates"))
         .filter(|p| p.is_dir())
+        .or_else(xujing_assets::templates_dir)
 }
 
 pub(super) fn render_audit_template(template_name: &str, ctx: &Value) -> Result<String, ToolError> {

@@ -44,7 +44,7 @@ fn templates_dir(project_root: &Path) -> std::path::PathBuf {
             return c;
         }
     }
-    project_root.join("templates")
+    xujing_assets::templates_dir().unwrap_or_else(|| project_root.join("templates"))
 }
 
 /// 组装「本项任务」提示（审计/写作派发共用）。

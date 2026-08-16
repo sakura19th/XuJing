@@ -125,10 +125,11 @@ fn resolve_config_file(project_root: Option<&Path>, name: &str) -> PathBuf {
     if from_manifest.is_file() {
         return from_manifest;
     }
-    // 安装态旁路：cwd/config
+    // 安装态旁路：cwd/config → 内嵌资源解压目录
     std::env::current_dir()
         .ok()
         .map(|c| c.join("config").join(name))
+        .or_else(|| xujing_assets::config_dir().map(|c| c.join(name)))
         .unwrap_or_else(|| PathBuf::from("config").join(name))
 }
 
@@ -143,6 +144,7 @@ fn resolve_templates_dir() -> Option<PathBuf> {
         .ok()
         .map(|c| c.join("templates"))
         .filter(|p| p.is_dir())
+        .or_else(xujing_assets::templates_dir)
 }
 
 /// 加载降 AI 规则（优先项目 config，再仓库 config）。

@@ -228,11 +228,13 @@ pub(super) fn default_templates_dir() -> Option<PathBuf> {
         .join("../..")
         .join("templates");
     [
-        from_manifest,
-        PathBuf::from("templates"),
-        PathBuf::from("../templates"),
+        Some(from_manifest),
+        Some(PathBuf::from("templates")),
+        Some(PathBuf::from("../templates")),
+        xujing_assets::templates_dir(),
     ]
     .into_iter()
+    .flatten()
     .find(|p| p.is_dir())
 }
 

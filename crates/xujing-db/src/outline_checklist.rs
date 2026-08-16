@@ -156,14 +156,18 @@ pub fn default_outline_checklist() -> OutlineChecklist {
 }
 
 fn candidate_paths(project_root: &Path) -> Vec<PathBuf> {
-    vec![
+    let mut v = vec![
         project_root.join(".xujing").join("outline_checklist.json"),
         project_root.join("config").join("outline_checklist.json"),
         PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .join("../..")
             .join("config")
             .join("outline_checklist.json"),
-    ]
+    ];
+    if let Some(cfg) = xujing_assets::config_dir() {
+        v.push(cfg.join("outline_checklist.json"));
+    }
+    v
 }
 
 pub fn load_outline_checklist(project_root: &Path) -> (OutlineChecklist, Vec<String>) {

@@ -58,6 +58,9 @@ fn resolve_default_style_path(project_root: Option<&Path>) -> PathBuf {
     std::env::current_dir()
         .ok()
         .map(|c| c.join("config").join("default_cn_web_novel_style.txt"))
+        .or_else(|| {
+            xujing_assets::config_dir().map(|c| c.join("default_cn_web_novel_style.txt"))
+        })
         .unwrap_or_else(|| PathBuf::from("config/default_cn_web_novel_style.txt"))
 }
 
@@ -122,6 +125,11 @@ fn resolve_seed_path(project_root: Option<&Path>, genre_key: &str) -> Option<Pat
         .ok()
         .map(|c| c.join("config").join(STYLE_SEEDS_DIR).join(&fname))
         .filter(|p| p.is_file())
+        .or_else(|| {
+            xujing_assets::config_dir()
+                .map(|c| c.join(STYLE_SEEDS_DIR).join(&fname))
+                .filter(|p| p.is_file())
+        })
 }
 
 /// 加载某题材文风种子正文；无文件/空返回 None。
