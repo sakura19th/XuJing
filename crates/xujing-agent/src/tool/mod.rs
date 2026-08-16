@@ -40,15 +40,16 @@ mod tests {
     #[test]
     fn global_crafts_list_parse_args_ignores_summary() {
         // summary 仅作 LLM 意图备注，绝不当搜索词：只传 summary 时 q 必须为 None
-        let (domain, q, limit) = GlobalCraftsListTool::parse_args(&serde_json::json!({
+        let (domain, q, limit, tone) = GlobalCraftsListTool::parse_args(&serde_json::json!({
             "summary": "列出全局段落效果技法目录"
         }));
         assert_eq!(domain, xujing_db::DOMAIN_PARAGRAPH_EFFECT);
         assert_eq!(q, None);
         assert_eq!(limit, 80);
+        assert_eq!(tone, None);
 
         // 同时带 q 与 summary 时，以 q 为准
-        let (_, q, _) = GlobalCraftsListTool::parse_args(&serde_json::json!({
+        let (_, q, _, _) = GlobalCraftsListTool::parse_args(&serde_json::json!({
             "domain": "paragraph_effect",
             "q": "开篇",
             "summary": "搜索开篇技法"
@@ -56,15 +57,20 @@ mod tests {
         assert_eq!(q.as_deref(), Some("开篇"));
 
         // 显式 limit 生效（上限 200）
-        let (_, _, limit) = GlobalCraftsListTool::parse_args(&serde_json::json!({
+        let (_, _, limit, _) = GlobalCraftsListTool::parse_args(&serde_json::json!({
             "limit": 200
         }));
         assert_eq!(limit, 200);
         // 超上限被 clamp 回 200
-        let (_, _, clamped) = GlobalCraftsListTool::parse_args(&serde_json::json!({
+        let (_, _, clamped, _) = GlobalCraftsListTool::parse_args(&serde_json::json!({
             "limit": 9999
         }));
         assert_eq!(clamped, 200);
+
+        let (_, _, _, tone) = GlobalCraftsListTool::parse_args(&serde_json::json!({
+            "tone": "comedy"
+        }));
+        assert_eq!(tone.as_deref(), Some("comedy"));
     }
 
     #[test]

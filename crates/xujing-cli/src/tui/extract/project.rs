@@ -232,6 +232,7 @@ pub(crate) fn start_world_reverse_extract(
                     brief,
                     existing_global_effects_summary: None,
                     focus_character: None,
+            unit_indices: None,
                     window_tokens: None,
                 },
                 &merger,
@@ -319,6 +320,7 @@ pub(crate) fn start_custom_extract(
                 brief,
                 existing_global_effects_summary: None,
                 focus_character: None,
+            unit_indices: None,
                 window_tokens: None,
             })
             .await
@@ -402,6 +404,7 @@ pub(crate) fn start_outline_extract(
                 brief,
                 existing_global_effects_summary: None,
                 focus_character: None,
+            unit_indices: None,
                 window_tokens: None,
             })
             .await
@@ -425,7 +428,9 @@ pub(crate) fn outline_extractor_for(params: &RunParams, kind: CraftExtractKind) 
         | CraftExtractKind::Worldview
         | CraftExtractKind::CharacterCase
         | CraftExtractKind::ShuangdianCase
-        | CraftExtractKind::VolumeOutline => {
+        | CraftExtractKind::VolumeOutline
+        | CraftExtractKind::WritingStyleCase
+        | CraftExtractKind::Foreshadowing => {
             unreachable!("writing_style/custom/global crafts 不应调用 outline_extractor_for")
         }
     }
@@ -503,6 +508,7 @@ pub(crate) fn start_writing_style_extract(
                     brief,
                     existing_global_effects_summary: None,
                     focus_character: None,
+            unit_indices: None,
                     window_tokens: None,
                 })
                 .await

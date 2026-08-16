@@ -266,6 +266,7 @@ pub(crate) fn start_extract_resume(
             brief: None,
             existing_global_effects_summary: None,
             focus_character: None,
+            unit_indices: None,
             window_tokens: None,
         };
         let result = if let Some(ex) = outline_ex {
@@ -307,7 +308,7 @@ pub(crate) fn start_gc_resume(
         match latest_incomplete_run_where(&params.project_root, is_global_extract_run) {
             Ok(Some(p)) => p,
             Ok(None) => {
-                lines.push(err("没有可续跑的全局技法提取记录（pe/co/wv/cc/sd/vo 均为 done 或为空）。用 /gc runs 查看。"));
+                lines.push(err("没有可续跑的全局技法提取记录（pe/co/wv/cc/sd/vo/ws/fh/all 均为 done 或为空）。用 /gc runs 查看。"));
                 return;
             }
             Err(e) => {
@@ -324,14 +325,26 @@ pub(crate) fn start_gc_resume(
             }
         }
     };
+    let run_name = run_dir
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("");
+    if run_name.starts_with("all_") {
+        start_global_all_resume(
+            run_dir,
+            ui_mode,
+            lines,
+            params,
+            gen_tx,
+            follow_bottom,
+        );
+        return;
+    }
     let kind = resolve_extract_kind_from_run(&run_dir);
     if !kind.writes_global_craft() {
         lines.push(err(format!(
             "run「{}」不是全局技法（{}）。项目技法请用 /extract resume",
-            run_dir
-                .file_name()
-                .and_then(|n| n.to_str())
-                .unwrap_or("?"),
+            run_name,
             kind.label()
         )));
         return;
@@ -379,6 +392,8 @@ pub(crate) fn start_global_kind_resume(
         CraftExtractKind::CharacterCase => xujing_db::DOMAIN_CHARACTER_CASE,
         CraftExtractKind::ShuangdianCase => xujing_db::DOMAIN_SHUANGDIAN,
         CraftExtractKind::VolumeOutline => xujing_db::DOMAIN_VOLUME_OUTLINE,
+        CraftExtractKind::WritingStyleCase => xujing_db::DOMAIN_WRITING_STYLE,
+        CraftExtractKind::Foreshadowing => xujing_db::DOMAIN_FORESHADOWING,
         _ => xujing_db::DOMAIN_PARAGRAPH_EFFECT,
     };
     let cancel = Arc::new(AtomicBool::new(false));
@@ -404,6 +419,8 @@ pub(crate) fn start_global_kind_resume(
     let cc = params.character_case_extractor.clone();
     let sdc = params.shuangdian_gc_extractor.clone();
     let vo = params.volume_outline_extractor.clone();
+    let wsg = params.writing_style_gc_extractor.clone();
+    let fh = params.foreshadowing_extractor.clone();
 
     let catalog = match open_global_crafts_db() {
         Ok(conn) => {
@@ -453,6 +470,7 @@ pub(crate) fn start_global_kind_resume(
             brief: None,
             existing_global_effects_summary: Some(catalog),
             focus_character: None,
+            unit_indices: None,
             window_tokens: Some(window_tokens),
         };
         let result = match kind {
@@ -470,6 +488,12 @@ pub(crate) fn start_global_kind_resume(
             }
             CraftExtractKind::VolumeOutline => {
                 vo.resume_run(input, run_dir).await.map_err(|e| e.to_string())
+            }
+            CraftExtractKind::WritingStyleCase => {
+                wsg.resume_run(input, run_dir).await.map_err(|e| e.to_string())
+            }
+            CraftExtractKind::Foreshadowing => {
+                fh.resume_run(input, run_dir).await.map_err(|e| e.to_string())
             }
             _ => pe.resume_run(input, run_dir).await.map_err(|e| e.to_string()),
         };

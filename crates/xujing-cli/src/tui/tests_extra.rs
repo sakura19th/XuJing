@@ -335,10 +335,18 @@ mod audit_waiting_tests {
 mod extract_strip_tests {
     use super::{
         parse_extract_run_args, parse_gc_run_args, strip_extract_max_chunks, strip_gc_slice_flags,
+        GcRunTarget,
     };
     use xujing_craft::ExtractUnitMode;
     use xujing_core::CraftExtractKind;
     use xujing_craft::ExtractSlice;
+
+    fn domain_of(t: GcRunTarget) -> CraftExtractKind {
+        match t {
+            GcRunTarget::Domain(k) => k,
+            GcRunTarget::All => panic!("expected domain"),
+        }
+    }
 
     #[test]
     fn strips_chunks_chapters_brief() {
@@ -437,67 +445,100 @@ mod extract_strip_tests {
 
         assert!(strip_gc_slice_flags("f.txt --chapter --chunk").is_err());
 
-        let (kind, file, unit, max_c, max_ch, focus) =
+        let (target, file, unit, max_c, max_ch, focus, parallel) =
             parse_gc_run_args("pe book.txt --chapter=1").unwrap();
-        assert_eq!(kind, CraftExtractKind::ParagraphEffect);
+        assert_eq!(domain_of(target), CraftExtractKind::ParagraphEffect);
         assert_eq!(file, "book.txt");
         assert_eq!(unit, ExtractUnitMode::Chapter);
         assert_eq!(max_ch, Some(ExtractSlice::first(1)));
         assert!(max_c.is_none());
         assert!(focus.is_none());
+        assert!(!parallel);
 
         // 中文文件名 + 裸 --chunk / --chunks（截图复现）
-        let (k, f, u, c, ch, _) =
+        let (k, f, u, c, ch, _, _) =
             parse_gc_run_args("wv 诡秘之主.txt --chunk").unwrap();
-        assert_eq!(k, CraftExtractKind::Worldview);
+        assert_eq!(domain_of(k), CraftExtractKind::Worldview);
         assert_eq!(f, "诡秘之主.txt");
         assert_eq!(u, ExtractUnitMode::TokenChunk);
         assert!(c.is_none());
         assert!(ch.is_none());
 
-        let (k2, f2, u2, _, _, _) =
+        let (k2, f2, u2, _, _, _, _) =
             parse_gc_run_args("wv 诡秘之主.txt --chunks").unwrap();
-        assert_eq!(k2, CraftExtractKind::Worldview);
+        assert_eq!(domain_of(k2), CraftExtractKind::Worldview);
         assert_eq!(f2, "诡秘之主.txt");
         assert_eq!(u2, ExtractUnitMode::TokenChunk);
 
-        let (k3, f3, u3, _, _, _) =
+        let (k3, f3, u3, _, _, _, _) =
             parse_gc_run_args("wv 诡秘之主.txt--chunk").unwrap();
-        assert_eq!(k3, CraftExtractKind::Worldview);
+        assert_eq!(domain_of(k3), CraftExtractKind::Worldview);
         assert_eq!(f3, "诡秘之主.txt");
         assert_eq!(u3, ExtractUnitMode::TokenChunk);
 
         // 人物案例 + 聚焦角色
-        let (k4, f4, u4, _, _, focus4) =
+        let (k4, f4, u4, _, _, focus4, _) =
             parse_gc_run_args("cc 修仙.txt --character 张羽").unwrap();
-        assert_eq!(k4, CraftExtractKind::CharacterCase);
+        assert_eq!(domain_of(k4), CraftExtractKind::CharacterCase);
         assert_eq!(f4, "修仙.txt");
         assert_eq!(u4, ExtractUnitMode::Chapter);
         assert_eq!(focus4.as_deref(), Some("张羽"));
 
-        let (k5, f5, _, _, _, focus5) =
+        let (k5, f5, _, _, _, focus5, _) =
             parse_gc_run_args("cc 修仙.txt --character=李四").unwrap();
-        assert_eq!(k5, CraftExtractKind::CharacterCase);
+        assert_eq!(domain_of(k5), CraftExtractKind::CharacterCase);
         assert_eq!(f5, "修仙.txt");
         assert_eq!(focus5.as_deref(), Some("李四"));
 
         // --character 与切片可并存
-        let (k6, f6, u6, _, _, focus6) =
+        let (k6, f6, u6, _, _, focus6, _) =
             parse_gc_run_args("cc 修仙.txt --character 王五 --chapters=1-3").unwrap();
-        assert_eq!(k6, CraftExtractKind::CharacterCase);
+        assert_eq!(domain_of(k6), CraftExtractKind::CharacterCase);
         assert_eq!(f6, "修仙.txt");
         assert_eq!(u6, ExtractUnitMode::Chapter);
         assert_eq!(focus6.as_deref(), Some("王五"));
 
         // 卷纲技法别名 vo / 卷纲
-        let (k7, f7, u7, _, _, _) = parse_gc_run_args("vo 遮天.txt --chunk").unwrap();
-        assert_eq!(k7, CraftExtractKind::VolumeOutline);
+        let (k7, f7, u7, _, _, _, _) = parse_gc_run_args("vo 遮天.txt --chunk").unwrap();
+        assert_eq!(domain_of(k7), CraftExtractKind::VolumeOutline);
         assert_eq!(f7, "遮天.txt");
         assert_eq!(u7, ExtractUnitMode::TokenChunk);
 
-        let (k8, f8, _, _, _, _) = parse_gc_run_args("卷纲 遮天.txt").unwrap();
-        assert_eq!(k8, CraftExtractKind::VolumeOutline);
+        let (k8, f8, _, _, _, _, _) = parse_gc_run_args("卷纲 遮天.txt").unwrap();
+        assert_eq!(domain_of(k8), CraftExtractKind::VolumeOutline);
         assert_eq!(f8, "遮天.txt");
+
+        // 文风技法 / 伏笔技法
+        let (k9, f9, _, _, _, _, _) = parse_gc_run_args("ws 凡人.txt --chunk").unwrap();
+        assert_eq!(domain_of(k9), CraftExtractKind::WritingStyleCase);
+        assert_eq!(f9, "凡人.txt");
+
+        let (k10, f10, _, _, _, _, _) = parse_gc_run_args("文风 凡人.txt").unwrap();
+        assert_eq!(domain_of(k10), CraftExtractKind::WritingStyleCase);
+        assert_eq!(f10, "凡人.txt");
+
+        let (k11, f11, u11, _, _, _, _) = parse_gc_run_args("fh 遮天.txt --chapter").unwrap();
+        assert_eq!(domain_of(k11), CraftExtractKind::Foreshadowing);
+        assert_eq!(f11, "遮天.txt");
+        assert_eq!(u11, ExtractUnitMode::Chapter);
+
+        let (k12, f12, _, _, _, _, _) = parse_gc_run_args("伏笔 遮天.txt").unwrap();
+        assert_eq!(domain_of(k12), CraftExtractKind::Foreshadowing);
+        assert_eq!(f12, "遮天.txt");
+
+        // 全量：默认 chunk；--parallel
+        let (t_all, f_all, u_all, _, _, _, p_all) =
+            parse_gc_run_args("all 凡人.txt --parallel").unwrap();
+        assert_eq!(t_all, GcRunTarget::All);
+        assert_eq!(f_all, "凡人.txt");
+        assert_eq!(u_all, ExtractUnitMode::TokenChunk);
+        assert!(p_all);
+
+        let (t_all2, _, u_all2, _, _, _, p2) =
+            parse_gc_run_args("全部 book.txt --chapter").unwrap();
+        assert_eq!(t_all2, GcRunTarget::All);
+        assert_eq!(u_all2, ExtractUnitMode::Chapter);
+        assert!(!p2);
     }
 }
 

@@ -28,14 +28,15 @@ use xujing_db::{
     is_editable_table, list_user_tables, open_global_crafts_db, query_table_page,
     table_row_key_column, update_row, CraftsBundle, GcEffectPatch, GcMergePatch, GcVariantInput,
     GcVariantPatch, GlobalCraftsRepo, ProjectRepo, DOMAIN_CHARACTER_CASE, DOMAIN_CHAPTER_OUTLINE,
-    DOMAIN_PARAGRAPH_EFFECT, DOMAIN_SHUANGDIAN, DOMAIN_VOLUME_OUTLINE, DOMAIN_WORLDVIEW,
-    EDITABLE_TABLES, GLOBAL_CATALOG_FULL_LIMIT,
+    DOMAIN_FORESHADOWING, DOMAIN_PARAGRAPH_EFFECT, DOMAIN_SHUANGDIAN, DOMAIN_VOLUME_OUTLINE,
+    DOMAIN_WORLDVIEW, DOMAIN_WRITING_STYLE, EDITABLE_TABLES, GLOBAL_CATALOG_FULL_LIMIT,
 };
 use xujing_craft::{
     default_templates_engine, has_fallback_degraded, list_extractor_novels,
-    propose_effects_merge, ChapterOutlineExtractor, CharacterCaseExtractor, EvolutionInput,
-    ExtractProgress, ExtractSlice, ParagraphEffectExtractor, ShuangdianGcExtractor, StageLlm,
-    VolumeOutlineExtractor, WorldviewExtractor,
+    propose_effects_merge, run_global_all, ChapterOutlineExtractor, CharacterCaseExtractor,
+    EvolutionInput, ExtractProgress, ExtractSlice, ForeshadowingExtractor, GcAllExtractors,
+    GcAllOpts, ParagraphEffectExtractor, ShuangdianGcExtractor, StageLlm, VolumeOutlineExtractor,
+    WorldviewExtractor, WritingStyleGcExtractor,
 };
 use std::sync::atomic::AtomicBool;
 use std::sync::Arc;

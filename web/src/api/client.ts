@@ -239,6 +239,7 @@ export const api = {
     chunks?: string;
     kind?: string;
     character?: string;
+    parallel?: boolean;
   }) =>
     request<{ job_id: string }>("/api/global-crafts/extract", {
       method: "POST",

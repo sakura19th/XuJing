@@ -34,6 +34,8 @@ pub(crate) fn start_global_domain_extract(
         CraftExtractKind::CharacterCase => xujing_db::DOMAIN_CHARACTER_CASE,
         CraftExtractKind::ShuangdianCase => xujing_db::DOMAIN_SHUANGDIAN,
         CraftExtractKind::VolumeOutline => xujing_db::DOMAIN_VOLUME_OUTLINE,
+        CraftExtractKind::WritingStyleCase => xujing_db::DOMAIN_WRITING_STYLE,
+        CraftExtractKind::Foreshadowing => xujing_db::DOMAIN_FORESHADOWING,
         _ => xujing_db::DOMAIN_PARAGRAPH_EFFECT,
     };
     let catalog = match open_global_crafts_db() {
@@ -75,6 +77,8 @@ pub(crate) fn start_global_domain_extract(
     let cc = params.character_case_extractor.clone();
     let sdc = params.shuangdian_gc_extractor.clone();
     let vo = params.volume_outline_extractor.clone();
+    let wsg = params.writing_style_gc_extractor.clone();
+    let fh = params.foreshadowing_extractor.clone();
 
     tokio::spawn(async move {
         let forward = tokio::spawn(async move {
@@ -105,6 +109,7 @@ pub(crate) fn start_global_domain_extract(
             brief: None,
             existing_global_effects_summary: Some(catalog),
             focus_character,
+            unit_indices: None,
             window_tokens: Some(window_tokens),
         };
         let result = match kind {
@@ -118,6 +123,12 @@ pub(crate) fn start_global_domain_extract(
             }
             CraftExtractKind::VolumeOutline => {
                 vo.run_full(input).await.map_err(|e| e.to_string())
+            }
+            CraftExtractKind::WritingStyleCase => {
+                wsg.run_full(input).await.map_err(|e| e.to_string())
+            }
+            CraftExtractKind::Foreshadowing => {
+                fh.run_full(input).await.map_err(|e| e.to_string())
             }
             _ => pe.run_full(input).await.map_err(|e| e.to_string()),
         };
@@ -197,50 +208,102 @@ pub(crate) fn strip_gc_character_flag(rest: &str) -> Result<(String, Option<Stri
 }
 
 /// `/gc` 语境 kind 解析：`sd`/`爽点` 映射全局爽点技法卡（项目级 `/extract run shuangdian` 不动），
+/// `ws`/`文风`/`writing_style` 映射全局文风技法卡（项目级 `/extract run writing_style` 不动），
 /// `sdc`/`shuangdian_case`/`爽点技法` 亦映射；其余走 `CraftExtractKind::parse`。
+/// 注意：`all`/`全部`/`全量` **不**由此返回（见 `parse_gc_run_args`）。
 pub(crate) fn parse_gc_kind(s: &str) -> Option<CraftExtractKind> {
     match s.trim().to_lowercase().as_str() {
+        "all" | "全部" | "全量" => None,
         "sd" | "爽点" | "sdc" | "shuangdian_case" | "爽点技法" => {
             Some(CraftExtractKind::ShuangdianCase)
         }
+        "ws" | "style" | "writing_style" | "文风" | "wsg" | "文风技法" | "writing_style_case" => {
+            Some(CraftExtractKind::WritingStyleCase)
+        }
+        "fh" | "foreshadowing" | "伏笔" | "伏笔技法" => Some(CraftExtractKind::Foreshadowing),
         other => CraftExtractKind::parse(other),
     }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum GcRunTarget {
+    Domain(CraftExtractKind),
+    All,
+}
+
+pub(crate) fn is_gc_all_token(s: &str) -> bool {
+    matches!(s.trim().to_lowercase().as_str(), "all" | "全部" | "全量")
+}
+
+/// 剥离 `--parallel`（仅 `/gc run all` 有意义）。
+pub(crate) fn strip_gc_parallel_flag(rest: &str) -> (String, bool) {
+    let mut parallel = false;
+    let mut kept = Vec::new();
+    let chars: Vec<char> = rest.chars().collect();
+    let mut i = 0;
+    while i < chars.len() {
+        while i < chars.len() && chars[i].is_whitespace() {
+            i += 1;
+        }
+        if i >= chars.len() {
+            break;
+        }
+        let (token, next) = read_extract_token(&chars, i);
+        i = next;
+        if token.is_empty() {
+            continue;
+        }
+        let lower = normalize_cli_flag_token(&token);
+        if lower == "--parallel" || lower == "-j" {
+            parallel = true;
+            continue;
+        }
+        kept.push(token);
+    }
+    (kept.join(" "), parallel)
 }
 
 pub(crate) fn parse_gc_run_args(
     rest: &str,
 ) -> Result<
     (
-        CraftExtractKind,
+        GcRunTarget,
         String,
         ExtractUnitMode,
         Option<ExtractSlice>,
         Option<ExtractSlice>,
         Option<String>,
+        bool,
     ),
     String,
 > {
+    let (rest, parallel) = strip_gc_parallel_flag(rest.trim());
     let (rest, focus_character) = strip_gc_character_flag(rest.trim())?;
     let (rest, mode1, mut max_chunks, mut max_chapters) = strip_gc_slice_flags(rest.trim())?;
     if rest.is_empty() {
         let unit = mode1.unwrap_or(ExtractUnitMode::Chapter);
         return Ok((
-            CraftExtractKind::ParagraphEffect,
+            GcRunTarget::Domain(CraftExtractKind::ParagraphEffect),
             String::new(),
             unit,
             max_chunks,
             max_chapters,
             focus_character,
+            parallel,
         ));
     }
     let mut parts = rest.splitn(2, char::is_whitespace);
     let first = parts.next().unwrap_or("").trim();
     let second = parts.next().unwrap_or("").trim();
+    let is_all = is_gc_all_token(first)
+        && !first.contains('/')
+        && !first.contains('\\')
+        && !first.contains('.');
     let looks_like_kind = !first.is_empty()
         && !first.contains('/')
         && !first.contains('\\')
         && !first.contains('.')
-        && parse_gc_kind(first).is_some();
+        && (is_all || parse_gc_kind(first).is_some());
     let file_raw = if looks_like_kind {
         second.to_string()
     } else {
@@ -248,7 +311,13 @@ pub(crate) fn parse_gc_run_args(
     };
     // 二次剥离：防止旗标残留在文件名（旧粘贴/异常空格）
     let (file, mode2, chunks2, chapters2) = strip_gc_slice_flags(file_raw.trim())?;
-    let extract_unit = merge_gc_modes(mode1, mode2)?;
+    let (file, parallel2) = strip_gc_parallel_flag(file.trim());
+    let parallel = parallel || parallel2;
+    let extract_unit = if is_all {
+        merge_gc_modes_all(mode1, mode2)?
+    } else {
+        merge_gc_modes(mode1, mode2)?
+    };
     if chunks2.is_some() {
         max_chunks = chunks2;
         max_chapters = None;
@@ -258,30 +327,58 @@ pub(crate) fn parse_gc_run_args(
         max_chunks = None;
     }
     if looks_like_kind {
+        if is_all {
+            return Ok((
+                GcRunTarget::All,
+                file,
+                extract_unit,
+                max_chunks,
+                max_chapters,
+                focus_character,
+                parallel,
+            ));
+        }
         let kind = parse_gc_kind(first).unwrap();
         if !kind.writes_global_craft() {
             return Err(format!(
-                "「{}」是项目技法，请用 /extract run；/gc 仅支持 pe|co|wv|cc|sd|vo",
+                "「{}」是项目技法，请用 /extract run；/gc 仅支持 pe|co|wv|cc|sd|vo|ws|fh|all",
                 kind.label()
             ));
         }
         return Ok((
-            kind,
+            GcRunTarget::Domain(kind),
             file,
             extract_unit,
             max_chunks,
             max_chapters,
             focus_character,
+            parallel,
         ));
     }
     Ok((
-        CraftExtractKind::ParagraphEffect,
+        GcRunTarget::Domain(CraftExtractKind::ParagraphEffect),
         file,
         extract_unit,
         max_chunks,
         max_chapters,
         focus_character,
+        parallel,
     ))
+}
+
+/// 全量默认 TokenChunk；显式 --chapter/--chunk 仍尊重。
+pub(crate) fn merge_gc_modes_all(
+    a: Option<ExtractUnitMode>,
+    b: Option<ExtractUnitMode>,
+) -> Result<ExtractUnitMode, String> {
+    match (a, b) {
+        (Some(ExtractUnitMode::TokenChunk), Some(ExtractUnitMode::Chapter))
+        | (Some(ExtractUnitMode::Chapter), Some(ExtractUnitMode::TokenChunk)) => Err(
+            "--chunk 与 --chapter 互斥：二选一（按 token 装箱 / 按章）".into(),
+        ),
+        (Some(u), _) | (_, Some(u)) => Ok(u),
+        (None, None) => Ok(ExtractUnitMode::TokenChunk),
+    }
 }
 
 pub(crate) fn merge_gc_modes(

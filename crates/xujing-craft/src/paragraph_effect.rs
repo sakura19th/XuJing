@@ -152,6 +152,7 @@ impl ParagraphEffectExtractor {
             extract_unit: crate::ExtractUnitMode::Chapter,
             chunk_tokens: None,
             focus_character: None,
+            unit_indices: None,
             window_tokens: None,
         });
 
@@ -311,6 +312,12 @@ impl ParagraphEffectExtractor {
 
             if done_chapters.contains(&chapter_no) {
                 continue;
+            }
+
+            if let Some(ref idxs) = input.unit_indices {
+                if !idxs.contains(&ci) {
+                    continue;
+                }
             }
 
             if ch.text.trim().is_empty() {
@@ -1295,6 +1302,7 @@ mod tests {
                 extract_unit: crate::ExtractUnitMode::Chapter,
                 chunk_tokens: None,
                 focus_character: None,
+                unit_indices: None,
                 window_tokens: None,
             },
         )

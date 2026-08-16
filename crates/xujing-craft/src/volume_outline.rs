@@ -130,6 +130,7 @@ impl VolumeOutlineExtractor {
             extract_unit: crate::ExtractUnitMode::Chapter,
             chunk_tokens: None,
             focus_character: None,
+            unit_indices: None,
             window_tokens: None,
         });
         let path_str = input
@@ -988,6 +989,7 @@ mod tests {
             brief: None,
             existing_global_effects_summary: None,
             focus_character: None,
+            unit_indices: None,
             window_tokens: None,
         }
     }

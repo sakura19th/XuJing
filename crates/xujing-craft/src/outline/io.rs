@@ -263,6 +263,13 @@ pub fn resolve_extract_kind_from_run(run_dir: &Path) -> CraftExtractKind {
         CraftExtractKind::ShuangdianCase
     } else if name.starts_with("vo_") || name.contains("volume_outline") {
         CraftExtractKind::VolumeOutline
+    } else if name.starts_with("wsg_") || name.contains("writing_style_case") {
+        CraftExtractKind::WritingStyleCase
+    } else if name.starts_with("fh_") || name.contains("foreshadowing") {
+        CraftExtractKind::Foreshadowing
+    } else if name.starts_with("all_") {
+        // 全量父 run：无对应 CraftExtractKind；调用方应先按前缀分流
+        CraftExtractKind::ParagraphEffect
     } else if name.contains("outline_master") {
         CraftExtractKind::OutlineMaster
     } else if name.contains("outline_volume_chapter") {

@@ -32,7 +32,7 @@
 你处于人物（character）线程。目标：完整创建或修改角色卡，并维护人物关系；确认后写入库。
 可见输出须**先**【技法】自检块，再含人物设计对话与人物卡草案。禁止输出 JSON、SQL、小说正文。
 不确定字段先 db_query scope=schema；不确定已有角色先查 characters。写库只走拟写入块。
-**技法选型（强制，全局技法优先）**：定类型/填卡前，先 `global_crafts_list`（domain=character_case，**禁止 q**，limit=200）拉类型化角色卡目录，再点名 `global_crafts_get`（单次 1～8 条）对照 archetype / traits / development 阶段选型补全人物卡；需要时可参考 `worldview`。其余写作技法（项目 crafts_* 等）一律辅助。禁止未 list 猜名 get；禁止照搬专名；库空可跳过。
+**技法选型（强制，全局技法优先）**：定类型/填卡前，先 `global_crafts_list`（domain=character_case，**禁止 q**，limit=200）拉类型化角色卡目录，再点名 `global_crafts_get`（单次 1～8 条）对照 archetype / traits / development 阶段选型补全人物卡；需要时可参考 `worldview`。其余写作技法（项目 crafts_* 等）一律辅助。禁止未 list 猜名 get；禁止照搬专名；**`tone_fit=mismatch` 禁止当主参考**；库空或零 match 可跳过。
 
 {% include "plain_reader_level.jinja" %}
 description 等读者向字段须浅显（小学生可读）；人物内在可以深刻，表露摘要用白话。

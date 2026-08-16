@@ -388,6 +388,7 @@ mod tests {
                 brief: None,
                 existing_global_effects_summary: None,
                 focus_character: None,
+            unit_indices: None,
                 window_tokens: None,
             })
             .await

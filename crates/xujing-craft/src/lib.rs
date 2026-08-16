@@ -5,6 +5,7 @@ mod chapter_outline;
 mod character_case;
 mod chunk;
 mod custom;
+mod gc_all;
 mod gc_meta;
 mod global_merge;
 mod outline;
@@ -13,9 +14,11 @@ mod registry;
 mod reverse;
 mod shuangdian_case;
 mod strategy;
+mod foreshadowing;
 mod volume_outline;
 mod worldview;
 mod writing_style;
+mod writing_style_case;
 
 pub use checkpoint::{
     infer_stage, invalidate_from, latest_incomplete_run, latest_incomplete_run_where,
@@ -55,6 +58,12 @@ pub use strategy::{
     emit_progress, stream_collect, CraftTypeDef, EvolutionError, EvolutionInput, EvolutionStrategy,
     ExtractProgress, ExtractUnitMode, NoopEvolution, StageLlm,
 };
+pub use foreshadowing::ForeshadowingExtractor;
+pub use gc_all::{
+    load_all_checkpoint, resume_global_all, run_global_all, BestCasePicks, CharacterRoster,
+    GcAllCheckpoint, GcAllDomainResult, GcAllDomainStatus, GcAllExtractors, GcAllOpts, GcAllResult,
+    GC_ALL_DOMAIN_ORDER,
+};
 pub use volume_outline::VolumeOutlineExtractor;
 pub use worldview::{worldview_effect_from_pool, WorldviewExtractor};
 pub use writing_style::{
@@ -65,6 +74,7 @@ pub use writing_style::{
     StyleAuditReport, WritingStyleExtractResult, WritingStyleExtractor, MAX_AUDIT_REVISE_ROUNDS,
     MAX_IMPORT_BYTES,
 };
+pub use writing_style_case::WritingStyleGcExtractor;
 
 /// 兼容旧名。
 pub type NovelImport = WritingStyleExtractor;

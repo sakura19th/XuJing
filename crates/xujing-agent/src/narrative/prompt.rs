@@ -22,10 +22,10 @@ pub(super) fn tools_guidance_block(config: &AgentConfig) -> String {
             }
             "craft_lookup" => "- craft_lookup：查询**项目**叙事技法库（world.db 的 crafts_*；按关键词/类型检索）。",
             "global_crafts_list" => {
-                "- global_crafts_list：列出本机全局技法库目录（~/.xujing/global_crafts.db；仅名称/摘要）。domain 可选：paragraph_effect（段效，默认）、chapter_outline（章纲）、worldview（世界观）、character_case（人物案例）、shuangdian（爽点）、volume_outline（卷纲）。**本机全局技法六类 = 首要写作参考**，生成前优先调用。**强制**：首次 list 禁止传 q，须 `limit=200` 拉满目录；从返回 items 里挑短名单。禁止用带 q 的 list 代替翻目录。q 仅当目录已见且用户明确要求按关键词收窄时才可用。"
+                "- global_crafts_list：列出本机全局技法库目录（~/.xujing/global_crafts.db；名称/摘要/tone_fit）。domain 可选：paragraph_effect（段效，默认）、chapter_outline（章纲）、worldview（世界观）、character_case（人物案例）、shuangdian（爽点）、volume_outline（卷纲）、writing_style（文风九维指纹）、foreshadowing（伏笔节奏）。**本机全局技法八类 = 首要写作参考**，生成前优先调用。**强制**：首次 list 禁止传 q，须 `limit=200` 拉满目录；从返回 items 里挑短名单。items 含 `tone_fit`（match/weak/mismatch）：**mismatch 禁止当主卡**；零 match 可跳过写「未引用」，禁止拿跑调卡硬顶。禁止用带 q 的 list 代替翻目录。q 仅当目录已见且用户明确要求按关键词收窄时才可用。tone 一般不必传（从 premise 自动推断）。"
             }
             "global_crafts_get" => {
-                "- global_crafts_get：按 ids/names 读完整效果卡与 variants（含 structure），并返回各卡 profile 结构化参考（世界观骨架/角色池/爽点参数/卷结构卡等）。单次合计 1～8 条；一次可多读几张类似卡（同族/同类型）对照选型，上限内尽量给全。须先完成无 q 的全目录 list，再从目录点名 get；禁止未 list 就猜名 get。每场景选定 1 张主卡 structure，可按需再选 1~3 张辅卡组合局部手法（开场/收尾/某 beat/节奏密度）；下一场景可继续从已见目录点名 get。profile 仅作结构/节奏参考，禁止照抄专名或原文；库空可跳过。"
+                "- global_crafts_get：按 ids/names 读完整效果卡与 variants（含 structure），并返回各卡 profile 结构化参考（世界观骨架/角色池/爽点参数/卷结构卡/文风九维/伏笔节奏等）。单次合计 1～8 条；一次可多读几张类似卡（同族/同类型）对照选型，上限内尽量给全。须先完成无 q 的全目录 list，再从目录点名 get；禁止未 list 就猜名 get。每场景选定 1 张主卡 structure（须 tone_fit≠mismatch），可按需再选 1~3 张辅卡组合局部手法（开场/收尾/某 beat/节奏密度）；下一场景可继续从已见目录点名 get。profile 仅作结构/节奏参考，禁止照抄专名或原文；库空或零 match 可跳过。"
             }
             "generate_earth_names" => {
                 "- generate_earth_names：生成本地地球人名。locale=zh_CN|en_US|ja_JP|ko_KR|fr_FR|de_DE|ru_RU|es_ES；gender=any|male|female；count=1..=20；exclude=已有名数组。外语先出原文再音译中文；拟写入 name 用返回的 zh，原文可写 aliases。凡地球/现实语种人名必须先调本工具；架空/异界名勿调。"

@@ -28,12 +28,15 @@ pub(super) struct GlobalExtractStartBody {
     chapters: Option<String>,
     #[serde(default)]
     chunks: Option<String>,
-    /// paragraph_effect | chapter_outline | worldview | character_case | shuangdian | volume_outline（默认 paragraph_effect）
+    /// paragraph_effect | chapter_outline | worldview | character_case | shuangdian | volume_outline | writing_style | foreshadowing | all（默认 paragraph_effect）
     #[serde(default)]
     kind: Option<String>,
     /// 人物案例聚焦角色（可选）。
     #[serde(default)]
     character: Option<String>,
+    /// `/gc run all --parallel`：域级并行。
+    #[serde(default)]
+    parallel: Option<bool>,
 }
 
 pub(super) fn progress_label(p: &ExtractProgress) -> String {
@@ -103,7 +106,18 @@ pub(super) async fn api_global_extract_start(
             (xujing_craft::ExtractUnitMode::TokenChunk, None, Some(slice))
         }
     } else {
-        (xujing_craft::ExtractUnitMode::Chapter, None, None)
+        // 全量默认 chunk；单域默认按章
+        let kind_peek = body
+            .kind
+            .as_deref()
+            .unwrap_or("")
+            .trim()
+            .to_lowercase();
+        if matches!(kind_peek.as_str(), "all" | "全部" | "全量") {
+            (xujing_craft::ExtractUnitMode::TokenChunk, None, None)
+        } else {
+            (xujing_craft::ExtractUnitMode::Chapter, None, None)
+        }
     };
 
     let cfg = load_config(&state.project_root).unwrap_or_else(|_| AppConfig::default());
@@ -147,7 +161,11 @@ pub(super) async fn api_global_extract_start(
         .unwrap_or("paragraph_effect")
         .trim()
         .to_lowercase();
-    let (domain, _kind_label) = match kind_raw.as_str() {
+    let is_all = matches!(kind_raw.as_str(), "all" | "全部" | "全量");
+    let (domain, _kind_label) = if is_all {
+        (DOMAIN_PARAGRAPH_EFFECT, "全量")
+    } else {
+        match kind_raw.as_str() {
         "" | "paragraph_effect" | "pe" | "段效" | "段落效果" => {
             (DOMAIN_PARAGRAPH_EFFECT, "段落效果")
         }
@@ -158,12 +176,17 @@ pub(super) async fn api_global_extract_start(
             (DOMAIN_SHUANGDIAN, "爽点技法")
         }
         "volume_outline" | "vo" | "卷纲" | "卷纲技法" => (DOMAIN_VOLUME_OUTLINE, "卷纲技法"),
+        "writing_style" | "ws" | "wsg" | "文风" | "文风技法" | "writing_style_case" => {
+            (DOMAIN_WRITING_STYLE, "文风技法")
+        }
+        "foreshadowing" | "fh" | "伏笔" | "伏笔技法" => (DOMAIN_FORESHADOWING, "伏笔技法"),
         other => {
             return Err(err_json(
                 StatusCode::BAD_REQUEST,
-                format!("不支持的 extract kind：{other}（paragraph_effect|chapter_outline|worldview|character_case|shuangdian|volume_outline）"),
+                format!("不支持的 extract kind：{other}（paragraph_effect|chapter_outline|worldview|character_case|shuangdian|volume_outline|writing_style|foreshadowing|all）"),
             ));
         }
+    }
     };
 
     let catalog = {
@@ -196,6 +219,10 @@ pub(super) async fn api_global_extract_start(
         temperature: profile.temperature,
         extra_body: profile.extra_body_json(),
     };
+    let max_parallel = cfg.extractor.clamped_max_parallel();
+    let parallel = body.parallel.unwrap_or(false);
+    let focus_override = body.character.clone();
+    let catalog_for_single = catalog;
 
     tokio::spawn(async move {
         let (prog_tx, mut prog_rx) = mpsc::unbounded_channel::<ExtractProgress>();
@@ -210,12 +237,82 @@ pub(super) async fn api_global_extract_start(
             }
         });
 
+        if is_all {
+            let extractors = GcAllExtractors::from_provider(provider.clone());
+            let input = EvolutionInput {
+                path: Some(path_str.clone()),
+                project_id,
+                craft_types: vec![],
+                text_excerpt: None,
+                model: stage.model.clone(),
+                temperature: stage.temperature,
+                extra_body: stage.extra_body.clone(),
+                merge_llm: Some(stage.clone()),
+                audit_llm: None,
+                revise_llm: None,
+                chunk_tokens: Some(chunk_tokens),
+                overlap_tokens: None,
+                prefer_chapter_boundary: Some(prefer_chapter),
+                extract_unit,
+                project_root: Some(project_root.to_string_lossy().into_owned()),
+                cancel: Some(Arc::new(AtomicBool::new(false))),
+                progress: Some(prog_tx),
+                max_chunks,
+                max_chapters,
+                brief: None,
+                existing_global_effects_summary: None,
+                focus_character: None,
+                unit_indices: None,
+                window_tokens: Some(window_tokens),
+            };
+            let opts = GcAllOpts {
+                parallel,
+                max_parallel,
+                focus_override,
+            };
+            let result = run_global_all(provider, &extractors, input, opts).await;
+            let _ = forward.await;
+            store.clear_running(&rid);
+            match result {
+                Ok(full) => {
+                    let ok_n = full.domains.iter().filter(|d| d.ok).count();
+                    let effects: usize = full.domains.iter().map(|d| d.effects).sum();
+                    let variants: usize = full.domains.iter().map(|d| d.variants).sum();
+                    store.update(&rid, |j| {
+                        j.status = GlobalExtractStatus::Committed;
+                        j.progress = format!(
+                            "全量完成 · 成功 {ok_n}/{} · 效果卡合计 {effects} · variants {variants}",
+                            full.domains.len()
+                        );
+                        j.summary = Some(GlobalExtractSummary {
+                            effects,
+                            variants,
+                            paragraphs: 0,
+                            chapters_analyzed: full.pe_units.len().max(full.co_units.len()),
+                            source_path: path_str,
+                        });
+                        j.pending = None;
+                    });
+                }
+                Err(e) => {
+                    store.update(&rid, |j| {
+                        j.status = GlobalExtractStatus::Failed;
+                        j.error = Some(e.to_string());
+                        j.progress = format!("失败：{e}");
+                    });
+                }
+            }
+            return;
+        }
+
         let pe = ParagraphEffectExtractor::new(provider.clone());
         let co = ChapterOutlineExtractor::new(provider.clone());
         let wv = WorldviewExtractor::new(provider.clone());
         let cc = CharacterCaseExtractor::new(provider.clone());
         let sdc = ShuangdianGcExtractor::new(provider.clone());
-        let vo = VolumeOutlineExtractor::new(provider);
+        let vo = VolumeOutlineExtractor::new(provider.clone());
+        let wsg = WritingStyleGcExtractor::new(provider.clone());
+        let fh = ForeshadowingExtractor::new(provider);
         let input = EvolutionInput {
             path: Some(path_str.clone()),
             project_id,
@@ -237,8 +334,9 @@ pub(super) async fn api_global_extract_start(
             max_chunks,
             max_chapters,
             brief: None,
-            existing_global_effects_summary: Some(catalog),
-            focus_character: body.character.clone(),
+            existing_global_effects_summary: Some(catalog_for_single),
+            focus_character: focus_override,
+            unit_indices: None,
             window_tokens: Some(window_tokens),
         };
         let result = match domain {
@@ -247,6 +345,8 @@ pub(super) async fn api_global_extract_start(
             DOMAIN_CHARACTER_CASE => cc.run_full(input).await,
             DOMAIN_SHUANGDIAN => sdc.run_full(input).await,
             DOMAIN_VOLUME_OUTLINE => vo.run_full(input).await,
+            DOMAIN_WRITING_STYLE => wsg.run_full(input).await,
+            DOMAIN_FORESHADOWING => fh.run_full(input).await,
             _ => pe.run_full(input).await,
         };
 

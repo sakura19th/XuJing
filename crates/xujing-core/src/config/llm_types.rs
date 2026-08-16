@@ -426,6 +426,9 @@ pub struct ExtractorSection {
     /// 0=不切窗直接喂。粗估 chars/4。默认 80000。
     #[serde(default = "default_extractor_window_tokens")]
     pub window_tokens: u32,
+    /// `/gc run all --parallel` 同时跑的域数上限；默认 4，clamp 1..=8。
+    #[serde(default = "default_extractor_max_parallel")]
+    pub max_parallel: u32,
 }
 
 pub(super) fn default_extractor_dir() -> String {
@@ -448,6 +451,10 @@ pub(super) fn default_extractor_window_tokens() -> u32 {
     80_000
 }
 
+pub(super) fn default_extractor_max_parallel() -> u32 {
+    4
+}
+
 impl Default for ExtractorSection {
     fn default() -> Self {
         Self {
@@ -456,6 +463,7 @@ impl Default for ExtractorSection {
             overlap_tokens: default_overlap_tokens(),
             prefer_chapter_boundary: default_prefer_chapter_boundary(),
             window_tokens: default_extractor_window_tokens(),
+            max_parallel: default_extractor_max_parallel(),
         }
     }
 }
@@ -477,6 +485,11 @@ impl ExtractorSection {
         } else {
             self.window_tokens.max(1_000)
         }
+    }
+
+    /// `/gc run all --parallel` 域级并发；至少 1，最多 8。
+    pub fn clamped_max_parallel(&self) -> u32 {
+        self.max_parallel.clamp(1, 8)
     }
 }
 

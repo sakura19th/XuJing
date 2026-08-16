@@ -101,6 +101,10 @@ pub(super) fn patch_xujing_document(doc: &mut DocumentMut) -> bool {
         extractor["prefer_chapter_boundary"] = value(default_prefer_chapter_boundary());
         changed = true;
     }
+    if extractor.get("max_parallel").is_none() {
+        extractor["max_parallel"] = value(i64::from(default_extractor_max_parallel()));
+        changed = true;
+    }
 
     changed
 }
