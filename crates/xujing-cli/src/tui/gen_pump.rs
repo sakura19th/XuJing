@@ -253,6 +253,17 @@ while let Ok(msg) = gen_rx.try_recv() {
             }
             *follow_bottom = true;
         }
+        GenMsg::GlobalAllExtractDone(result) => {
+            finalize_extract_preview(lines, extract_preview);
+            *ui_mode = UiMode::Idle;
+            match result {
+                Ok(full) => {
+                    handle_global_all_extract_done(full, ui_mode, lines, follow_bottom);
+                }
+                Err(e) => lines.push(err(e)),
+            }
+            *follow_bottom = true;
+        }
         GenMsg::ReverseDone(result) => {
             finalize_extract_preview(lines, extract_preview);
             *ui_mode = UiMode::Idle;

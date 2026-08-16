@@ -70,6 +70,7 @@ pub const STYLE_SEEDS_DIR: &str = "style_seeds";
 /// 从 premise 文本探测题材 key（确定性关键词表，专名无关；未命中返回 None）。
 /// 顺序：先更具体的题材词，后宽泛词，避免「系统/现代」等宽词抢跑。
 pub fn genre_from_text(text: &str) -> Option<&'static str> {
+    // 顺序：先更具体的题材词，后宽泛词。喜剧须在「都市」之前，避免搞笑轻小说被冷峻都市种子抢走。
     const GENRE_KEYWORDS: &[(&str, &str)] = &[
         ("无限流", "wuxianliu"),
         ("快穿", "wuxianliu"),
@@ -95,6 +96,10 @@ pub fn genre_from_text(text: &str) -> Option<&'static str> {
         ("古言", "lishi"),
         ("权谋", "lishi"),
         ("历史", "lishi"),
+        ("日常搞笑", "xiju"),
+        ("轻小说", "xiju"),
+        ("搞笑", "xiju"),
+        ("喜剧", "xiju"),
         ("职场", "dushi"),
         ("都市", "dushi"),
     ];
@@ -102,6 +107,14 @@ pub fn genre_from_text(text: &str) -> Option<&'static str> {
         .iter()
         .find(|(kw, _)| text.contains(kw))
         .map(|(_, file)| *file)
+}
+
+/// 是否为喜剧 / 轻小说搞笑基调（供大纲/Goal/技法选型分叉）。
+pub fn is_comedy_tone(text: &str) -> bool {
+    genre_from_text(text) == Some("xiju")
+        || text.contains("喜剧")
+        || text.contains("搞笑")
+        || text.contains("轻小说")
 }
 
 /// 解析某题材种子文件路径（优先项目内 config/style_seeds/，再仓库，再当前目录）。
@@ -466,6 +479,19 @@ mod tests {
         assert!(!ex.is_empty());
         assert!(ex.contains("甲"));
         assert!(ex.contains("截断") || ex.chars().count() <= 600);
+    }
+
+    #[test]
+    fn genre_comedy_beats_dushi() {
+        assert_eq!(
+            genre_from_text("都市异能搞笑轻小说"),
+            Some("xiju"),
+            "搞笑轻小说不得被「都市」抢成冷峻 dushi"
+        );
+        assert_eq!(genre_from_text("喜剧日常开盲盒"), Some("xiju"));
+        assert_eq!(genre_from_text("都市职场"), Some("dushi"));
+        assert!(is_comedy_tone("都市异能 + 搞笑日常"));
+        assert!(!is_comedy_tone("都市异能正剧"));
     }
 
     #[test]

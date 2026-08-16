@@ -770,7 +770,7 @@ fn suggest_gc(
         let items = filter_static(
             &[
                 ("run", "提取并写入全局库"),
-                ("resume", "断点续跑（pe/co/wv/cc/sd/vo）"),
+                ("resume", "断点续跑（pe/co/wv/cc/sd/vo/ws/fh/all）"),
                 ("runs", "列出全局提取记录"),
             ],
             &p,
@@ -807,6 +807,7 @@ fn suggest_gc(
                                 ("--chunk=1", "装箱·前1段"),
                                 ("--chunk=2-5", "装箱·第2–5段"),
                                 ("--character", "聚焦单角色（人物案例）"),
+                                ("--parallel", "全量域级并行（仅 all）"),
                             ],
                             &p,
                             true,
@@ -828,6 +829,13 @@ fn suggest_gc(
                                 ("shuangdian_case", "爽点技法"),
                                 ("vo", "卷纲技法"),
                                 ("volume_outline", "卷纲技法"),
+                                ("ws", "文风技法"),
+                                ("wsg", "文风别名"),
+                                ("writing_style", "文风技法"),
+                                ("fh", "伏笔技法"),
+                                ("foreshadowing", "伏笔技法"),
+                                ("all", "八类全量提取"),
+                                ("全部", "八类全量提取"),
                             ],
                             &p,
                             true,
@@ -861,6 +869,7 @@ fn suggest_gc(
                             ("--chunk=1", "装箱·前1段"),
                             ("--chunk=2-5", "装箱·第2–5段"),
                             ("--character", "聚焦单角色（人物案例）"),
+                            ("--parallel", "全量域级并行（仅 all）"),
                         ],
                         &p,
                         true,
@@ -883,6 +892,9 @@ fn suggest_gc(
                             || it.insert.starts_with("cc_")
                             || it.insert.starts_with("sdc_")
                             || it.insert.starts_with("vo_")
+                            || it.insert.starts_with("wsg_")
+                            || it.insert.starts_with("fh_")
+                            || it.insert.starts_with("all_")
                     })
                     .collect();
                 let (rs, re) = if tokens.len() >= 3 {
@@ -1055,6 +1067,9 @@ mod tests {
         assert!(labels.contains(&"shuangdian_case"), "got {labels:?}");
         assert!(labels.contains(&"vo"), "got {labels:?}");
         assert!(labels.contains(&"volume_outline"), "got {labels:?}");
+        assert!(labels.contains(&"ws"), "got {labels:?}");
+        assert!(labels.contains(&"fh"), "got {labels:?}");
+        assert!(labels.contains(&"foreshadowing"), "got {labels:?}");
     }
 
     #[test]

@@ -55,6 +55,7 @@ mod tests {
             overlap_tokens: 2_000,
             prefer_chapter_boundary: true,
             window_tokens: 80_000,
+            max_parallel: 4,
         };
         assert_eq!(e.clamped_chunk_tokens(), 500_000);
     }
@@ -67,6 +68,7 @@ mod tests {
             overlap_tokens: 2_000,
             prefer_chapter_boundary: true,
             window_tokens: 0,
+            max_parallel: 4,
         };
         assert_eq!(zero.clamped_window_tokens(), 0, "0 应透传=不切窗");
 
@@ -76,6 +78,7 @@ mod tests {
             overlap_tokens: 2_000,
             prefer_chapter_boundary: true,
             window_tokens: 200,
+            max_parallel: 4,
         };
         assert_eq!(tiny.clamped_window_tokens(), 1_000, "过小应抬到 1000");
 
@@ -85,8 +88,26 @@ mod tests {
             overlap_tokens: 2_000,
             prefer_chapter_boundary: true,
             window_tokens: 80_000,
+            max_parallel: 4,
         };
         assert_eq!(normal.clamped_window_tokens(), 80_000);
+    }
+
+    #[test]
+    fn extractor_max_parallel_clamps_1_to_8() {
+        let mut e = ExtractorSection {
+            dir: "extractor".into(),
+            chunk_tokens: 100_000,
+            overlap_tokens: 2_000,
+            prefer_chapter_boundary: true,
+            window_tokens: 80_000,
+            max_parallel: 0,
+        };
+        assert_eq!(e.clamped_max_parallel(), 1);
+        e.max_parallel = 99;
+        assert_eq!(e.clamped_max_parallel(), 8);
+        e.max_parallel = 4;
+        assert_eq!(e.clamped_max_parallel(), 4);
     }
 
     #[test]

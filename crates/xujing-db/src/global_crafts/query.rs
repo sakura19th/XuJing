@@ -150,6 +150,7 @@ impl<'a> GlobalCraftsRepo<'a> {
     }
 
     /// 轻量目录（供 `global_crafts_list`）。批量查 variant 计数避免 N+1。
+    /// `tone` 为 comedy/drama 时按基调匹配度排序（match→weak→mismatch），mismatch 沉底。
     pub fn list_effects_catalog(
         &self,
         domain: &str,
@@ -157,7 +158,28 @@ impl<'a> GlobalCraftsRepo<'a> {
         limit: usize,
         offset: usize,
     ) -> Result<Vec<GcEffectListItem>, DbError> {
-        let rows = self.list_effects(Some(domain), q, limit, offset)?;
+        self.list_effects_catalog_toned(domain, q, limit, offset, None)
+    }
+
+    /// 同 [`list_effects_catalog`]，可注入本书基调（comedy/drama）做 tone_fit 排序。
+    pub fn list_effects_catalog_toned(
+        &self,
+        domain: &str,
+        q: Option<&str>,
+        limit: usize,
+        offset: usize,
+        tone: Option<&str>,
+    ) -> Result<Vec<GcEffectListItem>, DbError> {
+        let tone_n = crate::normalize_craft_tone(tone);
+        // 有基调时多取一批再排序切片，避免「最近更新的压抑卡」永远占满前 N 条。
+        let fetch_lim = if tone_n.is_some() {
+            (limit.saturating_add(offset))
+                .max(200)
+                .min(500)
+        } else {
+            limit.saturating_add(offset).max(limit)
+        };
+        let rows = self.list_effects(Some(domain), q, fetch_lim, 0)?;
         if rows.is_empty() {
             return Ok(Vec::new());
         }
@@ -185,6 +207,7 @@ impl<'a> GlobalCraftsRepo<'a> {
         let mut out = Vec::with_capacity(rows.len());
         for e in rows {
             let variant_count = counts.get(&e.id).copied().unwrap_or(0);
+            let fit = crate::score_craft_tone_fit(tone_n, &e.name, &e.when_to_use);
             out.push(GcEffectListItem {
                 id: e.id,
                 domain: e.domain,
@@ -192,9 +215,23 @@ impl<'a> GlobalCraftsRepo<'a> {
                 name: e.name,
                 when_to_use: e.when_to_use,
                 variant_count,
+                tone_fit: fit.as_str().to_string(),
             });
         }
-        Ok(out)
+        if tone_n.is_some() {
+            out.sort_by(|a, b| {
+                let fa = crate::CraftToneFit::from_str_loose(&a.tone_fit)
+                    .unwrap_or(crate::CraftToneFit::Weak);
+                let fb = crate::CraftToneFit::from_str_loose(&b.tone_fit)
+                    .unwrap_or(crate::CraftToneFit::Weak);
+                fa.cmp(&fb)
+                    .then_with(|| a.name.cmp(&b.name))
+                    .then_with(|| a.slug.cmp(&b.slug))
+            });
+        }
+        let end = offset.saturating_add(limit).min(out.len());
+        let start = offset.min(out.len());
+        Ok(out[start..end].to_vec())
     }
 
     /// 按 id 批量取完整卡（同 domain；保持请求顺序，跳过缺失）。

@@ -16,6 +16,8 @@ pub const DOMAIN_WORLDVIEW: &str = "worldview";
 pub const DOMAIN_CHARACTER_CASE: &str = "character_case";
 pub const DOMAIN_SHUANGDIAN: &str = "shuangdian";
 pub const DOMAIN_VOLUME_OUTLINE: &str = "volume_outline";
+pub const DOMAIN_WRITING_STYLE: &str = "writing_style";
+pub const DOMAIN_FORESHADOWING: &str = "foreshadowing";
 
 /// 提取合并阶段注入的「已有目录」全量上限；覆盖整库而非仅最近一批。
 pub const GLOBAL_CATALOG_FULL_LIMIT: usize = 5000;
@@ -28,6 +30,8 @@ pub const KNOWN_GLOBAL_CRAFT_DOMAINS: &[&str] = &[
     DOMAIN_CHARACTER_CASE,
     DOMAIN_SHUANGDIAN,
     DOMAIN_VOLUME_OUTLINE,
+    DOMAIN_WRITING_STYLE,
+    DOMAIN_FORESHADOWING,
 ];
 
 pub fn is_known_global_craft_domain(domain: &str) -> bool {
@@ -69,7 +73,8 @@ pub fn open_global_crafts_db_at(path: &Path) -> Result<Connection, DbError> {
     let conn = Connection::open(path)?;
     conn.execute_batch(
         "PRAGMA foreign_keys = ON;
-         PRAGMA journal_mode = WAL;",
+         PRAGMA journal_mode = WAL;
+         PRAGMA busy_timeout = 10000;",
     )?;
     migrate_global_crafts(&conn)?;
     Ok(conn)
@@ -246,6 +251,13 @@ pub struct GcEffectListItem {
     pub name: String,
     pub when_to_use: String,
     pub variant_count: usize,
+    /// 相对本书基调：match / weak / mismatch；无基调时为 weak。
+    #[serde(default = "default_tone_fit_weak")]
+    pub tone_fit: String,
+}
+
+fn default_tone_fit_weak() -> String {
+    "weak".to_string()
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -406,6 +418,10 @@ mod commit;
 mod crud;
 mod merge;
 mod export;
+mod tone;
+pub use tone::{
+    craft_tone_from_text, normalize_craft_tone, score_craft_tone_fit, CraftToneFit,
+};
 
 /// character_case 类型共享卡：把两段 profile_json 的 notes 做按行去重并集。
 ///
@@ -702,6 +718,9 @@ mod tests {
         assert!(is_known_global_craft_domain(DOMAIN_WORLDVIEW));
         assert!(is_known_global_craft_domain(DOMAIN_CHARACTER_CASE));
         assert!(is_known_global_craft_domain(DOMAIN_SHUANGDIAN));
+        assert!(is_known_global_craft_domain(DOMAIN_VOLUME_OUTLINE));
+        assert!(is_known_global_craft_domain(DOMAIN_WRITING_STYLE));
+        assert!(is_known_global_craft_domain(DOMAIN_FORESHADOWING));
         assert!(!is_known_global_craft_domain("nope"));
         let dir = tempdir().unwrap();
         let path = dir.path().join("g.db");
@@ -950,5 +969,43 @@ mod tests {
         assert!(notes.contains("来源：《B》"));
         assert_eq!(notes.matches("公共：先抑后扬").count(), 1);
         assert_eq!(profile["type"].as_str().unwrap(), "打脸");
+    }
+
+    #[test]
+    fn comedy_tone_sinks_mismatch_in_catalog() {
+        let dir = tempdir().unwrap();
+        let path = dir.path().join("tone.db");
+        let conn = open_global_crafts_db_at(&path).unwrap();
+        let repo = GlobalCraftsRepo::new(&conn);
+        let mk = |name: &str, slug: &str| PendingGlobalEffectsUpdate {
+            source_path: "extractor/t.txt".into(),
+            source_title: "t".into(),
+            effects: vec![GcEffectInput {
+                name: name.into(),
+                slug: slug.into(),
+                when_to_use: name.into(),
+                prompt_block: "p".into(),
+                domain: DOMAIN_CHAPTER_OUTLINE.into(),
+                profile_json: "{}".into(),
+                variants: vec![],
+            }],
+            paragraphs: vec![],
+            run_checkpoint_path: String::new(),
+            committed: false,
+        };
+        repo.commit_pending(&mk("绝境求生与限时行动", "juejing")).unwrap();
+        repo.commit_pending(&mk("预期落差与认知反转", "luocha")).unwrap();
+        repo.commit_pending(&mk("布局蓄力与揭示章", "buju")).unwrap();
+
+        let listed = repo
+            .list_effects_catalog_toned(DOMAIN_CHAPTER_OUTLINE, None, 10, 0, Some("comedy"))
+            .unwrap();
+        assert_eq!(listed.len(), 3);
+        assert_eq!(listed[0].name, "预期落差与认知反转");
+        assert_eq!(listed[0].tone_fit, "match");
+        // mismatch 须沉底，不得出现在头 8 的压迫位
+        assert_eq!(listed.last().unwrap().name, "绝境求生与限时行动");
+        assert_eq!(listed.last().unwrap().tone_fit, "mismatch");
+        assert!(!listed.iter().take(1).any(|i| i.name.contains("绝境")));
     }
 }

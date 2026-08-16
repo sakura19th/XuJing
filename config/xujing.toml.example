@@ -34,6 +34,8 @@ prefer_chapter_boundary = true
 # /gc cc|wv 单元内超过多少 token 再 soft_windows 切窗（粗估 chars/4）；
 # 0=不切窗，整个 chunk 直接喂；默认 80000
 window_tokens = 80000
+# /gc run all --parallel 同时跑的域数上限（默认 4，范围 1..=8）
+max_parallel = 4
 
 [goal]
 # 审计红灯后自动修补→再审的轮次上限（默认 2，范围 1..=10）

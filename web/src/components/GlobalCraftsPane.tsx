@@ -38,6 +38,7 @@ export function GlobalCraftsPane({ domain, selectedId, onSelect }: Props) {
   const [extractChapters, setExtractChapters] = useState("");
   const [extractChunks, setExtractChunks] = useState("");
   const [extractCharacter, setExtractCharacter] = useState("");
+  const [extractParallel, setExtractParallel] = useState(false);
   const [jobId, setJobId] = useState<string | null>(null);
   const [job, setJob] = useState<GlobalExtractJob | null>(null);
 
@@ -49,7 +50,7 @@ export function GlobalCraftsPane({ domain, selectedId, onSelect }: Props) {
   const [mergeWarnings, setMergeWarnings] = useState<string[]>([]);
   const [mergeBusy, setMergeBusy] = useState(false);
 
-  const allowSmartMerge = domain !== "worldview";
+  const allowSmartMerge = domain !== "worldview" && domain !== "writing_style";
   const label = globalCraftLabel(domain);
 
   const refreshList = useCallback(async () => {
@@ -164,7 +165,7 @@ export function GlobalCraftsPane({ domain, selectedId, onSelect }: Props) {
         setJob(j);
         if (j.status === "running") {
           timer = setTimeout(tick, 1500);
-        } else if (j.status === "committed") {
+        } else if (j.status === "committed" || j.status === "failed") {
           await refreshList();
         }
       } catch (e) {
@@ -265,7 +266,7 @@ export function GlobalCraftsPane({ domain, selectedId, onSelect }: Props) {
     }
   }
 
-  async function startExtract() {
+  async function startExtract(kindOverride?: string, parallel = false) {
     if (!extractFile) {
       setError("请选择参考小说");
       return;
@@ -277,8 +278,9 @@ export function GlobalCraftsPane({ domain, selectedId, onSelect }: Props) {
         file: extractFile,
         chapters: extractChapters.trim() || undefined,
         chunks: extractChunks.trim() || undefined,
-        kind: domain,
+        kind: kindOverride ?? domain,
         character: extractCharacter.trim() || undefined,
+        parallel: kindOverride === "all" ? parallel : undefined,
       });
       setJobId(res.job_id);
       const j = await api.globalExtractJob(res.job_id);
@@ -461,6 +463,22 @@ export function GlobalCraftsPane({ domain, selectedId, onSelect }: Props) {
           >
             开始分析
           </button>
+          <label className="row gap" title="对应 CLI /gc run all --parallel；并发数见 xujing.toml [extractor].max_parallel">
+            <input
+              type="checkbox"
+              checked={extractParallel}
+              onChange={(e) => setExtractParallel(e.target.checked)}
+            />
+            全量并行
+          </label>
+          <button
+            type="button"
+            disabled={job?.status === "running"}
+            title="八类顺序/并行全量提取；默认按 token 装箱；人物点名主角+4；pe/co 优例筛选"
+            onClick={() => startExtract("all", extractParallel)}
+          >
+            提取全部
+          </button>
         </div>
         {job && (
           <div className="extract-job">
@@ -591,7 +609,7 @@ export function GlobalCraftsPane({ domain, selectedId, onSelect }: Props) {
             ))}
             {list.length === 0 && (
               <li className="muted">
-                {`暂无效果卡。上方选书提取，或 CLI：/gc run ${domain === "paragraph_effect" ? "pe" : domain === "chapter_outline" ? "co" : domain === "character_case" ? "cc" : domain === "shuangdian" ? "sd" : domain === "volume_outline" ? "vo" : "wv"} …`}
+                {`暂无效果卡。上方选书提取，或 CLI：/gc run ${domain === "paragraph_effect" ? "pe" : domain === "chapter_outline" ? "co" : domain === "character_case" ? "cc" : domain === "shuangdian" ? "sd" : domain === "volume_outline" ? "vo" : domain === "writing_style" ? "ws" : domain === "foreshadowing" ? "fh" : "wv"} …`}
 
               </li>
             )}
@@ -640,7 +658,9 @@ export function GlobalCraftsPane({ domain, selectedId, onSelect }: Props) {
                   {(domain === "worldview" ||
                     domain === "character_case" ||
                     domain === "shuangdian" ||
-                    domain === "volume_outline") &&
+                    domain === "volume_outline" ||
+                    domain === "writing_style" ||
+                    domain === "foreshadowing") &&
                     detail.profile_json && (
                       <details open>
                         <summary>
@@ -650,6 +670,10 @@ export function GlobalCraftsPane({ domain, selectedId, onSelect }: Props) {
                               ? "爽点参数（profile_json）"
                               : domain === "volume_outline"
                                 ? "卷结构卡（profile_json）"
+                                : domain === "writing_style"
+                                  ? "文风九维（profile_json）"
+                                  : domain === "foreshadowing"
+                                    ? "伏笔节奏卡（profile_json）"
                                 : "结构化设定（profile_json）"}
                         </summary>
                         <pre className="prompt-block">

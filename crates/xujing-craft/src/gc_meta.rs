@@ -22,6 +22,9 @@ pub struct GcRunMeta {
     /// 单元内切窗阈值（token；0=不切窗；断点续跑恢复）。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub window_tokens: Option<u32>,
+    /// pe/co 入选单元下标（0-based；全量优秀案例筛选）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unit_indices: Option<Vec<usize>>,
 }
 
 impl GcRunMeta {
@@ -34,6 +37,7 @@ impl GcRunMeta {
             chunk_tokens: input.chunk_tokens,
             focus_character: input.focus_character.clone(),
             window_tokens: input.window_tokens,
+            unit_indices: input.unit_indices.clone(),
         }
     }
 
@@ -55,6 +59,9 @@ impl GcRunMeta {
         }
         if input.window_tokens.is_none() {
             input.window_tokens = self.window_tokens;
+        }
+        if input.unit_indices.is_none() {
+            input.unit_indices = self.unit_indices.clone();
         }
     }
 }
@@ -103,6 +110,7 @@ mod tests {
             extract_unit: ExtractUnitMode::TokenChunk,
             chunk_tokens: Some(50_000),
             focus_character: None,
+            unit_indices: None,
             window_tokens: None,
         };
         write_gc_run_meta(&dir, &meta).unwrap();

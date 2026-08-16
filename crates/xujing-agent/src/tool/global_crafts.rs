@@ -12,12 +12,24 @@ pub(super) const GC_LIST_LIMIT_MAX: u64 = 200;
 pub(super) const GC_GET_VARIANT_LABEL_MAX: usize = 8;
 
 /// 本机全局技法库：轻量目录（`global_crafts_list`）。
-pub struct GlobalCraftsListTool;
+/// 持有项目库连接以便从 premise 推断基调，把 mismatch 卡沉底。
+pub struct GlobalCraftsListTool {
+    world_conn: Arc<Mutex<Connection>>,
+    project_id: String,
+}
 
 impl GlobalCraftsListTool {
-    /// 解析调用参数：返回 (domain, q, limit)。
+    pub fn new(world_conn: Arc<Mutex<Connection>>, project_id: impl Into<String>) -> Self {
+        Self {
+            world_conn,
+            project_id: project_id.into(),
+        }
+    }
+
+    /// 解析调用参数：返回 (domain, q, limit, tone_override)。
     /// `summary` 仅作 LLM 意图备注，绝不作为搜索关键词。
-    pub(super) fn parse_args(args: &Value) -> (String, Option<String>, usize) {
+    /// `tone` 可选；缺省时从本书 premise 推断。
+    pub(super) fn parse_args(args: &Value) -> (String, Option<String>, usize, Option<String>) {
         let domain = args
             .get("domain")
             .and_then(|v| v.as_str())
@@ -36,7 +48,28 @@ impl GlobalCraftsListTool {
             .and_then(|v| v.as_u64())
             .unwrap_or(80)
             .clamp(1, GC_LIST_LIMIT_MAX) as usize;
-        (domain, q, limit)
+        let tone = args
+            .get("tone")
+            .and_then(|v| v.as_str())
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string);
+        (domain, q, limit, tone)
+    }
+
+    /// 从项目 premise lore 推断 comedy/drama；读库失败则 None。
+    fn resolve_tone_from_premise(&self) -> Option<String> {
+        let guard = self.world_conn.lock().ok()?;
+        let repo = ProjectRepo::new(&guard);
+        let entries = repo
+            .list_lore_entries(&self.project_id, Some("premise"), 5)
+            .ok()?;
+        let blob: String = entries
+            .iter()
+            .map(|e| format!("{} {}", e.title, e.content))
+            .collect::<Vec<_>>()
+            .join("\n");
+        xujing_db::craft_tone_from_text(&blob).map(|s| s.to_string())
     }
 }
 
@@ -47,7 +80,7 @@ impl Tool for GlobalCraftsListTool {
     }
 
     fn description(&self) -> &str {
-        "列出本机全局技法库目录（仅名称/摘要/variant 数）。强制：本章首次须无 q、limit=200 拉满目录，再从 items 挑短名单；禁止用 q 代替翻目录。"
+        "列出本机全局技法库目录（名称/摘要/variant 数/tone_fit）。强制：本章首次须无 q、limit=200 拉满目录；items 含 tone_fit=match|weak|mismatch——mismatch 禁止当主卡；零 match 可跳过写「未引用」，禁止拿跑调卡硬顶。"
     }
 
     fn schema(&self) -> Value {
@@ -65,19 +98,28 @@ impl Tool for GlobalCraftsListTool {
                 "limit": {
                     "type": "integer",
                     "description": "返回条数上限；本章首次拉目录须 200（最大），默认 80"
+                },
+                "tone": {
+                    "type": "string",
+                    "description": "可选基调覆盖（comedy/drama）；默认从本书 premise 自动推断，模型通常不必传"
                 }
             }
         })
     }
 
     async fn invoke(&self, args: Value) -> Result<ToolResult, ToolError> {
-        let (domain, q, limit) = Self::parse_args(&args);
+        let (domain, q, limit, tone_arg) = Self::parse_args(&args);
         if !xujing_db::is_known_global_craft_domain(&domain) {
             return Err(ToolError::Message(format!(
                 "未知 domain「{domain}」。已知：{}",
                 xujing_db::known_global_craft_domains_csv()
             )));
         }
+
+        let tone = tone_arg
+            .as_deref()
+            .and_then(|t| xujing_db::normalize_craft_tone(Some(t)).map(|s| s.to_string()))
+            .or_else(|| self.resolve_tone_from_premise());
 
         let conn = match xujing_db::open_global_crafts_db_readonly() {
             Ok(Some(conn)) => conn,
@@ -86,13 +128,23 @@ impl Tool for GlobalCraftsListTool {
                     summary: format!(
                         "调用了 global_crafts_list · domain={domain} · 空（全局技法库尚未建立）"
                     ),
-                    data: serde_json::json!({"domain": domain, "total": 0, "items": []}),
+                    data: serde_json::json!({
+                        "domain": domain,
+                        "total": 0,
+                        "items": [],
+                        "tone": tone,
+                    }),
                 });
             }
             Err(e) => {
                 return Ok(ToolResult {
                     summary: format!("调用了 global_crafts_list · domain={domain} · 库不可读（{e}）"),
-                    data: serde_json::json!({"domain": domain, "total": 0, "items": []}),
+                    data: serde_json::json!({
+                        "domain": domain,
+                        "total": 0,
+                        "items": [],
+                        "tone": tone,
+                    }),
                 });
             }
         };
@@ -101,7 +153,7 @@ impl Tool for GlobalCraftsListTool {
             .count_effects(Some(&domain), q.as_deref())
             .map_err(|e| ToolError::Message(e.to_string()))? as usize;
         let items = repo
-            .list_effects_catalog(&domain, q.as_deref(), limit, 0)
+            .list_effects_catalog_toned(&domain, q.as_deref(), limit, 0, tone.as_deref())
             .map_err(|e| ToolError::Message(e.to_string()))?;
 
         if items.is_empty() {
@@ -113,14 +165,21 @@ impl Tool for GlobalCraftsListTool {
                     "domain": domain,
                     "total": total,
                     "items": [],
+                    "tone": tone,
                 }),
             });
         }
 
         let names: Vec<&str> = items.iter().map(|i| i.name.as_str()).take(8).collect();
+        let match_n = items.iter().filter(|i| i.tone_fit == "match").count();
+        let mismatch_n = items.iter().filter(|i| i.tone_fit == "mismatch").count();
+        let tone_note = tone
+            .as_deref()
+            .map(|t| format!(" · tone={t} match={match_n} mismatch={mismatch_n}"))
+            .unwrap_or_default();
         Ok(ToolResult {
             summary: format!(
-                "调用了 global_crafts_list · domain={domain} · {}/{} 条：{}",
+                "调用了 global_crafts_list · domain={domain} · {}/{} 条{tone_note}：{}",
                 items.len(),
                 total,
                 names.join("；")
@@ -128,7 +187,9 @@ impl Tool for GlobalCraftsListTool {
             data: serde_json::json!({
                 "domain": domain,
                 "total": total,
+                "tone": tone,
                 "items": items,
+                "hint": "tone_fit=mismatch 禁止当主卡；零 match 可跳过写未引用，禁止拿跑调卡硬顶",
             }),
         })
     }

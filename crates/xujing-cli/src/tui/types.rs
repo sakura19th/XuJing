@@ -60,6 +60,8 @@ pub struct RunParams {
     pub extractor_prefer_chapter_boundary: bool,
     /// /gc cc|wv 单元内切窗阈值（token；0=不切窗；xujing.toml [extractor]）。
     pub extractor_window_tokens: u32,
+    /// /gc run all --parallel 域级并发上限（xujing.toml [extractor].max_parallel）。
+    pub extractor_max_parallel: u32,
     pub session_store: Arc<JsonlSessionStore>,
     pub snapshot_store: Arc<WorldSnapshotStore>,
     pub session_meta: SessionMeta,
@@ -83,6 +85,10 @@ pub struct RunParams {
     pub shuangdian_gc_extractor: Arc<xujing_craft::ShuangdianGcExtractor>,
     /// 卷纲技法提取器（去专名卷结构卡，写入全局库）。
     pub volume_outline_extractor: Arc<xujing_craft::VolumeOutlineExtractor>,
+    /// 文风技法提取器（一书一文风指纹卡，写入全局库）。
+    pub writing_style_gc_extractor: Arc<xujing_craft::WritingStyleGcExtractor>,
+    /// 伏笔技法提取器（去专名伏笔节奏卡，写入全局库）。
+    pub foreshadowing_extractor: Arc<xujing_craft::ForeshadowingExtractor>,
     /// 自定义技法提取器。
     pub custom_extractor: Arc<CustomCraftExtractor>,
     pub outline_master: Arc<OutlineCraftExtractor>,
@@ -584,6 +590,7 @@ pub(crate) enum GenMsg {
     ExtractProgress(ExtractProgress),
     ExtractDone(Result<WritingStyleExtractResult, String>),
     GlobalExtractDone(Result<xujing_craft::ParagraphEffectExtractResult, String>),
+    GlobalAllExtractDone(Result<xujing_craft::GcAllResult, String>),
     ExtractResumeDone(Result<ExtractResumeResult, String>),
     ReverseDone(Result<ReverseRunResult, String>),
     StyleAuditRevised(

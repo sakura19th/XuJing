@@ -27,6 +27,10 @@ pub enum CraftExtractKind {
     ShuangdianCase,
     /// 卷纲技法（卷结构/节奏/冲突/铺垫钩子等）→ 全局库 domain=volume_outline
     VolumeOutline,
+    /// 文风技法（一书一文风指纹卡）→ 全局库 domain=writing_style（≠ 项目 `/extract writing_style`）
+    WritingStyleCase,
+    /// 伏笔节奏技法（同族并卡）→ 全局库 domain=foreshadowing
+    Foreshadowing,
 }
 
 impl CraftExtractKind {
@@ -45,6 +49,8 @@ impl CraftExtractKind {
             Self::CharacterCase => "character_case",
             Self::ShuangdianCase => "shuangdian_case",
             Self::VolumeOutline => "volume_outline",
+            Self::WritingStyleCase => "writing_style_case",
+            Self::Foreshadowing => "foreshadowing",
         }
     }
 
@@ -63,6 +69,8 @@ impl CraftExtractKind {
             Self::CharacterCase => "人物案例",
             Self::ShuangdianCase => "爽点技法",
             Self::VolumeOutline => "卷纲技法",
+            Self::WritingStyleCase => "文风技法",
+            Self::Foreshadowing => "伏笔技法",
         }
     }
 
@@ -81,7 +89,9 @@ impl CraftExtractKind {
             | Self::Worldview
             | Self::CharacterCase
             | Self::ShuangdianCase
-            | Self::VolumeOutline => {
+            | Self::VolumeOutline
+            | Self::WritingStyleCase
+            | Self::Foreshadowing => {
                 ""
             }
         }
@@ -97,6 +107,8 @@ impl CraftExtractKind {
                 | Self::CharacterCase
                 | Self::ShuangdianCase
                 | Self::VolumeOutline
+                | Self::WritingStyleCase
+                | Self::Foreshadowing
         )
     }
 
@@ -110,6 +122,8 @@ impl CraftExtractKind {
                 | Self::CharacterCase
                 | Self::ShuangdianCase
                 | Self::VolumeOutline
+                | Self::WritingStyleCase
+                | Self::Foreshadowing
         )
     }
 
@@ -128,6 +142,8 @@ impl CraftExtractKind {
             Self::CharacterCase => "extractor_character_case",
             Self::ShuangdianCase => "extractor_shuangdian_case",
             Self::VolumeOutline => "extractor_volume_outline",
+            Self::WritingStyleCase => "extractor_writing_style_case",
+            Self::Foreshadowing => "extractor_foreshadowing",
         }
     }
 
@@ -148,6 +164,8 @@ impl CraftExtractKind {
             "character_case" | "cc" | "角色案例" | "人物案例" => Some(Self::CharacterCase),
             "shuangdian_case" | "sdc" | "爽点技法" => Some(Self::ShuangdianCase),
             "volume_outline" | "vo" | "卷纲" | "卷纲技法" => Some(Self::VolumeOutline),
+            "writing_style_case" | "wsg" | "文风技法" => Some(Self::WritingStyleCase),
+            "foreshadowing" | "fh" | "伏笔" | "伏笔技法" => Some(Self::Foreshadowing),
             _ => None,
         }
     }
@@ -156,7 +174,11 @@ impl CraftExtractKind {
     pub fn is_pure_technique_profile(self) -> bool {
         matches!(
             self,
-            Self::Character | Self::Shuangdian | Self::ShuangdianCase | Self::VolumeOutline
+            Self::Character
+                | Self::Shuangdian
+                | Self::ShuangdianCase
+                | Self::VolumeOutline
+                | Self::Foreshadowing
         )
     }
 }
@@ -382,6 +404,22 @@ assert_eq!(
             CraftExtractKind::parse("卷纲"),
             Some(CraftExtractKind::VolumeOutline)
         );
+        assert_eq!(
+            CraftExtractKind::parse("wsg"),
+            Some(CraftExtractKind::WritingStyleCase)
+        );
+        assert_eq!(
+            CraftExtractKind::parse("文风技法"),
+            Some(CraftExtractKind::WritingStyleCase)
+        );
+        assert_eq!(
+            CraftExtractKind::parse("fh"),
+            Some(CraftExtractKind::Foreshadowing)
+        );
+        assert_eq!(
+            CraftExtractKind::parse("伏笔"),
+            Some(CraftExtractKind::Foreshadowing)
+        );
         assert!(!CraftExtractKind::ParagraphEffect.writes_project_craft());
         assert!(CraftExtractKind::ChapterOutline.writes_global_craft());
         assert!(CraftExtractKind::Worldview.writes_global_craft());
@@ -393,6 +431,11 @@ assert_eq!(
         assert!(CraftExtractKind::VolumeOutline.writes_global_craft());
         assert!(!CraftExtractKind::VolumeOutline.writes_project_craft());
         assert!(CraftExtractKind::VolumeOutline.is_pure_technique_profile());
+        assert!(CraftExtractKind::WritingStyleCase.writes_global_craft());
+        assert!(!CraftExtractKind::WritingStyleCase.writes_project_craft());
+        assert!(CraftExtractKind::Foreshadowing.writes_global_craft());
+        assert!(!CraftExtractKind::Foreshadowing.writes_project_craft());
+        assert!(CraftExtractKind::Foreshadowing.is_pure_technique_profile());
         assert!(CraftExtractKind::Shuangdian.writes_project_craft());
         assert!(!CraftExtractKind::WritingStyle.writes_global_craft());
     }

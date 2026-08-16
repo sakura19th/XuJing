@@ -18,7 +18,7 @@
 
 - 产品：CLI 优先的 AI 交互式小说引擎。
 - 世界状态 **SSOT** = 项目 `world.db`（`.xujing/world.db`）。
-- **全局技法库** = 本机 `~/.xujing/global_crafts.db`（跨项目；不进 world.db）：`paragraph_effect` / `chapter_outline` / `worldview` / `character_case` / `shuangdian` / `volume_outline`。
+- **全局技法库** = 本机 `~/.xujing/global_crafts.db`（跨项目；不进 world.db）：`paragraph_effect` / `chapter_outline` / `worldview` / `character_case` / `shuangdian` / `volume_outline` / `writing_style` / `foreshadowing`。
 - Web：浏览 + **空闲时**白名单表编辑；CLI 持锁时只读。全局技法库可独立浏览/编辑/提取（不依赖 ProjectLock）。
 - 「叙事技法（Craft）」≠ Codex Skills；勿混名。
 
@@ -101,19 +101,22 @@
 | | `/extract` | `/gc` / `/global-crafts` |
 |--|------------|--------------------------|
 | 写哪 | 项目 `world.db`（crafts_* / reverse_*） | 本机 `global_crafts.db` |
-| kind / domain | `writing_style`（默认）、`outline_master`/`vc`/`beats`、`character`、`shuangdian`、`custom` | `pe`/`co`/`wv`/`cc`/`sd`/`vo` |
-| 拒绝 | pe/co/wv/cc/sd/vo → 请改 `/gc` | — |
+| kind / domain | `writing_style`（默认）、`outline_master`/`vc`/`beats`、`character`、`shuangdian`、`custom` | `pe`/`co`/`wv`/`cc`/`sd`/`vo`/`ws`/`fh`/`all` |
+| 拒绝 | pe/co/wv/cc/sd/vo/fh → 请改 `/gc`；`ws` 仍是项目文风 | — |
 | reverse | 人手；既有 kind → `reverse_runs`/`reverse_payloads`（只读蓝本）；`custom` → `reverse_custom`；**不**写世界表 | — |
 | resume | 无参只选**项目**最新未完成；全局 run 自动分流 `/gc` | 无参只选**全局**最新未完成 |
 | 消费 | `craft_lookup` / 归属槽注入 | `global_crafts_list` / `global_crafts_get` |
 
-切分：`--chapters` / `--chunks`（范围 N 或 A-B）；`/gc` 另有 `--chapter`/`--chunk` 互斥；`[extractor].window_tokens`（0=不切窗）。UTF-8 失败回退 GBK。细则：`xujing-craft` + `templates/extractor_*`。`/gc wv|cc` 全书 LLM 合并失败时用累积 `worldview_pool`/`character_case_pool` 确定性入库（不写空壳卡；cc 含专名待人工去专名，TUI/Web 收尾提示降级警告）。
+切分：`--chapters` / `--chunks`（范围 N 或 A-B）；`/gc` 另有 `--chapter`/`--chunk` 互斥；`[extractor].window_tokens`（0=不切窗）；`[extractor].max_parallel`（默认 4，仅 `/gc run all --parallel` 域级并发）。UTF-8 失败回退 GBK。细则：`xujing-craft` + `templates/extractor_*`。`/gc wv|cc` 全书 LLM 合并失败时用累积 `worldview_pool`/`character_case_pool` 确定性入库（不写空壳卡；cc 含专名待人工去专名，TUI/Web 收尾提示降级警告）。
+`/gc run all`：八类按 pe→co→wv→cc→sd→vo→ws→fh；**默认 chunk**；先点名主角+4 人再提 cc；pe/co 先挑优秀单元再提取；`--parallel` 域级填槽并行；父 run 前缀 `all_`（状态在 `all_checkpoint.json`，通用 stage 仍写 `checkpoint.json`）。未完成或部分失败**不**标 done，`/gc resume` 在原 `all_*` 目录续跑失败域（禁止新开父 run）。
 
 ### 写作与技法优先级
 
 1. 项目根 `style_reference.txt`（硬加载·最高）
 2. 项目 `reference/` 参考文档（世界观/设定/时间线等，支持 txt/md/html；仅注入目录清单，**按需 `reference_read` 读全文**；涉设定核对时硬约束，不凭空猜测）
-3. 全局技法六类（生成侧优先 list→get 选型；本章首次 list **禁 `q`**、`limit=200`；get 单次可点名 1～8 张卡，选 **1 张主卡**定主 structure + 1~3 张辅卡取局部手法组合，禁机械拼装多套 structure；返回含各卡 `profile_json` 结构化参考，仅作结构/节奏参考，禁止照搬专名或原文）
+3. 全局技法八类（生成侧优先 list→get 选型；本章首次 list **禁 `q`**、`limit=200`；get 单次可点名 1～8 张卡，选 **1 张主卡**定主 structure + 1~3 张辅卡取局部手法组合，禁机械拼装多套 structure；返回含各卡 `profile_json` 结构化参考，仅作结构/节奏参考，禁止照搬专名或原文）
+   - **文风**：`style_reference.txt` > 全局 `writing_style` > 项目 `crafts_writing_styles`；body 自由写强制 list/get 主文风卡；Drive 正文仍禁技法选型
+   - **伏笔**：全局 `foreshadowing` 为可换皮节奏卡；outline 起草 `foreshadow_json` 前与 Drive 细纲强制；不落地项目 `/extract`
 4. 项目 `crafts_*`（辅助）
 5. 内置中国网文默认（`config/default_cn_web_novel_style.txt`）
 
@@ -246,6 +249,9 @@ xujing llm-check --project ./my-novel
 
 | 日期 | 变更 |
 |------|------|
+| 2026-08-16 | **`/gc run all` 全量提取**：八类顺序（或 `--parallel` 域级≤`[extractor].max_parallel`）；默认 chunk；点名主角+4；pe/co 优例；父 run `all_` 在原目录续跑；部分失败不标 done；Web「提取全部」 |
+| 2026-08-16 | **`/gc` 八类**：新增 `writing_style`（一书一文风九维指纹，`wsg_`；仿 wv 整卡替换）与 `foreshadowing`（伏笔节奏同族并卡，`fh_`；仿 vo）；`/extract ws` 仍项目文风，`/extract fh` 导向 `/gc`；消费侧 body/polish 文风、outline+drive 细纲伏笔 |
+| 2026-08-16 | **喜剧基调防压迫**：`genre_from_text` 优先命中喜剧/搞笑/轻小说→`xiju` 种子；`global_crafts_list` 按 premise 推断 tone、返回 `tone_fit`，mismatch 沉底禁主卡，零 match 可「未引用」；Goal/大纲/Drive 澄清/conflict_seed 按喜剧分叉，禁默认「紧张→小挫→钩」与生存/暴露主轴 |
 | 2026-08-16 | **Drive 回归整章一次生成（取消按拍）**：删 `tui/drive/shot.rs` 拍循环编排（GenShot/镜级 `drive_shot_audit`/拼接/`body_audit scope=stitch`）；正文改为**整章一次生成**（新增 `render_drive_prose_gen` + `drive_prose_gen.jinja`）→ 铁律预检 → `body_audit`(full) 整章审 → 正文门闩；`prose.rs` 增 `start_drive_prose_gen`/`start_drive_prose_audit`，`DriveRuntime.allowed_tools` 去掉拍循环分支（`AuditProse` 恒 `body_audit`）。**dsh 门闩卡注入审计灯色**：`headless.rs` 在卡片 `context.summary` 追加 `drive_gate_context_summary`（stage/字数/审计总评/定点），DSH 看卡即决策；插件 skill/index/README 同步「红改黄收、不追黄灯、最多改一次收口」 |
 | 2026-08-16 | **无头门闩 dsh 模式（DSH 代替人类点卡片）**：`xujing exec` 新增 `--gate auto|dsh`；dsh 下 `/goal` 保持 Assist，写库/计划/验收/Drive 每张门闩卡片落盘 `.xujing/gate.json` 并轮询 `.xujing/gate.answer.json`（新增 `gate_sink.rs`），DSH 经插件 `xujing_gate_read/answer/wait` 逐张作答后继续，杜绝 `/goal-auto` 内部 LLM 代确认；`auto` 保留原无人值守行为。dsh-plugin 增后台 `ctx.shell.start` 进程 + 三工具 + `xujing_exec.gate` 参数。**门闩防护**：Drive 门闩未识别选项（含越界 choice 落「其它」）重新挂卡、绝不兜底采纳/进正文；「修改」须带 note（无 note 重挂卡、卡上下文提示 DSH 补意见）；答案漏题视为无效继续等；dsh 墙钟放宽 4h（auto 仍 1h） |
 | 2026-08-16 | **无头 exec + DSH 插件 dsh-xujing**：新增 `xujing exec --message …`（复用 RunParams 与 Drive/Goal/审计闭环，非 TUI 跑单轮/无人值守目标并落库，`--out` 出 JSON 报告，退出码语义化，`--max-turns` 空闲边界截停）；`finish_run` 拆成 `prepare_session`/`acquire_project_lock`/`build_run_params` 共享给 `headless::run`；`pump_gen_msgs` 增 `headless` 旗标（无头下 `NeedUserInput` 自动取消）。仓库根新增 `dsh-plugin/`（DSH bundle：`xujing_status`/`xujing_exec`/`xujing_db_query`/`xujing_build` 四工具 + `xujing-autopilot` skill + `tool:xujing` 提示词段），装进 `dsh web` profile 后可在网页端自动指挥虚静写作。**去AI味铁律强化**：铁律扫描新增「段末升华」禁词表与「三段排比」检测（句号式 + 顿号连排式，共用尾词判定）；默认文风/`body_deai_rules`/body 与 drive 系统提示改「句长长短交替硬约束」（15～30 主力 + ≤10 落锤 + ≥40 铺陈）、对白占三四成、吐槽内心、比喻每千字 ≤3；`global_crafts` list/get 改只读打开、库未建时降级空目录 |

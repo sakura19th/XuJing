@@ -2,7 +2,7 @@
 use super::*;
 
 
-pub(super) fn build_chunk_prompt(
+pub(crate) fn build_chunk_prompt(
     templates: Option<&TemplateEngine>,
     chunk: &TextChunk,
     total: usize,
@@ -31,7 +31,7 @@ pub(super) fn build_chunk_prompt(
     ))
 }
 
-pub(super) fn build_merge_prompt(
+pub(crate) fn build_merge_prompt(
     templates: Option<&TemplateEngine>,
     craft_types: &[CraftTypeDef],
     partials: &[Value],
@@ -142,7 +142,7 @@ pub(super) fn build_revise_prompt(
     Ok("根据审计修订 StyleProfile JSON（补强氛围、人类指纹与禁词；对齐文风参考）。".into())
 }
 
-pub(super) fn parse_json_value(raw: &str) -> Option<Value> {
+pub(crate) fn parse_json_value(raw: &str) -> Option<Value> {
     let cleaned = strip_fences(raw.trim());
     serde_json::from_str(cleaned).ok()
 }

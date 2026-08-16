@@ -4,7 +4,9 @@ export type GlobalCraftDomain =
   | "worldview"
   | "character_case"
   | "shuangdian"
-  | "volume_outline";
+  | "volume_outline"
+  | "writing_style"
+  | "foreshadowing";
 
 export const GLOBAL_CRAFT_ENTRIES: {
   domain: GlobalCraftDomain;
@@ -40,6 +42,16 @@ export const GLOBAL_CRAFT_ENTRIES: {
     domain: "volume_outline",
     label: "卷纲技法",
     hint: "卷结构/节奏/冲突组织/铺垫兑现的去专名卷结构卡；同族并卡 6-10 张。CLI：/gc run vo",
+  },
+  {
+    domain: "writing_style",
+    label: "文风技法",
+    hint: "一书一文风九维指纹卡；不智能合并。CLI：/gc run ws",
+  },
+  {
+    domain: "foreshadowing",
+    label: "伏笔技法",
+    hint: "埋设/回声/回收节奏卡；同族并卡 6-10 张。CLI：/gc run fh",
   },
 ];
 

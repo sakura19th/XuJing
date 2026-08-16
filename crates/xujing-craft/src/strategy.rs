@@ -89,6 +89,7 @@ pub enum ExtractUnitMode {
     TokenChunk,
 }
 
+#[derive(Debug, Clone)]
 pub struct EvolutionInput {
     /// 小说文件路径。
     pub path: Option<String>,
@@ -128,7 +129,11 @@ pub struct EvolutionInput {
     /// 全局效果库已有目录摘要（段落效果章 merge 用）；可空。
     pub existing_global_effects_summary: Option<String>,
     /// 人物案例聚焦角色（/gc run cc --character=名字）；空=全书全部角色。
+    /// 全量 `/gc run all` 可为逗号分隔多名（主角+重要配角）。
     pub focus_character: Option<String>,
+    /// 仅分析这些单元下标（0-based，相对 `build_gc_analysis_units` 结果）；
+    /// None=全量。供 `/gc run all` 的 pe/co 优秀案例筛选；单域调用勿传。
+    pub unit_indices: Option<Vec<usize>>,
 }
 
 impl EvolutionInput {

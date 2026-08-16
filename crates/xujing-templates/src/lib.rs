@@ -23,7 +23,8 @@ pub use reference_docs::{
 };
 pub use selection_revise::render_selection_revise;
 pub use style_ref::{
-    default_cn_web_novel_style, genre_from_text, load_style_reference, render_style_guidance_block,
+    default_cn_web_novel_style, genre_from_text, is_comedy_tone, load_style_reference,
+    render_style_guidance_block,
     save_style_reference, style_reference_excerpt, style_reference_for_extract,
     style_seed_for_genre, style_seed_from_premise, StyleReferenceLoad,
     STYLE_REFERENCE_EXCERPT_CHARS, STYLE_REFERENCE_FILENAME, STYLE_REFERENCE_MAX_CHARS,

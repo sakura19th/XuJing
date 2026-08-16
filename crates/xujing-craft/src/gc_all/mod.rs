@@ -1,0 +1,874 @@
+//! `/gc run all`：点名角色 + 优秀案例筛选 + 八域顺序/并行编排。
+
+mod domains;
+mod roster;
+mod scout;
+
+use crate::chapter_outline::{default_templates_dir, prepare_run_dir, ChapterOutlineExtractor};
+use crate::character_case::CharacterCaseExtractor;
+use crate::checkpoint::{write_checkpoint, ExtractCheckpoint, ExtractStage};
+use crate::chunk::{build_gc_analysis_units, ChapterSpan, ChunkOptions};
+use crate::foreshadowing::ForeshadowingExtractor;
+use crate::paragraph_effect::ParagraphEffectExtractor;
+use crate::shuangdian_case::ShuangdianGcExtractor;
+use crate::volume_outline::VolumeOutlineExtractor;
+use crate::worldview::WorldviewExtractor;
+use crate::writing_style::read_novel_file;
+use crate::writing_style_case::WritingStyleGcExtractor;
+use crate::{
+    emit_progress, EvolutionError, EvolutionInput, ExtractProgress, ExtractUnitMode,
+};
+use domains::run_domains;
+use roster::{pick_character_roster, roster_focus_string};
+use scout::pick_best_case_indices;
+use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
+use xujing_core::CraftExtractKind;
+use xujing_db::{
+    open_global_crafts_db, GlobalCraftsRepo, DOMAIN_CHAPTER_OUTLINE, DOMAIN_CHARACTER_CASE,
+    DOMAIN_FORESHADOWING, DOMAIN_PARAGRAPH_EFFECT, DOMAIN_SHUANGDIAN, DOMAIN_VOLUME_OUTLINE,
+    DOMAIN_WORLDVIEW, DOMAIN_WRITING_STYLE, GLOBAL_CATALOG_FULL_LIMIT,
+};
+use xujing_llm::LlmProvider;
+use xujing_templates::TemplateEngine;
+
+pub use roster::CharacterRoster;
+pub use scout::BestCasePicks;
+
+/// 全量提取固定域序。
+pub const GC_ALL_DOMAIN_ORDER: &[CraftExtractKind] = &[
+    CraftExtractKind::ParagraphEffect,
+    CraftExtractKind::ChapterOutline,
+    CraftExtractKind::Worldview,
+    CraftExtractKind::CharacterCase,
+    CraftExtractKind::ShuangdianCase,
+    CraftExtractKind::VolumeOutline,
+    CraftExtractKind::WritingStyleCase,
+    CraftExtractKind::Foreshadowing,
+];
+
+pub struct GcAllExtractors {
+    pub pe: Arc<ParagraphEffectExtractor>,
+    pub co: Arc<ChapterOutlineExtractor>,
+    pub wv: Arc<WorldviewExtractor>,
+    pub cc: Arc<CharacterCaseExtractor>,
+    pub sdc: Arc<ShuangdianGcExtractor>,
+    pub vo: Arc<VolumeOutlineExtractor>,
+    pub wsg: Arc<WritingStyleGcExtractor>,
+    pub fh: Arc<ForeshadowingExtractor>,
+}
+
+impl GcAllExtractors {
+    pub fn from_provider(provider: Arc<dyn LlmProvider>) -> Self {
+        Self {
+            pe: Arc::new(ParagraphEffectExtractor::new(provider.clone())),
+            co: Arc::new(ChapterOutlineExtractor::new(provider.clone())),
+            wv: Arc::new(WorldviewExtractor::new(provider.clone())),
+            cc: Arc::new(CharacterCaseExtractor::new(provider.clone())),
+            sdc: Arc::new(ShuangdianGcExtractor::new(provider.clone())),
+            vo: Arc::new(VolumeOutlineExtractor::new(provider.clone())),
+            wsg: Arc::new(WritingStyleGcExtractor::new(provider.clone())),
+            fh: Arc::new(ForeshadowingExtractor::new(provider)),
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct GcAllOpts {
+    pub parallel: bool,
+    pub max_parallel: u32,
+    /// 用户显式 `--character`：跳过点名，名单退化成这一人。
+    pub focus_override: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum GcAllDomainStatus {
+    Pending,
+    Running,
+    Done,
+    Failed,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct GcAllDomainState {
+    pub status: GcAllDomainStatus,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub run_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+    #[serde(default)]
+    pub effects: usize,
+    #[serde(default)]
+    pub variants: usize,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct GcAllCheckpoint {
+    pub kind: String,
+    pub source_path: String,
+    pub mode: String,
+    pub stage: String,
+    #[serde(default)]
+    pub roster: Vec<String>,
+    #[serde(default)]
+    pub pe_units: Vec<usize>,
+    #[serde(default)]
+    pub co_units: Vec<usize>,
+    #[serde(default)]
+    pub domains: HashMap<String, GcAllDomainState>,
+    #[serde(default)]
+    pub extract_unit: ExtractUnitMode,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_chunks: Option<crate::ExtractSlice>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_chapters: Option<crate::ExtractSlice>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chunk_tokens: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub window_tokens: Option<u32>,
+    #[serde(default)]
+    pub parallel: bool,
+    #[serde(default)]
+    pub max_parallel: u32,
+}
+
+#[derive(Debug, Clone)]
+pub struct GcAllDomainResult {
+    pub kind: CraftExtractKind,
+    pub domain: String,
+    pub ok: bool,
+    pub error: Option<String>,
+    pub run_id: Option<String>,
+    pub effects: usize,
+    pub variants: usize,
+}
+
+#[derive(Debug, Clone)]
+pub struct GcAllResult {
+    pub parent_run_dir: Option<PathBuf>,
+    pub roster: Vec<String>,
+    pub pe_units: Vec<usize>,
+    pub co_units: Vec<usize>,
+    pub parallel: bool,
+    pub domains: Vec<GcAllDomainResult>,
+}
+
+impl GcAllResult {
+    pub fn summary_line(&self) -> String {
+        let ok_n = self.domains.iter().filter(|d| d.ok).count();
+        let fail_n = self.domains.len().saturating_sub(ok_n);
+        let mode = if self.parallel { "并行" } else { "顺序" };
+        let roster = if self.roster.is_empty() {
+            "（未点名）".into()
+        } else {
+            self.roster.join("、")
+        };
+        let mut lines = vec![format!(
+            "全量提取完成（{mode}）· 成功 {ok_n}/{} · 失败 {fail_n} · 人物：{roster} · pe 入选 {} 单元 · co 入选 {} 单元",
+            self.domains.len(),
+            self.pe_units.len(),
+            self.co_units.len()
+        )];
+        for d in &self.domains {
+            if d.ok {
+                lines.push(format!(
+                    "  ✓ {} · 效果卡 {} · variants {}",
+                    d.kind.label(),
+                    d.effects,
+                    d.variants
+                ));
+            } else {
+                lines.push(format!(
+                    "  ✗ {} · {}",
+                    d.kind.label(),
+                    d.error.as_deref().unwrap_or("失败")
+                ));
+            }
+        }
+        lines.join("\n")
+    }
+
+    pub fn all_ok(&self) -> bool {
+        !self.domains.is_empty() && self.domains.iter().all(|d| d.ok)
+    }
+}
+
+fn domain_key(kind: CraftExtractKind) -> &'static str {
+    match kind {
+        CraftExtractKind::ParagraphEffect => DOMAIN_PARAGRAPH_EFFECT,
+        CraftExtractKind::ChapterOutline => DOMAIN_CHAPTER_OUTLINE,
+        CraftExtractKind::Worldview => DOMAIN_WORLDVIEW,
+        CraftExtractKind::CharacterCase => DOMAIN_CHARACTER_CASE,
+        CraftExtractKind::ShuangdianCase => DOMAIN_SHUANGDIAN,
+        CraftExtractKind::VolumeOutline => DOMAIN_VOLUME_OUTLINE,
+        CraftExtractKind::WritingStyleCase => DOMAIN_WRITING_STYLE,
+        CraftExtractKind::Foreshadowing => DOMAIN_FORESHADOWING,
+        _ => DOMAIN_PARAGRAPH_EFFECT,
+    }
+}
+
+fn catalog_for(domain: &str) -> String {
+    match open_global_crafts_db() {
+        Ok(conn) => {
+            let repo = GlobalCraftsRepo::new(&conn);
+            repo.effects_catalog_summary(domain, GLOBAL_CATALOG_FULL_LIMIT)
+                .unwrap_or_else(|_| "（全局技法库为空）".into())
+        }
+        Err(_) => "（全局技法库为空）".into(),
+    }
+}
+
+fn preview_unit(span: &ChapterSpan, max_each: usize) -> String {
+    let t = span.text.trim();
+    if t.is_empty() {
+        return String::new();
+    }
+    let chars: Vec<char> = t.chars().collect();
+    if chars.len() <= max_each * 2 {
+        return t.to_string();
+    }
+    let head: String = chars.iter().take(max_each).collect();
+    let tail: String = chars.iter().rev().take(max_each).collect::<Vec<_>>().into_iter().rev().collect();
+    format!("{head}\n…\n{tail}")
+}
+
+fn domains_all_done(cp: &GcAllCheckpoint) -> bool {
+    GC_ALL_DOMAIN_ORDER.iter().all(|k| {
+        matches!(
+            cp.domains.get(domain_key(*k)).map(|s| &s.status),
+            Some(GcAllDomainStatus::Done)
+        )
+    })
+}
+
+fn apply_parent_stage(cp: &mut GcAllCheckpoint) {
+    cp.stage = if domains_all_done(cp) {
+        "done".into()
+    } else {
+        "domains".into()
+    };
+}
+
+fn write_all_checkpoint(dir: &Path, cp: &GcAllCheckpoint) -> Result<(), EvolutionError> {
+    let text = serde_json::to_string_pretty(cp)
+        .map_err(|e| EvolutionError::Message(format!("all checkpoint 序列化失败：{e}")))?;
+    std::fs::write(dir.join("all_checkpoint.json"), text)
+        .map_err(|e| EvolutionError::Message(format!("写 all checkpoint 失败：{e}")))?;
+    // 通用 ExtractCheckpoint 供 list/resume 识别 stage（勿覆盖 all_checkpoint）
+    let stage = if cp.stage == "done" && domains_all_done(cp) {
+        ExtractStage::Done
+    } else {
+        ExtractStage::Analyzing
+    };
+    let generic = ExtractCheckpoint {
+        kind: "all".into(),
+        source_path: cp.source_path.clone(),
+        stage,
+        next_chunk_index: 0,
+        round: 0,
+        updated_at: chrono_like_now(),
+    };
+    write_checkpoint(dir, &generic)?;
+    Ok(())
+}
+
+fn chrono_like_now() -> u64 {
+    use std::time::{SystemTime, UNIX_EPOCH};
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
+}
+
+pub fn load_all_checkpoint(dir: &Path) -> Option<GcAllCheckpoint> {
+    // 优先新路径；兼容误写到 checkpoint.json 的旧尝试
+    for name in ["all_checkpoint.json", "checkpoint.json"] {
+        let Ok(text) = std::fs::read_to_string(dir.join(name)) else {
+            continue;
+        };
+        if let Ok(cp) = serde_json::from_str::<GcAllCheckpoint>(&text) {
+            if cp.kind == "all" && !cp.domains.is_empty() {
+                return Some(cp);
+            }
+        }
+    }
+    None
+}
+
+fn cancelled(flag: &Option<Arc<AtomicBool>>) -> bool {
+    flag.as_ref()
+        .map(|c| c.load(Ordering::SeqCst))
+        .unwrap_or(false)
+}
+
+fn empty_domain_map() -> HashMap<String, GcAllDomainState> {
+    let mut m = HashMap::new();
+    for kind in GC_ALL_DOMAIN_ORDER {
+        m.insert(
+            domain_key(*kind).to_string(),
+            GcAllDomainState {
+                status: GcAllDomainStatus::Pending,
+                run_id: None,
+                error: None,
+                effects: 0,
+                variants: 0,
+            },
+        );
+    }
+    m
+}
+
+/// 全量提取入口（新跑）。`input` 须含 path / project_root / extract_unit / LLM / cancel / progress。
+pub async fn run_global_all(
+    provider: Arc<dyn LlmProvider>,
+    extractors: &GcAllExtractors,
+    input: EvolutionInput,
+    opts: GcAllOpts,
+) -> Result<GcAllResult, EvolutionError> {
+    run_global_all_in_dir(provider, extractors, input, opts, None).await
+}
+
+fn analysis_units(
+    text: &str,
+    input: &EvolutionInput,
+) -> Result<Vec<ChapterSpan>, EvolutionError> {
+    let opts_chunk = ChunkOptions {
+        chunk_tokens: input.chunk_tokens.unwrap_or(100_000).clamp(10_000, 500_000),
+        overlap_tokens: input.overlap_tokens.unwrap_or(2_000),
+        prefer_chapter_boundary: input.prefer_chapter_boundary.unwrap_or(true),
+    };
+    let (units, _) = build_gc_analysis_units(
+        text,
+        input.extract_unit,
+        input.max_chapters,
+        input.max_chunks,
+        &opts_chunk,
+    )
+    .map_err(EvolutionError::Message)?;
+    Ok(units)
+}
+
+fn unit_previews(units: &[ChapterSpan]) -> Vec<String> {
+    units
+        .iter()
+        .enumerate()
+        .map(|(i, u)| {
+            let title = if u.title.trim().is_empty() {
+                format!("单元 {}", i + 1)
+            } else {
+                u.title.clone()
+            };
+            format!("【单元 {} · {title}】\n{}", i + 1, preview_unit(u, 400))
+        })
+        .collect()
+}
+
+fn resume_opts(cp: &GcAllCheckpoint) -> GcAllOpts {
+    GcAllOpts {
+        parallel: cp.parallel,
+        max_parallel: cp.max_parallel.clamp(1, 8),
+        focus_override: None,
+    }
+}
+
+/// `reuse_parent=Some` 时在原 `all_*` 目录重跑点名/挑选（续跑用，禁止再 `prepare_run_dir`）。
+async fn run_global_all_in_dir(
+    provider: Arc<dyn LlmProvider>,
+    extractors: &GcAllExtractors,
+    input: EvolutionInput,
+    opts: GcAllOpts,
+    reuse_parent: Option<PathBuf>,
+) -> Result<GcAllResult, EvolutionError> {
+    let path_str = input
+        .path
+        .clone()
+        .ok_or_else(|| EvolutionError::Message("缺少小说路径".into()))?;
+    let text = if let Some(ref excerpt) = input.text_excerpt {
+        excerpt.clone()
+    } else {
+        read_novel_file(Path::new(&path_str))?
+    };
+    let project_root = input
+        .project_root
+        .as_ref()
+        .map(PathBuf::from)
+        .ok_or_else(|| EvolutionError::Message("全量提取需要 project_root".into()))?;
+
+    let parent_dir = if let Some(dir) = reuse_parent {
+        std::fs::create_dir_all(&dir)
+            .map_err(|e| EvolutionError::Message(format!("复用全量 run 目录失败：{e}")))?;
+        dir
+    } else {
+        prepare_run_dir(&project_root, &path_str, "all")?
+    };
+    let templates = default_templates_dir().and_then(|p| TemplateEngine::from_dir(&p).ok());
+
+    let mut cp = GcAllCheckpoint {
+        kind: "all".into(),
+        source_path: path_str.clone(),
+        mode: if opts.parallel { "parallel" } else { "sequential" }.into(),
+        stage: "roster".into(),
+        roster: Vec::new(),
+        pe_units: Vec::new(),
+        co_units: Vec::new(),
+        domains: empty_domain_map(),
+        extract_unit: input.extract_unit,
+        max_chunks: input.max_chunks,
+        max_chapters: input.max_chapters,
+        chunk_tokens: input.chunk_tokens,
+        window_tokens: input.window_tokens,
+        parallel: opts.parallel,
+        max_parallel: opts.max_parallel.clamp(1, 8),
+    };
+    write_all_checkpoint(&parent_dir, &cp)?;
+
+    emit_progress(
+        &input.progress,
+        ExtractProgress::Stage {
+            label: "全量 · 点名主角+重要人物".into(),
+        },
+    );
+    let roster_names = if let Some(ref one) = opts.focus_override {
+        let n = one.trim();
+        if n.is_empty() {
+            Vec::new()
+        } else {
+            vec![n.to_string()]
+        }
+    } else {
+        let units = analysis_units(&text, &input)?;
+        let roster = pick_character_roster(provider.as_ref(), &input, templates.as_ref(), &units)
+            .await?;
+        roster.all_names()
+    };
+    cp.roster = roster_names.clone();
+    cp.stage = "scout".into();
+    write_all_checkpoint(&parent_dir, &cp)?;
+
+    if cancelled(&input.cancel) {
+        return Err(EvolutionError::Message("已取消提取".into()));
+    }
+
+    continue_from_scout(
+        provider,
+        extractors,
+        &input,
+        parent_dir,
+        cp,
+        opts,
+        &text,
+        templates.as_ref(),
+        roster_names,
+    )
+    .await
+}
+
+async fn continue_from_scout(
+    provider: Arc<dyn LlmProvider>,
+    extractors: &GcAllExtractors,
+    input: &EvolutionInput,
+    parent_dir: PathBuf,
+    mut cp: GcAllCheckpoint,
+    opts: GcAllOpts,
+    text: &str,
+    templates: Option<&TemplateEngine>,
+    roster_names: Vec<String>,
+) -> Result<GcAllResult, EvolutionError> {
+    emit_progress(
+        &input.progress,
+        ExtractProgress::Stage {
+            label: "全量 · 挑选 pe/co 优秀案例单元".into(),
+        },
+    );
+    let units = analysis_units(text, input)?;
+    let previews = unit_previews(&units);
+    let picks = pick_best_case_indices(
+        provider.as_ref(),
+        input,
+        templates,
+        units.len(),
+        &previews,
+    )
+    .await?;
+    cp.pe_units = picks.paragraph_effect.clone();
+    cp.co_units = picks.chapter_outline.clone();
+    cp.stage = "domains".into();
+    write_all_checkpoint(&parent_dir, &cp)?;
+
+    let focus = roster_focus_string(&roster_names);
+    run_domains(
+        extractors,
+        input,
+        &opts,
+        &parent_dir,
+        &mut cp,
+        focus,
+        picks.paragraph_effect,
+        picks.chapter_outline,
+        roster_names,
+    )
+    .await
+}
+
+/// 从父 `all_` run 目录续跑。点名/挑选未完成时仍占用原目录，不新开 `all_*`。
+pub async fn resume_global_all(
+    provider: Arc<dyn LlmProvider>,
+    extractors: &GcAllExtractors,
+    mut input: EvolutionInput,
+    parent_dir: PathBuf,
+) -> Result<GcAllResult, EvolutionError> {
+    let mut cp = load_all_checkpoint(&parent_dir).ok_or_else(|| {
+        EvolutionError::Message(format!(
+            "全量 run 缺少 all_checkpoint.json：{}",
+            parent_dir.display()
+        ))
+    })?;
+    input.path = Some(cp.source_path.clone());
+    input.extract_unit = cp.extract_unit;
+    if input.max_chunks.is_none() {
+        input.max_chunks = cp.max_chunks;
+    }
+    if input.max_chapters.is_none() {
+        input.max_chapters = cp.max_chapters;
+    }
+    if input.chunk_tokens.is_none() {
+        input.chunk_tokens = cp.chunk_tokens;
+    }
+    if input.window_tokens.is_none() {
+        input.window_tokens = cp.window_tokens;
+    }
+    input.project_root = input.project_root.or_else(|| {
+        parent_dir
+            .parent()
+            .and_then(|p| p.parent())
+            .and_then(|p| p.parent())
+            .map(|p| p.to_string_lossy().into_owned())
+    });
+
+    let opts = resume_opts(&cp);
+
+    if cp.stage == "roster" || (cp.roster.is_empty() && cp.stage != "domains" && cp.stage != "done")
+    {
+        return run_global_all_in_dir(provider, extractors, input, opts, Some(parent_dir)).await;
+    }
+    if cp.stage == "scout" {
+        let path_str = input
+            .path
+            .clone()
+            .ok_or_else(|| EvolutionError::Message("缺少小说路径".into()))?;
+        let text = if let Some(ref excerpt) = input.text_excerpt {
+            excerpt.clone()
+        } else {
+            read_novel_file(Path::new(&path_str))?
+        };
+        let templates = default_templates_dir().and_then(|p| TemplateEngine::from_dir(&p).ok());
+        let roster_names = cp.roster.clone();
+        return continue_from_scout(
+            provider,
+            extractors,
+            &input,
+            parent_dir,
+            cp,
+            opts,
+            &text,
+            templates.as_ref(),
+            roster_names,
+        )
+        .await;
+    }
+
+    let focus = roster_focus_string(&cp.roster);
+    let roster = cp.roster.clone();
+    let pe = cp.pe_units.clone();
+    let co = cp.co_units.clone();
+    if !domains_all_done(&cp) {
+        cp.stage = "domains".into();
+        write_all_checkpoint(&parent_dir, &cp)?;
+    }
+    run_domains(
+        extractors,
+        &input,
+        &opts,
+        &parent_dir,
+        &mut cp,
+        focus,
+        pe,
+        co,
+        roster,
+    )
+    .await
+}
+
+impl Clone for GcAllExtractors {
+    fn clone(&self) -> Self {
+        Self {
+            pe: self.pe.clone(),
+            co: self.co.clone(),
+            wv: self.wv.clone(),
+            cc: self.cc.clone(),
+            sdc: self.sdc.clone(),
+            vo: self.vo.clone(),
+            wsg: self.wsg.clone(),
+            fh: self.fh.clone(),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ExtractUnitMode;
+    use tempfile::tempdir;
+    use xujing_llm::StubProvider;
+
+    #[tokio::test]
+    async fn stub_all_sequential_commits() {
+        let dir = tempdir().unwrap();
+        let novel = dir.path().join("book.txt");
+        // 足够长，便于切出多个装箱
+        let body = (1..=30)
+            .map(|i| format!("第{i}章\n这是一段测试正文，用来触发装箱与 stub 提取。角色甲乙丙丁戊己庚。\n"))
+            .collect::<String>();
+        std::fs::write(&novel, body).unwrap();
+        let provider = Arc::new(StubProvider::new());
+        let extractors = GcAllExtractors::from_provider(provider.clone());
+        let input = EvolutionInput {
+            path: Some(novel.to_string_lossy().into_owned()),
+            project_id: "p".into(),
+            craft_types: vec![],
+            text_excerpt: None,
+            model: "stub".into(),
+            temperature: None,
+            extra_body: None,
+            merge_llm: None,
+            audit_llm: None,
+            revise_llm: None,
+            chunk_tokens: Some(2_000),
+            overlap_tokens: Some(0),
+            prefer_chapter_boundary: Some(true),
+            extract_unit: ExtractUnitMode::TokenChunk,
+            project_root: Some(dir.path().to_string_lossy().into_owned()),
+            cancel: None,
+            progress: None,
+            max_chunks: Some(crate::ExtractSlice::first(4)),
+            max_chapters: None,
+            brief: None,
+            existing_global_effects_summary: None,
+            focus_character: None,
+            unit_indices: None,
+            window_tokens: Some(0),
+        };
+        let result = run_global_all(
+            provider,
+            &extractors,
+            input,
+            GcAllOpts {
+                parallel: false,
+                max_parallel: 4,
+                focus_override: None,
+            },
+        )
+        .await
+        .expect("all stub");
+        assert_eq!(result.domains.len(), 8);
+        assert!(!result.roster.is_empty());
+        assert!(!result.pe_units.is_empty());
+        assert!(!result.co_units.is_empty());
+        assert!(result.pe_units.len() <= 8);
+        let parent = result.parent_run_dir.unwrap();
+        assert!(parent
+            .file_name()
+            .and_then(|s| s.to_str())
+            .unwrap()
+            .starts_with("all_"));
+    }
+
+    #[tokio::test]
+    async fn stub_all_parallel_respects_max_parallel() {
+        let dir = tempdir().unwrap();
+        let novel = dir.path().join("book.txt");
+        let body = (1..=12)
+            .map(|i| format!("第{i}章\n并行测试正文，角色甲乙丙丁戊。\n"))
+            .collect::<String>();
+        std::fs::write(&novel, body).unwrap();
+        let provider = Arc::new(StubProvider::new());
+        let extractors = GcAllExtractors::from_provider(provider.clone());
+        let input = EvolutionInput {
+            path: Some(novel.to_string_lossy().into_owned()),
+            project_id: "p".into(),
+            craft_types: vec![],
+            text_excerpt: None,
+            model: "stub".into(),
+            temperature: None,
+            extra_body: None,
+            merge_llm: None,
+            audit_llm: None,
+            revise_llm: None,
+            chunk_tokens: Some(2_000),
+            overlap_tokens: Some(0),
+            prefer_chapter_boundary: Some(true),
+            extract_unit: ExtractUnitMode::TokenChunk,
+            project_root: Some(dir.path().to_string_lossy().into_owned()),
+            cancel: None,
+            progress: None,
+            max_chunks: Some(crate::ExtractSlice::first(3)),
+            max_chapters: None,
+            brief: None,
+            existing_global_effects_summary: None,
+            focus_character: None,
+            unit_indices: None,
+            window_tokens: Some(0),
+        };
+        let result = run_global_all(
+            provider,
+            &extractors,
+            input,
+            GcAllOpts {
+                parallel: true,
+                max_parallel: 2,
+                focus_override: None,
+            },
+        )
+        .await
+        .expect("all parallel stub");
+        assert_eq!(result.domains.len(), 8);
+        let parent = result.parent_run_dir.unwrap();
+        let cp = load_all_checkpoint(&parent).expect("parent checkpoint");
+        assert_eq!(cp.mode, "parallel");
+        assert_eq!(cp.max_parallel, 2);
+        assert!(cp
+            .domains
+            .values()
+            .all(|d| matches!(d.status, GcAllDomainStatus::Done | GcAllDomainStatus::Failed)));
+    }
+
+    #[test]
+    fn partial_domain_failure_keeps_parent_incomplete() {
+        let dir = tempdir().unwrap();
+        let mut cp = GcAllCheckpoint {
+            kind: "all".into(),
+            source_path: "book.txt".into(),
+            mode: "sequential".into(),
+            stage: "domains".into(),
+            roster: vec!["甲".into()],
+            pe_units: vec![0],
+            co_units: vec![0],
+            domains: empty_domain_map(),
+            extract_unit: ExtractUnitMode::TokenChunk,
+            max_chunks: None,
+            max_chapters: None,
+            chunk_tokens: Some(2000),
+            window_tokens: Some(0),
+            parallel: false,
+            max_parallel: 4,
+        };
+        for (i, kind) in GC_ALL_DOMAIN_ORDER.iter().enumerate() {
+            let st = cp.domains.get_mut(domain_key(*kind)).unwrap();
+            if i == 0 {
+                st.status = GcAllDomainStatus::Failed;
+                st.error = Some("boom".into());
+            } else {
+                st.status = GcAllDomainStatus::Done;
+            }
+        }
+        apply_parent_stage(&mut cp);
+        write_all_checkpoint(dir.path(), &cp).unwrap();
+        assert_eq!(cp.stage, "domains");
+        assert!(!domains_all_done(&cp));
+        let generic = crate::load_checkpoint(dir.path()).unwrap().unwrap();
+        assert_eq!(generic.stage, ExtractStage::Analyzing);
+
+        for st in cp.domains.values_mut() {
+            st.status = GcAllDomainStatus::Done;
+            st.error = None;
+        }
+        apply_parent_stage(&mut cp);
+        write_all_checkpoint(dir.path(), &cp).unwrap();
+        assert_eq!(cp.stage, "done");
+        let generic = crate::load_checkpoint(dir.path()).unwrap().unwrap();
+        assert_eq!(generic.stage, ExtractStage::Done);
+    }
+
+    #[tokio::test]
+    async fn resume_roster_reuses_parent_dir() {
+        let dir = tempdir().unwrap();
+        let novel = dir.path().join("book.txt");
+        let body = (1..=8)
+            .map(|i| format!("第{i}章\n续跑测试正文，角色甲乙丙。\n"))
+            .collect::<String>();
+        std::fs::write(&novel, body).unwrap();
+        let parent = dir
+            .path()
+            .join(".xujing")
+            .join("extractor_runs")
+            .join("all_resume_reuse");
+        std::fs::create_dir_all(&parent).unwrap();
+        let cp = GcAllCheckpoint {
+            kind: "all".into(),
+            source_path: novel.to_string_lossy().into_owned(),
+            mode: "sequential".into(),
+            stage: "roster".into(),
+            roster: Vec::new(),
+            pe_units: Vec::new(),
+            co_units: Vec::new(),
+            domains: empty_domain_map(),
+            extract_unit: ExtractUnitMode::TokenChunk,
+            max_chunks: Some(crate::ExtractSlice::first(2)),
+            max_chapters: None,
+            chunk_tokens: Some(2_000),
+            window_tokens: Some(0),
+            parallel: false,
+            max_parallel: 4,
+        };
+        write_all_checkpoint(&parent, &cp).unwrap();
+
+        let provider = Arc::new(StubProvider::new());
+        let extractors = GcAllExtractors::from_provider(provider.clone());
+        let input = EvolutionInput {
+            path: None,
+            project_id: "p".into(),
+            craft_types: vec![],
+            text_excerpt: None,
+            model: "stub".into(),
+            temperature: None,
+            extra_body: None,
+            merge_llm: None,
+            audit_llm: None,
+            revise_llm: None,
+            chunk_tokens: None,
+            overlap_tokens: Some(0),
+            prefer_chapter_boundary: Some(true),
+            extract_unit: ExtractUnitMode::TokenChunk,
+            project_root: Some(dir.path().to_string_lossy().into_owned()),
+            cancel: None,
+            progress: None,
+            max_chunks: None,
+            max_chapters: None,
+            brief: None,
+            existing_global_effects_summary: None,
+            focus_character: None,
+            unit_indices: None,
+            window_tokens: None,
+        };
+        let result = resume_global_all(provider, &extractors, input, parent.clone())
+            .await
+            .expect("resume roster");
+        assert_eq!(result.parent_run_dir.as_ref(), Some(&parent));
+        let runs_root = dir.path().join(".xujing").join("extractor_runs");
+        let all_dirs: Vec<_> = std::fs::read_dir(&runs_root)
+            .unwrap()
+            .filter_map(|e| e.ok())
+            .filter(|e| {
+                e.file_name()
+                    .to_str()
+                    .map(|s| s.starts_with("all_"))
+                    .unwrap_or(false)
+            })
+            .collect();
+        assert_eq!(all_dirs.len(), 1, "续跑不得新开 all_ 父目录");
+    }
+}

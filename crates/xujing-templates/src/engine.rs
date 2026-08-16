@@ -398,4 +398,37 @@ mod tests {
         map.insert("do_not".into(), serde_json::json!([]));
         serde_json::Value::Object(map)
     }
+
+    #[test]
+    fn comedy_fork_templates_present() {
+        let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../templates");
+        let eng = TemplateEngine::from_dir(&dir).expect("load templates");
+        let ctx = system_template_ctx();
+        let outline = eng.render("outline_system.jinja", &ctx).unwrap();
+        assert!(
+            outline.contains("无奈→笑→小赢→轻钩") && outline.contains("喜剧"),
+            "outline_system missing comedy emotion fork"
+        );
+        let clarify = eng.render("drive_clarify.jinja", &ctx).unwrap();
+        assert!(
+            clarify.contains("要让人笑什么") || clarify.contains("喜剧"),
+            "drive_clarify missing comedy hinge"
+        );
+        let beats = eng.render("drive_beats_gen.jinja", &ctx).unwrap();
+        assert!(
+            beats.contains("零 match") || beats.contains("tone_fit"),
+            "drive_beats_gen must allow skip when zero tone match"
+        );
+        let goal = eng.render("goal_plan.jinja", &serde_json::json!({
+            "max_items": 12,
+            "capability_list": "drive.chapter",
+            "objective": "写喜剧",
+            "snapshot_summary": "",
+            "last_gap": "",
+        })).unwrap();
+        assert!(
+            goal.contains("开盲盒") || goal.contains("喜剧"),
+            "goal_plan missing comedy brief hard rule"
+        );
+    }
 }

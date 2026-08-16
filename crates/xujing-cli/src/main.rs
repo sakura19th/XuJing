@@ -49,7 +49,7 @@ use xujing_core::{
     CollaborationRegistry, Evaluator, JsonlSessionStore, NoopCollaborationHub, NoopEvaluator,
     ProjectLock, SessionStore, WorldSnapshotStore,
 };
-use xujing_craft::{CustomCraftExtractor, EvolutionRegistry, NoopEvolution, OutlineCraftExtractor, ParagraphEffectExtractor, ChapterOutlineExtractor, WorldviewExtractor, CharacterCaseExtractor, ShuangdianGcExtractor, VolumeOutlineExtractor, WorldReverseExtractor, WritingStyleExtractor};
+use xujing_craft::{CustomCraftExtractor, EvolutionRegistry, NoopEvolution, OutlineCraftExtractor, ParagraphEffectExtractor, ChapterOutlineExtractor, WorldviewExtractor, CharacterCaseExtractor, ShuangdianGcExtractor, VolumeOutlineExtractor, ForeshadowingExtractor, WritingStyleGcExtractor, WorldReverseExtractor, WritingStyleExtractor};
 use xujing_core::CraftExtractKind;
 use xujing_db::{open_db, ProjectRepo};
 use xujing_llm::{ChatMessage, LlmRequest};
@@ -434,7 +434,10 @@ fn build_run_params(p: SessionPrelude) -> Result<tui::RunParams> {
         conn.clone(),
         project_id.clone(),
     )));
-    tools.register(Arc::new(GlobalCraftsListTool));
+    tools.register(Arc::new(GlobalCraftsListTool::new(
+        conn.clone(),
+        project_id.clone(),
+    )));
     tools.register(Arc::new(GlobalCraftsGetTool::new()));
     tools.register(Arc::new(ReferenceReadTool::new(project_root.clone())));
     tools.register(Arc::new(GenerateEarthNameTool));
@@ -717,6 +720,8 @@ fn build_run_params(p: SessionPrelude) -> Result<tui::RunParams> {
     let character_case_extractor = Arc::new(CharacterCaseExtractor::new(provider.clone()));
     let shuangdian_gc_extractor = Arc::new(ShuangdianGcExtractor::new(provider.clone()));
     let volume_outline_extractor = Arc::new(VolumeOutlineExtractor::new(provider.clone()));
+    let writing_style_gc_extractor = Arc::new(WritingStyleGcExtractor::new(provider.clone()));
+    let foreshadowing_extractor = Arc::new(ForeshadowingExtractor::new(provider.clone()));
     let custom_extractor = Arc::new(CustomCraftExtractor::new(provider.clone()));
     let outline_master = Arc::new(OutlineCraftExtractor::new(
         CraftExtractKind::OutlineMaster,
@@ -748,6 +753,8 @@ fn build_run_params(p: SessionPrelude) -> Result<tui::RunParams> {
     evolution.register(character_case_extractor.clone());
     evolution.register(shuangdian_gc_extractor.clone());
     evolution.register(volume_outline_extractor.clone());
+    evolution.register(writing_style_gc_extractor.clone());
+    evolution.register(foreshadowing_extractor.clone());
     evolution.register(custom_extractor.clone());
     evolution.register(outline_master.clone());
     evolution.register(outline_volume_chapter.clone());
@@ -862,6 +869,7 @@ fn build_run_params(p: SessionPrelude) -> Result<tui::RunParams> {
         extractor_overlap_tokens: cfg.extractor.clamped_overlap_tokens(),
         extractor_prefer_chapter_boundary: cfg.extractor.prefer_chapter_boundary,
         extractor_window_tokens: cfg.extractor.clamped_window_tokens(),
+        extractor_max_parallel: cfg.extractor.clamped_max_parallel(),
         session_store,
         snapshot_store,
         session_meta,
@@ -877,6 +885,8 @@ fn build_run_params(p: SessionPrelude) -> Result<tui::RunParams> {
         character_case_extractor,
         shuangdian_gc_extractor,
         volume_outline_extractor,
+        writing_style_gc_extractor,
+        foreshadowing_extractor,
         custom_extractor,
         outline_master,
         outline_volume_chapter,

@@ -119,6 +119,7 @@ impl ChapterOutlineExtractor {
             extract_unit: crate::ExtractUnitMode::Chapter,
             chunk_tokens: None,
             focus_character: None,
+            unit_indices: None,
             window_tokens: None,
         });
         let path_str = input
@@ -247,6 +248,12 @@ impl ChapterOutlineExtractor {
             let chapter_no = (chapter_base + ci) as i64;
             if done.contains(&chapter_no) {
                 continue;
+            }
+
+            if let Some(ref idxs) = input.unit_indices {
+                if !idxs.contains(&ci) {
+                    continue;
+                }
             }
 
             if ch.text.trim().is_empty() {
