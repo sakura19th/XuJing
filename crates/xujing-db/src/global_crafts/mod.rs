@@ -1,7 +1,7 @@
 //! 本机全局技法库（`~/.xujing/global_crafts.db`）：段落效果卡跨项目共用。
 
 use crate::DbError;
-use rusqlite::{params, Connection, OptionalExtension};
+use rusqlite::{params, Connection, OpenFlags, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::path::{Path, PathBuf};
@@ -45,6 +45,21 @@ pub fn global_crafts_db_path() -> PathBuf {
 
 pub fn open_global_crafts_db() -> Result<Connection, DbError> {
     open_global_crafts_db_at(&global_crafts_db_path())
+}
+
+/// 只读打开全局技法库（不写 WAL/journal，供沙箱/无头场景下的 list/get 使用）。
+/// 文件尚未建立时返回 `Ok(None)`，调用方据此降级为「空目录」而非报错。
+pub fn open_global_crafts_db_readonly() -> Result<Option<Connection>, DbError> {
+    let path = global_crafts_db_path();
+    if !path.exists() {
+        return Ok(None);
+    }
+    let conn = Connection::open_with_flags(
+        &path,
+        OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+    )
+    .map_err(|e| DbError::Message(e.to_string()))?;
+    Ok(Some(conn))
 }
 
 pub fn open_global_crafts_db_at(path: &Path) -> Result<Connection, DbError> {

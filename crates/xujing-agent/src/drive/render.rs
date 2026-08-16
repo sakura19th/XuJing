@@ -325,7 +325,7 @@ pub fn render_drive_prose_precheck_revise(
         "drive_prose_precheck_revise.jinja",
         &ctx,
         format!(
-            "【drive · 程序化铁律预检改正文 · 第{chapter_no}章】\n{iron_scan_block}\n原稿：\n{prose_draft}\n{}请定点改正文（先否后肯→陈述；短独段并入；比喻五段至多一）。输出【修改】+完整【正文】。禁止拟写入；勿调审计。",
+            "【drive · 程序化铁律预检改正文 · 第{chapter_no}章】\n{iron_scan_block}\n原稿：\n{prose_draft}\n{}请定点改正文（先否后肯→陈述；短独段并入；比喻五段至多一；段末升华→落动作/未决；三段排比→自然陈述）。输出【修改】+完整【正文】。禁止拟写入；勿调审计。",
             lock_terms_fallback(lock_terms),
         ),
     )

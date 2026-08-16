@@ -276,11 +276,11 @@ pub(crate) fn goal_delivery_iron_violations(narrative: &str) -> Option<String> {
         return None;
     }
     let mut lines = Vec::new();
-    lines.push("上一轮正文未通过确定性铁律自检（先否后肯 / 短独段堆砌 / 比喻过密），本轮须改正后再写库。".to_string());
+    lines.push("上一轮正文未通过确定性铁律自检（先否后肯 / 短独段堆砌 / 比喻过密 / 段末升华 / 三段排比），本轮须改正后再写库。".to_string());
     for v in report.violations.iter().take(8) {
         lines.push(format!("- [{}] {}", v.kind, v.excerpt));
     }
-    lines.push("改正方向：先否后肯改陈述句；短独段并入前后句；比喻五段内至多一处。".to_string());
+    lines.push("改正方向：先否后肯改陈述句；短独段并入前后句；比喻五段内至多一处；段末升华改落动作/未决；三段排比改自然陈述。".to_string());
     Some(lines.join("\n"))
 }
 

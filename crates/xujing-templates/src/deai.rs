@@ -331,6 +331,27 @@ fn is_punct_char(c: char) -> bool {
     )
 }
 
+/// 句尾虚词（三段排比检测用：结尾若含虚词则不算实词重复）。
+fn is_function_tail(s: &str) -> bool {
+    s.chars()
+        .any(|c| matches!(c, '的' | '了' | '着' | '呢' | '吗' | '啊' | '吧' | '呀' | '么' | '之' | '所'))
+}
+
+/// 取短句尾二字实词（三段排比检测用：超 16 字长句或不足二字返回空，不参与判定）。
+fn parallel_tail(s: &str) -> String {
+    let core = strip_punct_for_len(s);
+    if core.chars().count() > 16 || core.chars().count() < 2 {
+        return String::new();
+    }
+    core.chars()
+        .rev()
+        .take(2)
+        .collect::<Vec<_>>()
+        .into_iter()
+        .rev()
+        .collect()
+}
+
 /// 确定性扫描正文铁律违规（不调 LLM）。
 pub fn scan_iron_violations(chapter_text: &str) -> IronScanReport {
     let mut violations = Vec::new();
@@ -472,6 +493,109 @@ pub fn scan_iron_violations(chapter_text: &str) -> IronScanReport {
         }
     }
 
+    // 段末升华 / 主题直给 / 空泛预告：确定性禁词匹配（对齐 body_deai 的「段末升华与主题直给」）
+    const CLICHES: &[&str] = &[
+        "这一切才刚刚开始",
+        "命运的齿轮",
+        "他明白了一个道理",
+        "她终于懂得",
+        "真正的考验才刚刚到来",
+        "从此改变了一切",
+        "这注定是不平凡的一天",
+        "他不知道的是",
+        "她不知道的是",
+        "反击才刚刚开始",
+        "复仇才刚刚开始",
+        "从这一刻开始",
+        "命运终于露出獠牙",
+        "早已布好的棋局",
+        "故事才刚刚开始",
+        "故事才刚刚拉开帷幕",
+        "这一刻他长大了",
+        "或许这就是命运",
+    ];
+    for phrase in CLICHES {
+        let mut from = 0usize;
+        while let Some(rel) = text[from..].find(phrase) {
+            let at = from + rel;
+            violations.push(IronViolation {
+                kind: "段末升华".into(),
+                excerpt: clip_excerpt(safe_slice_from(text, at, 48), 28),
+            });
+            from = at + phrase.len();
+        }
+    }
+
+    // 三段式排比：连续 3 个短句（≤16 字）以相同 ≥2 字实词结尾（「要钱，要钱，要钱」式）；
+    // 另覆盖单句内顿号连排（「要钱、要钱、要钱」式）。
+    {
+        let mut sent_ranges: Vec<(usize, usize)> = Vec::new();
+        let mut start = 0usize;
+        for (i, ch) in text.char_indices() {
+            if matches!(ch, '。' | '！' | '？') {
+                let s = text[start..i].trim();
+                if !s.is_empty() {
+                    sent_ranges.push((start, i));
+                }
+                start = i + ch.len_utf8();
+            }
+        }
+        if start < text.len() {
+            let s = text[start..].trim();
+            if !s.is_empty() {
+                sent_ranges.push((start, text.len()));
+            }
+        }
+        for w in sent_ranges.windows(3) {
+            let tails: Vec<String> = w
+                .iter()
+                .map(|&(a, b)| parallel_tail(text[a..b].trim()))
+                .collect();
+            let t = &tails[0];
+            if t.is_empty() || is_function_tail(t) {
+                continue;
+            }
+            if tails[1] == *t && tails[2] == *t {
+                let excerpt = clip_excerpt(&text[w[0].0..w[2].1], 40);
+                violations.push(IronViolation {
+                    kind: "三段排比".into(),
+                    excerpt,
+                });
+            }
+        }
+        for &(s_start, s_end) in &sent_ranges {
+            let sentence = &text[s_start..s_end];
+            let mut frag_ranges: Vec<(usize, usize)> = Vec::new();
+            let mut frag_start = 0usize;
+            for (i, ch) in sentence.char_indices() {
+                if ch == '、' {
+                    if !sentence[frag_start..i].trim().is_empty() {
+                        frag_ranges.push((frag_start, i));
+                    }
+                    frag_start = i + ch.len_utf8();
+                }
+            }
+            if !sentence[frag_start..].trim().is_empty() {
+                frag_ranges.push((frag_start, sentence.len()));
+            }
+            for w in frag_ranges.windows(3) {
+                let t = parallel_tail(sentence[w[0].0..w[0].1].trim());
+                if t.is_empty() || is_function_tail(&t) {
+                    continue;
+                }
+                if parallel_tail(sentence[w[1].0..w[1].1].trim()) == t
+                    && parallel_tail(sentence[w[2].0..w[2].1].trim()) == t
+                {
+                    let excerpt = clip_excerpt(&text[s_start + w[0].0..s_start + w[2].1], 40);
+                    violations.push(IronViolation {
+                        kind: "三段排比".into(),
+                        excerpt,
+                    });
+                }
+            }
+        }
+    }
+
     IronScanReport { violations }
 }
 
@@ -480,7 +604,7 @@ pub fn scan_iron_violations(chapter_text: &str) -> IronScanReport {
 pub fn render_iron_scan_block(chapter_text: &str, audit_mode: &str) -> String {
     let report = scan_iron_violations(chapter_text);
     if report.passed() {
-        return "【程序化铁律扫描】\n通过（未检出先否后肯 / 短独段堆砌 / 比喻过密）。\n【扫描结束】"
+        return "【程序化铁律扫描】\n通过（未检出先否后肯 / 短独段堆砌 / 比喻过密 / 段末升华 / 三段排比）。\n【扫描结束】"
             .into();
     }
     let stance = if audit_mode == "minimal" {
@@ -650,6 +774,66 @@ mod tests {
                 .violations
                 .iter()
                 .any(|v| v.kind == "比喻过密")
+        );
+    }
+
+    #[test]
+    fn iron_scan_flags_cliche_summary() {
+        // 段末升华/主题直给/空泛预告须检出。
+        let sample = "\
+他站在原地。这一切才刚刚开始。\n\n\
+他不知道的是，门后还站着一个人。\n";
+        let report = scan_iron_violations(sample);
+        assert!(
+            report
+                .violations
+                .iter()
+                .any(|v| v.kind == "段末升华"),
+            "expected 段末升华, got {report:?}"
+        );
+    }
+
+    #[test]
+    fn iron_scan_flags_triple_parallelism() {
+        // 三段式排比：「A要X。B要X。C要X。」连续三个短句以相同实词结尾。
+        let sample = "入城要钱。住宿要钱。修炼要钱。";
+        let report = scan_iron_violations(sample);
+        assert!(
+            report
+                .violations
+                .iter()
+                .any(|v| v.kind == "三段排比"),
+            "expected 三段排比, got {report:?}"
+        );
+
+        // 普通连续三句结尾不同 → 不误报。
+        let clean = "他推开门。风灌了进来。他打了个寒颤。";
+        let report2 = scan_iron_violations(clean);
+        assert!(
+            !report2.violations.iter().any(|v| v.kind == "三段排比"),
+            "clean sentences should pass, got {report2:?}"
+        );
+    }
+
+    #[test]
+    fn iron_scan_flags_triple_parallelism_dunhao() {
+        // 顿号连排：单句内「要钱、要钱、要钱」式须检出。
+        let sample = "入城要钱、住宿要钱、修炼要钱。";
+        let report = scan_iron_violations(sample);
+        assert!(
+            report
+                .violations
+                .iter()
+                .any(|v| v.kind == "三段排比"),
+            "expected 三段排比, got {report:?}"
+        );
+
+        // 普通顿号列举（片段结尾各不同、不足三片段）→ 不误报。
+        let clean = "他买了苹果、梨和桃。";
+        let report2 = scan_iron_violations(clean);
+        assert!(
+            !report2.violations.iter().any(|v| v.kind == "三段排比"),
+            "clean enumeration should pass, got {report2:?}"
         );
     }
 }

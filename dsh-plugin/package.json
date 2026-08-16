@@ -1,0 +1,22 @@
+{
+  "name": "dsh-xujing",
+  "version": "0.1.0",
+  "description": "DeepSeek Harness plugin: drive the xujing AI fiction engine from the web UI (generate → audit → loop → adjust workflow/code).",
+  "type": "module",
+  "main": "lib/index.js",
+  "files": [
+    "lib/*.js",
+    "cordis.patch.yml"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  },
+  "peerDependencies": {
+    "@deepseek-ai/dsh-tools": "*",
+    "@deepseek-ai/dsh-llm": "*",
+    "@deepseek-ai/schemastery": "*"
+  },
+  "license": "MIT"
+}

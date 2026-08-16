@@ -1,0 +1,5 @@
+# dsh-xujing bundle patch: insert the xujing autopilot plugin into the profile tree.
+# Address this row by id `xujing` from a later layer (profile cordis.patch.yml) to override.
+- insert:
+    - id: xujing
+      name: 'dsh-xujing'

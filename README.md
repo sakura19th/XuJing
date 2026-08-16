@@ -205,6 +205,15 @@ xujing serve --project ./my-novel
 
 请勿把 Web 直接暴露到公网：默认只绑本机，且配置页能接触模型设置。
 
+## 无头执行（供 DSH 等外部编排）
+
+```bash
+xujing exec --project ./my-novel --message "/goal-auto 完成建设定并写完前三章"
+xujing exec --project ./my-novel --message "写第 3 章，都市爽文，主角绝境反击"
+```
+
+`exec` 与 `run` 共用同一套 Drive/Goal/审计闭环，但**不进入 TUI**：跑完一条指令/目标后落库 `world.db` 并退出。`--message` 传 `/goal-auto <目标>` 时按无人值守（LLM 代确认）执行；传普通文本则跑单轮。可选 `--session <id>` 恢复会话、`--auto-confirm false`、`--max-turns <n>`、`--out <result.json>` 写机器可读结果。退出码 0 表示成功落库；审计红灯循环/卡死会非 0 退出并在报告里说明，绝不静默放行。它是 DSH 插件 `dsh-xujing`（见 `dsh-plugin/`）指挥虚静自动写作的接缝。
+
 ## 从源码开发
 
 ```bash

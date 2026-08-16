@@ -2,6 +2,7 @@
 
 mod complete;
 mod config;
+mod headless;
 mod init;
 mod input_state;
 mod instructions;
@@ -99,6 +100,24 @@ enum Commands {
     /// 用当前 default profile 向兼容端点发一条极短 complete
     #[command(name = "llm-check")]
     LlmCheck,
+    /// 无头执行一条指令/目标（供 DSH 等外部编排驱动；非 TUI）
+    Exec {
+        /// 要执行的指令：/goal-auto <目标> 或普通文本
+        #[arg(long)]
+        message: String,
+        /// 恢复已有会话 id（可选）
+        #[arg(long)]
+        session: Option<String>,
+        /// 无头下 /goal 是否按无人值守（Unattended）代确认（默认 true）
+        #[arg(long, default_value_t = true, action = clap::ArgAction::Set)]
+        auto_confirm: bool,
+        /// 单次编排最大轮数（可选）
+        #[arg(long)]
+        max_turns: Option<usize>,
+        /// 机器可读结果 JSON 输出路径（可选）
+        #[arg(long)]
+        out: Option<PathBuf>,
+    },
 }
 
 #[derive(Subcommand, Debug)]
@@ -168,6 +187,16 @@ async fn main() -> Result<()> {
             SecretsAction::Clear => secrets::cmd_secrets_clear(),
         },
         Commands::LlmCheck => llm_check(project_root).await,
+        Commands::Exec {
+            message,
+            session,
+            auto_confirm,
+            max_turns,
+            out,
+        } => {
+            headless::run_entry(project_root, message, session, auto_confirm, max_turns, out)
+                .await
+        }
     }
 }
 
@@ -209,7 +238,23 @@ fn agent_config_candidates(project_root: &std::path::Path, agent_id: &str) -> Ve
     xujing_assets::config_candidates(project_root, &format!("{agent_id}_agent.json"))
 }
 
-async fn run_session(project_root: PathBuf, resume_id: Option<String>) -> Result<()> {
+struct SessionPrelude {
+    cfg: config::AppConfig,
+    llm: config::LlmSection,
+    instructions: instructions::LoadedInstructions,
+    project_id: String,
+    default_scene_id: Option<String>,
+    conn: Arc<Mutex<rusqlite::Connection>>,
+    session_store: Arc<JsonlSessionStore>,
+    snapshot_store: Arc<WorldSnapshotStore>,
+    session_meta: xujing_core::SessionMeta,
+    history_events: Vec<xujing_core::TranscriptEvent>,
+    db_path: PathBuf,
+    project_root: PathBuf,
+}
+
+/// 会话前置准备：加载配置、打开 world.db、创建/恢复会话（不获取锁、不启动运行）。
+fn prepare_session(project_root: PathBuf, resume_id: Option<String>) -> Result<SessionPrelude> {
     let cfg = config::load_config(&project_root)?;
     let llm = config::load_llm_config(&project_root)?;
     let instructions = instructions::load_instructions(&project_root)?;
@@ -269,11 +314,11 @@ async fn run_session(project_root: PathBuf, resume_id: Option<String>) -> Result
     };
 
     let conn = Arc::new(Mutex::new(conn));
-    finish_run(
+    Ok(SessionPrelude {
         cfg,
         llm,
         instructions,
-        project.id,
+        project_id: project.id,
         default_scene_id,
         conn,
         session_store,
@@ -282,39 +327,53 @@ async fn run_session(project_root: PathBuf, resume_id: Option<String>) -> Result
         history_events,
         db_path,
         project_root,
-    )
-    .await
+    })
 }
 
-async fn finish_run(
-    cfg: config::AppConfig,
-    llm: config::LlmSection,
-    instructions: instructions::LoadedInstructions,
-    project_id: String,
-    default_scene_id: Option<String>,
-    conn: Arc<Mutex<rusqlite::Connection>>,
-    session_store: Arc<JsonlSessionStore>,
-    snapshot_store: Arc<WorldSnapshotStore>,
-    session_meta: xujing_core::SessionMeta,
-    history_events: Vec<xujing_core::TranscriptEvent>,
-    db_path: PathBuf,
-    project_root: PathBuf,
-) -> Result<()> {
+async fn run_session(project_root: PathBuf, resume_id: Option<String>) -> Result<()> {
+    finish_run(prepare_session(project_root, resume_id)?).await
+}
+
+struct LockGuard(ProjectLock);
+impl Drop for LockGuard {
+    fn drop(&mut self) {
+        let _ = self.0.release();
+    }
+}
+
+fn acquire_project_lock(project_root: &std::path::Path, session_id: &str) -> Result<LockGuard> {
     let xujing_dir = project_root.join(".xujing");
     let project_lock = ProjectLock::new(&xujing_dir);
     project_lock
-        .try_acquire(&session_meta.id)
+        .try_acquire(session_id)
         .with_context(|| {
             "无法获取 CLI 锁（另一 xujing run 可能正在运行）。可用 xujing unlock 强制清除。"
                 .to_string()
         })?;
-    struct LockGuard(ProjectLock);
-    impl Drop for LockGuard {
-        fn drop(&mut self) {
-            let _ = self.0.release();
-        }
-    }
-    let _lock_guard = LockGuard(project_lock);
+    Ok(LockGuard(project_lock))
+}
+
+async fn finish_run(p: SessionPrelude) -> Result<()> {
+    let _lock_guard = acquire_project_lock(&p.project_root, &p.session_meta.id)?;
+    let run_params = build_run_params(p)?;
+    tui::run(run_params).await
+}
+
+fn build_run_params(p: SessionPrelude) -> Result<tui::RunParams> {
+    let SessionPrelude {
+        cfg,
+        llm,
+        instructions,
+        project_id,
+        default_scene_id,
+        conn,
+        session_store,
+        snapshot_store,
+        session_meta,
+        history_events,
+        db_path,
+        project_root,
+    } = p;
 
     let sandbox = Arc::new(Mutex::new(cfg.security.db_sandbox));
     let approval = Arc::new(Mutex::new(cfg.security.approval_policy));
@@ -865,7 +924,7 @@ async fn finish_run(
     };
     // 会话 meta 里已有 Goal 时，恢复编排运行时（审计旗/修补计数等）
     tui::restore_goal_runtime_on_boot(&mut run_params);
-    tui::run(run_params).await
+    Ok(run_params)
 }
 
 fn short_id(id: &str) -> String {

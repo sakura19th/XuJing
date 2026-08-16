@@ -246,6 +246,7 @@ xujing llm-check --project ./my-novel
 
 | 日期 | 变更 |
 |------|------|
+| 2026-08-16 | **无头 exec + DSH 插件 dsh-xujing**：新增 `xujing exec --message …`（复用 RunParams 与 Drive/Goal/审计闭环，非 TUI 跑单轮/无人值守目标并落库，`--out` 出 JSON 报告，退出码语义化，`--max-turns` 空闲边界截停）；`finish_run` 拆成 `prepare_session`/`acquire_project_lock`/`build_run_params` 共享给 `headless::run`；`pump_gen_msgs` 增 `headless` 旗标（无头下 `NeedUserInput` 自动取消）。仓库根新增 `dsh-plugin/`（DSH bundle：`xujing_status`/`xujing_exec`/`xujing_db_query`/`xujing_build` 四工具 + `xujing-autopilot` skill + `tool:xujing` 提示词段），装进 `dsh web` profile 后可在网页端自动指挥虚静写作。**去AI味铁律强化**：铁律扫描新增「段末升华」禁词表与「三段排比」检测（句号式 + 顿号连排式，共用尾词判定）；默认文风/`body_deai_rules`/body 与 drive 系统提示改「句长长短交替硬约束」（15～30 主力 + ≤10 落锤 + ≥40 铺陈）、对白占三四成、吐槽内心、比喻每千字 ≤3；`global_crafts` list/get 改只读打开、库未建时降级空目录 |
 | 2026-08-15 | **Drive 写章前效果确认**：人手 `/write`/`/drive`/`/goal` 先 Clarify（铰链或【效果】草案→确认）再细纲；`/goal-auto` 跳过；`/write <章号> [要求]` 与 `/drive` 对齐 |
 | 2026-08-14 | **开场归大纲**：建设定删 `opening_scene`、硬禁 scene；outline O1 写开场 scene，第1章须落地；大纲清单新增必做 `opening_scene` |
 | 2026-08-14 | **压清单腔 + 锁字脏项**：细纲半数拍无人物温度红；镜级/stitch 报号连排红（非文风）；接缝禁复贴末句；`lock_terms` 块止于【细纲结束】 |

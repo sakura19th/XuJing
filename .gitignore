@@ -5,6 +5,13 @@
 /vendor/
 
 
+# Node / DSH 插件（本地捆绑的 DSH SDK 符号链接，机器相关，不入库）
+dsh-plugin/node_modules/
+
+# 用户小说项目（本地创作数据，不入 xujing 源码仓库）
+/novels/
+
+
 # IDE
 .idea/
 .vscode/

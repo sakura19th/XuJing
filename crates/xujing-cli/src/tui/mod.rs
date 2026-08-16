@@ -305,6 +305,7 @@ async fn run_loop(
             &mut thinking_panel,
             &mut follow_bottom,
             &mut turn,
+            false,
         )
         .await
         {

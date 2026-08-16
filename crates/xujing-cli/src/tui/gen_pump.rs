@@ -14,6 +14,7 @@ pub(crate) async fn pump_gen_msgs(
     thinking_panel: &mut ThinkingPanel,
     follow_bottom: &mut bool,
     turn: &mut u32,
+    headless: bool,
 ) -> bool {
 // 非阻塞收生成结果 / 流式增量 / 阶段切换 / 提取进度
 let mut got_msg = false;
@@ -76,7 +77,15 @@ while let Ok(msg) = gen_rx.try_recv() {
             request,
             response_tx,
         } => {
-            if let UiMode::Generating {
+            if headless {
+                // 无头模式：不挂交互卡片，自动取消本次提问并继续（Goal 门闩走 GoalGateJudging）。
+                let n = request.questions.len();
+                lines.push(sys(format!(
+                    "无头模式：跳过交互提问（{n} 题），自动取消。"
+                )));
+                let _ = response_tx.send(None);
+                *follow_bottom = true;
+            } else if let UiMode::Generating {
                 cancel,
                 turn: t,
                 user_text,

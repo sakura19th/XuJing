@@ -79,8 +79,23 @@ impl Tool for GlobalCraftsListTool {
             )));
         }
 
-        let conn = xujing_db::open_global_crafts_db()
-            .map_err(|e| ToolError::Message(format!("打开全局技法库失败：{e}")))?;
+        let conn = match xujing_db::open_global_crafts_db_readonly() {
+            Ok(Some(conn)) => conn,
+            Ok(None) => {
+                return Ok(ToolResult {
+                    summary: format!(
+                        "调用了 global_crafts_list · domain={domain} · 空（全局技法库尚未建立）"
+                    ),
+                    data: serde_json::json!({"domain": domain, "total": 0, "items": []}),
+                });
+            }
+            Err(e) => {
+                return Ok(ToolResult {
+                    summary: format!("调用了 global_crafts_list · domain={domain} · 库不可读（{e}）"),
+                    data: serde_json::json!({"domain": domain, "total": 0, "items": []}),
+                });
+            }
+        };
         let repo = xujing_db::GlobalCraftsRepo::new(&conn);
         let total = repo
             .count_effects(Some(&domain), q.as_deref())
@@ -409,8 +424,15 @@ impl Tool for GlobalCraftsGetTool {
             )));
         }
 
-        let conn = xujing_db::open_global_crafts_db()
-            .map_err(|e| ToolError::Message(format!("打开全局技法库失败：{e}")))?;
+        let conn = match xujing_db::open_global_crafts_db_readonly() {
+            Ok(Some(conn)) => conn,
+            Ok(None) => {
+                return Err(ToolError::Message("全局技法库尚未建立，无卡可读".into()));
+            }
+            Err(e) => {
+                return Err(ToolError::Message(format!("打开全局技法库失败：{e}")));
+            }
+        };
         Self::run_with(
             &conn,
             domain,
