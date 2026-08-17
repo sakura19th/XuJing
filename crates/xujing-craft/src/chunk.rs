@@ -422,6 +422,29 @@ pub fn derive_window_chars(window_tokens: Option<u32>, default_tokens: u32) -> O
     }
 }
 
+/// 与世界观同款切窗：仅 `TokenChunk` 且正文超过 `window_chars` 时 `soft_windows`；
+/// 否则整段一窗。`window_chars=None`（来自 `window_tokens=0`）不切窗。
+pub fn analysis_windows(
+    text: &str,
+    extract_unit: crate::ExtractUnitMode,
+    window_chars: Option<usize>,
+) -> Vec<String> {
+    let trimmed = text.trim();
+    if trimmed.is_empty() {
+        return Vec::new();
+    }
+    let use_windows = matches!(extract_unit, crate::ExtractUnitMode::TokenChunk)
+        && window_chars
+            .map(|wc| trimmed.chars().count() > wc)
+            .unwrap_or(false);
+    if use_windows {
+        let wc = window_chars.expect("use_windows 为真时必有阈值");
+        soft_windows(trimmed, wc)
+    } else {
+        vec![trimmed.to_string()]
+    }
+}
+
 /// 顺序装箱：累计不超过 chunk_tokens；单章超限则硬切。
 pub fn pack_chapters(chapters: &[ChapterSpan], opts: &ChunkOptions) -> Vec<TextChunk> {
     let budget = opts.chunk_tokens as usize;
@@ -868,5 +891,29 @@ mod tests {
         assert_eq!(derive_window_chars(Some(100), 80_000), Some(400));
         // Some(0) → 不切窗
         assert_eq!(derive_window_chars(Some(0), 80_000), None);
+    }
+
+    #[test]
+    fn analysis_windows_matches_worldview_rules() {
+        use crate::ExtractUnitMode;
+        let short = "短文一段。";
+        assert_eq!(
+            analysis_windows(short, ExtractUnitMode::TokenChunk, Some(100)),
+            vec![short.to_string()]
+        );
+        // Chapter 模式永不切窗
+        let long: String = (0..40).map(|i| format!("这是第{i}句内容用于拆窗测试。")).collect();
+        assert_eq!(
+            analysis_windows(&long, ExtractUnitMode::Chapter, Some(80)).len(),
+            1
+        );
+        // TokenChunk + 超阈 → 多窗
+        let wins = analysis_windows(&long, ExtractUnitMode::TokenChunk, Some(80));
+        assert!(wins.len() >= 2, "got {}", wins.len());
+        // window_tokens=0 → window_chars=None → 不切
+        assert_eq!(
+            analysis_windows(&long, ExtractUnitMode::TokenChunk, None).len(),
+            1
+        );
     }
 }

@@ -526,7 +526,7 @@ mod extract_strip_tests {
         assert_eq!(domain_of(k12), CraftExtractKind::Foreshadowing);
         assert_eq!(f12, "遮天.txt");
 
-        // 全量：默认 chunk；--parallel
+        // 全量：默认 chunk + 默认并行；--sequential 顺序
         let (t_all, f_all, u_all, _, _, _, p_all) =
             parse_gc_run_args("all 凡人.txt --parallel").unwrap();
         assert_eq!(t_all, GcRunTarget::All);
@@ -534,8 +534,12 @@ mod extract_strip_tests {
         assert_eq!(u_all, ExtractUnitMode::TokenChunk);
         assert!(p_all);
 
+        let (t_def, _, _, _, _, _, p_def) = parse_gc_run_args("all book.txt").unwrap();
+        assert_eq!(t_def, GcRunTarget::All);
+        assert!(p_def, "all 默认并行");
+
         let (t_all2, _, u_all2, _, _, _, p2) =
-            parse_gc_run_args("全部 book.txt --chapter").unwrap();
+            parse_gc_run_args("全部 book.txt --chapter --sequential").unwrap();
         assert_eq!(t_all2, GcRunTarget::All);
         assert_eq!(u_all2, ExtractUnitMode::Chapter);
         assert!(!p2);
@@ -1206,5 +1210,72 @@ mod audit_kind_dispatch_tests {
             audit_kind_from_tool_and_text(None, "【正文审计】\n总评：红灯"),
             Some("body_audit")
         );
+    }
+}
+
+#[cfg(test)]
+mod extract_preview_domain_tests {
+    use super::{
+        apply_extract_progress, extract_progress_domain_key, ChatLine, ExtractPreviewState,
+        ThinkingPanel,
+    };
+    use xujing_craft::ExtractProgress;
+
+    #[test]
+    fn domain_key_skips_thinking_prefix() {
+        assert_eq!(extract_progress_domain_key("pe · 段效 · 第1装箱分析"), "pe");
+        assert_eq!(
+            extract_progress_domain_key("思维链 · pe · 段效 · 第1装箱分析"),
+            "pe"
+        );
+        assert_eq!(extract_progress_domain_key("段效 · 第1章分析"), "段效");
+        assert_eq!(extract_progress_domain_key("思维链"), "思维链");
+    }
+
+    #[test]
+    fn reasoning_delta_keeps_real_domain_and_does_not_steal_focus() {
+        let mut lines = Vec::<ChatLine>::new();
+        let mut preview = ExtractPreviewState::default();
+        let mut thinking = ThinkingPanel::default();
+
+        apply_extract_progress(
+            &mut lines,
+            &mut preview,
+            &mut thinking,
+            ExtractProgress::Stage {
+                label: "pe · 段效 · 第1装箱分析".into(),
+            },
+        );
+        apply_extract_progress(
+            &mut lines,
+            &mut preview,
+            &mut thinking,
+            ExtractProgress::ReasoningDelta {
+                stage: "pe · 段效 · 第1装箱分析".into(),
+                text: "pe想".into(),
+            },
+        );
+        assert_eq!(preview.focus.as_deref(), Some("pe"));
+        assert!(preview.by_domain.contains_key("pe"));
+        assert!(!preview.by_domain.contains_key("思维链"));
+        assert_eq!(thinking.domain_text("pe"), "pe想");
+        assert!(!thinking.text.contains("──"));
+
+        apply_extract_progress(
+            &mut lines,
+            &mut preview,
+            &mut thinking,
+            ExtractProgress::ReasoningDelta {
+                stage: "wv · 世界观 · 第1装箱分析".into(),
+                text: "wv想".into(),
+            },
+        );
+        assert_eq!(preview.focus.as_deref(), Some("pe"), "他域思维链不得抢焦点");
+        assert!(preview.by_domain.contains_key("wv"));
+        assert!(!preview.by_domain.contains_key("思维链"));
+        assert_eq!(thinking.domain_text("wv"), "wv想");
+        assert!(thinking.text.contains("── pe ──"));
+        assert!(thinking.text.contains("── wv ──"));
+        assert!(!lines.iter().any(|l| l.text.starts_with("【并行】") && l.text.contains("思维链:")));
     }
 }

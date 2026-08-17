@@ -10,7 +10,9 @@ use crate::chapter_outline::{
     prepare_run_dir,
 };
 use crate::checkpoint::{load_checkpoint, write_checkpoint, ExtractCheckpoint, ExtractStage};
-use crate::chunk::{build_gc_analysis_units, ChunkOptions, TextChunk};
+use crate::chunk::{
+    analysis_windows, build_gc_analysis_units, derive_window_chars, ChunkOptions, TextChunk,
+};
 use crate::gc_meta::{gc_unit_base, load_gc_run_meta, write_gc_run_meta, GcRunMeta};
 use crate::paragraph_effect::{PeAutoCommitTotals, ParagraphEffectExtractResult};
 use crate::strategy::stream_collect;
@@ -30,6 +32,9 @@ use xujing_db::{
 };
 use xujing_llm::LlmProvider;
 use xujing_templates::TemplateEngine;
+
+/// 与世界观同款：TokenChunk 超阈切窗默认 token。
+const DEFAULT_WINDOW_TOKENS: u32 = 80_000;
 
 pub struct WritingStyleGcExtractor {
     provider: Arc<dyn LlmProvider>,
@@ -208,8 +213,11 @@ impl WritingStyleGcExtractor {
             crate::ExtractUnitMode::Chapter => "章",
         };
 
+        let window_chars = derive_window_chars(input.window_tokens, DEFAULT_WINDOW_TOKENS);
+
         let mut units_analyzed = 0usize;
         let unit_total = chapters.len();
+        let mut failed_units: Vec<String> = Vec::new();
         for (ci, ch) in chapters.iter().enumerate() {
             if cancelled(&input.cancel) {
                 return Err(EvolutionError::Message("已取消提取".into()));
@@ -245,45 +253,68 @@ impl WritingStyleGcExtractor {
                 },
             );
 
-            let chunk = TextChunk {
-                index: (chapter_no as usize).saturating_sub(1),
-                start_char: 0,
-                end_char: ch.text.chars().count(),
-                approx_tokens: (ch.text.chars().count() / 4).max(1),
-                text: ch.text.clone(),
-            };
-            let prompt = build_chunk_prompt(
-                self.templates.as_ref(),
-                &chunk,
-                unit_total.max(1),
-                input.project_root.as_deref(),
-            )?;
-            let raw = stream_collect(
-                self.provider.as_ref(),
-                input.chunk_llm(),
-                "你只输出合法 JSON 对象，不要 markdown 围栏。",
-                &prompt,
-                &input.progress,
-                input.cancel.as_ref(),
-                "文风分析",
-            )
-            .await?;
-            let parsed = parse_style_profile(&raw).unwrap_or_else(|| {
-                json!({
-                    "chunk_index": chapter_no,
-                    "one_liner": "解析失败",
-                    "style_path": "混合型",
-                    "raw": raw.chars().take(500).collect::<String>(),
-                })
-            });
-            if let Some(ref dir) = run_dir {
-                let _ = std::fs::write(
-                    dir.join("partial")
-                        .join(format!("writing_style_{chapter_no:03}.json")),
-                    serde_json::to_string_pretty(&parsed).unwrap_or_default(),
-                );
+            let windows = analysis_windows(&ch.text, input.extract_unit, window_chars);
+            let window_total = windows.len().max(1);
+            for (wi, wtext) in windows.iter().enumerate() {
+                let chunk = TextChunk {
+                    index: (chapter_no as usize).saturating_sub(1),
+                    start_char: 0,
+                    end_char: wtext.chars().count(),
+                    approx_tokens: (wtext.chars().count() / 4).max(1),
+                    text: wtext.clone(),
+                };
+                let prompt = build_chunk_prompt(
+                    self.templates.as_ref(),
+                    &chunk,
+                    unit_total.max(1),
+                    input.project_root.as_deref(),
+                    Some(wi + 1),
+                    Some(window_total),
+                )?;
+                let raw = match stream_collect(
+                    self.provider.as_ref(),
+                    input.chunk_llm(),
+                    "你只输出合法 JSON 对象，不要 markdown 围栏。",
+                    &prompt,
+                    &input.progress,
+                    input.cancel.as_ref(),
+                    "文风分析",
+                )
+                .await
+                {
+                    Ok(raw) => raw,
+                    Err(e) if e.is_cancelled() => return Err(e),
+                    Err(_) => {
+                        if window_total == 1 {
+                            failed_units.push(format!("单元{chapter_no}"));
+                        } else {
+                            failed_units.push(format!("单元{chapter_no}/窗{}", wi + 1));
+                        }
+                        continue;
+                    }
+                };
+                let parsed = parse_style_profile(&raw).unwrap_or_else(|| {
+                    json!({
+                        "chunk_index": chapter_no,
+                        "window_index": wi + 1,
+                        "one_liner": "解析失败",
+                        "style_path": "混合型",
+                        "raw": raw.chars().take(500).collect::<String>(),
+                    })
+                });
+                if let Some(ref dir) = run_dir {
+                    let fname = if window_total > 1 {
+                        format!("writing_style_{chapter_no:03}_w{}.json", wi + 1)
+                    } else {
+                        format!("writing_style_{chapter_no:03}.json")
+                    };
+                    let _ = std::fs::write(
+                        dir.join("partial").join(fname),
+                        serde_json::to_string_pretty(&parsed).unwrap_or_default(),
+                    );
+                }
+                partials.push(parsed);
             }
-            partials.push(parsed);
             if let Some(ref dir) = run_dir {
                 write_wsg_partials(dir, &partials)?;
                 write_wsg_checkpoint(
@@ -294,6 +325,24 @@ impl WritingStyleGcExtractor {
                 )?;
             }
             units_analyzed += 1;
+        }
+
+        if !failed_units.is_empty() {
+            if let Some(ref dir) = run_dir {
+                let _ = std::fs::write(
+                    dir.join("wsg_failed_units.json"),
+                    serde_json::to_string_pretty(&failed_units).unwrap_or_default(),
+                );
+            }
+            emit_progress(
+                &input.progress,
+                ExtractProgress::Stage {
+                    label: format!(
+                        "文风 · {} 个窗口解析失败，见 wsg_failed_units.json",
+                        failed_units.len()
+                    ),
+                },
+            );
         }
 
         let source_title = Path::new(&path_str)

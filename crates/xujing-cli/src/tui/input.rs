@@ -24,7 +24,7 @@ pub(crate) async fn handle_input_tick(
     tools: &Arc<ToolRegistry>,
     gen_tx: &mpsc::UnboundedSender<GenMsg>,
     queue: &mut VecDeque<String>,
-    _extract_preview: &mut Option<ExtractPreviewBuf>,
+    _extract_preview: &mut ExtractPreviewState,
     thinking_panel: &mut ThinkingPanel,
     follow_bottom: &mut bool,
     scroll: &mut u16,

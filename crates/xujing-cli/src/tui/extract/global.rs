@@ -235,9 +235,9 @@ pub(crate) fn is_gc_all_token(s: &str) -> bool {
     matches!(s.trim().to_lowercase().as_str(), "all" | "全部" | "全量")
 }
 
-/// 剥离 `--parallel`（仅 `/gc run all` 有意义）。
-pub(crate) fn strip_gc_parallel_flag(rest: &str) -> (String, bool) {
-    let mut parallel = false;
+/// 解析全量并行旗标。`--sequential`/`--seq` → `Some(false)`；`--parallel`/`-j` → `Some(true)`；未写 → `None`（all 默认并行）。
+pub(crate) fn strip_gc_parallel_flag(rest: &str) -> (String, Option<bool>) {
+    let mut forced: Option<bool> = None;
     let mut kept = Vec::new();
     let chars: Vec<char> = rest.chars().collect();
     let mut i = 0;
@@ -255,12 +255,16 @@ pub(crate) fn strip_gc_parallel_flag(rest: &str) -> (String, bool) {
         }
         let lower = normalize_cli_flag_token(&token);
         if lower == "--parallel" || lower == "-j" {
-            parallel = true;
+            forced = Some(true);
+            continue;
+        }
+        if lower == "--sequential" || lower == "--seq" {
+            forced = Some(false);
             continue;
         }
         kept.push(token);
     }
-    (kept.join(" "), parallel)
+    (kept.join(" "), forced)
 }
 
 pub(crate) fn parse_gc_run_args(
@@ -277,7 +281,7 @@ pub(crate) fn parse_gc_run_args(
     ),
     String,
 > {
-    let (rest, parallel) = strip_gc_parallel_flag(rest.trim());
+    let (rest, parallel_flag) = strip_gc_parallel_flag(rest.trim());
     let (rest, focus_character) = strip_gc_character_flag(rest.trim())?;
     let (rest, mode1, mut max_chunks, mut max_chapters) = strip_gc_slice_flags(rest.trim())?;
     if rest.is_empty() {
@@ -289,7 +293,7 @@ pub(crate) fn parse_gc_run_args(
             max_chunks,
             max_chapters,
             focus_character,
-            parallel,
+            parallel_flag.unwrap_or(false),
         ));
     }
     let mut parts = rest.splitn(2, char::is_whitespace);
@@ -312,7 +316,13 @@ pub(crate) fn parse_gc_run_args(
     // 二次剥离：防止旗标残留在文件名（旧粘贴/异常空格）
     let (file, mode2, chunks2, chapters2) = strip_gc_slice_flags(file_raw.trim())?;
     let (file, parallel2) = strip_gc_parallel_flag(file.trim());
-    let parallel = parallel || parallel2;
+    let forced = parallel2.or(parallel_flag);
+    // all 默认并行；单域默认 false（忽略并行旗标语义外）
+    let parallel = if is_all {
+        forced.unwrap_or(true)
+    } else {
+        forced.unwrap_or(false)
+    };
     let extract_unit = if is_all {
         merge_gc_modes_all(mode1, mode2)?
     } else {

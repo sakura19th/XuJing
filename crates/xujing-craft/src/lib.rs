@@ -27,10 +27,10 @@ pub use checkpoint::{
     ExtractStage,
 };
 pub use chunk::{
-    build_gc_analysis_units, chunk_text, chunk_text_with_chapter_limit, estimate_tokens,
-    is_numbered_chapter_title, pack_chapters, soft_windows, split_into_chapters, split_paragraphs,
-    take_numbered_chapters, take_numbered_chapters_slice, ChapterSpan, ChunkOptions, ExtractSlice,
-    ParagraphSpan, TextChunk,
+    analysis_windows, build_gc_analysis_units, chunk_text, chunk_text_with_chapter_limit,
+    derive_window_chars, estimate_tokens, is_numbered_chapter_title, pack_chapters, soft_windows,
+    split_into_chapters, split_paragraphs, take_numbered_chapters, take_numbered_chapters_slice,
+    ChapterSpan, ChunkOptions, ExtractSlice, ParagraphSpan, TextChunk,
 };
 pub use custom::{custom_title, design_extract_schema, schema_summary_line, CustomCraftExtractor};
 pub use chapter_outline::ChapterOutlineExtractor;
@@ -60,8 +60,8 @@ pub use strategy::{
 };
 pub use foreshadowing::ForeshadowingExtractor;
 pub use gc_all::{
-    load_all_checkpoint, resume_global_all, run_global_all, BestCasePicks, CharacterRoster,
-    GcAllCheckpoint, GcAllDomainResult, GcAllDomainStatus, GcAllExtractors, GcAllOpts, GcAllResult,
+    load_all_checkpoint, resume_global_all, run_global_all, CharacterRoster, GcAllCheckpoint,
+    GcAllDomainResult, GcAllDomainStatus, GcAllExtractors, GcAllOpts, GcAllResult,
     GC_ALL_DOMAIN_ORDER,
 };
 pub use volume_outline::VolumeOutlineExtractor;

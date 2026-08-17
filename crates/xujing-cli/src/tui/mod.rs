@@ -87,6 +87,7 @@ use crate::user_input_overlay::{OverlayAction, OverlayState};
 
 
 mod render;
+mod extract_preview;
 mod goal;
 mod extract;
 mod commit;
@@ -102,6 +103,7 @@ mod input;
 mod types;
 
 pub(crate) use render::*;
+pub(crate) use extract_preview::*;
 pub(crate) use goal::*;
 pub(crate) use extract::*;
 pub(crate) use commit::*;
@@ -234,7 +236,7 @@ async fn run_loop(
         ..ThinkingPanel::default()
     };
     let mut ui_mode = UiMode::Idle;
-    let mut extract_preview: Option<ExtractPreviewBuf> = None;
+    let mut extract_preview = ExtractPreviewState::default();
     let mut queue: VecDeque<String> = VecDeque::new();
     let mut turn = params.session_meta.turn_count;
     let mut goal_dock_tick: u8 = 0;

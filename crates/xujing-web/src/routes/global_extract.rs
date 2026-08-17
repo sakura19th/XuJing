@@ -220,7 +220,7 @@ pub(super) async fn api_global_extract_start(
         extra_body: profile.extra_body_json(),
     };
     let max_parallel = cfg.extractor.clamped_max_parallel();
-    let parallel = body.parallel.unwrap_or(false);
+    let parallel = body.parallel.unwrap_or(true);
     let focus_override = body.character.clone();
     let catalog_for_single = catalog;
 
@@ -229,10 +229,28 @@ pub(super) async fn api_global_extract_start(
         let store_p = store.clone();
         let rid_p = rid.clone();
         let forward = tokio::spawn(async move {
+            let mut by_domain: std::collections::BTreeMap<String, String> =
+                std::collections::BTreeMap::new();
             while let Some(p) = prog_rx.recv().await {
                 let label = progress_label(&p);
+                let key = label
+                    .split(" · ")
+                    .next()
+                    .unwrap_or(label.as_str())
+                    .trim()
+                    .to_string();
+                by_domain.insert(key, label.clone());
+                let summary = if by_domain.len() > 1 {
+                    by_domain
+                        .values()
+                        .cloned()
+                        .collect::<Vec<_>>()
+                        .join(" │ ")
+                } else {
+                    label
+                };
                 store_p.update(&rid_p, |j| {
-                    j.progress = label;
+                    j.progress = summary;
                 });
             }
         });
@@ -316,7 +334,12 @@ pub(super) async fn api_global_extract_start(
                             effects,
                             variants,
                             paragraphs: 0,
-                            chapters_analyzed: full.pe_units.len().max(full.co_units.len()),
+                            chapters_analyzed: full
+                                .domains
+                                .iter()
+                                .map(|d| d.units)
+                                .max()
+                                .unwrap_or(0),
                             source_path: path_str,
                         });
                         j.pending = None;

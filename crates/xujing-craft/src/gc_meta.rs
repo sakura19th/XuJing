@@ -78,6 +78,14 @@ pub fn load_gc_run_meta(run_dir: &Path) -> Option<GcRunMeta> {
     serde_json::from_str(&text).ok()
 }
 
+/// 无 `unit_indices` 时全书；有则只跑列出的 0-based 下标（旧 scout 续跑）。
+pub fn unit_index_included(unit_indices: &Option<Vec<usize>>, ci: usize) -> bool {
+    unit_indices
+        .as_ref()
+        .map(|idxs| idxs.contains(&ci))
+        .unwrap_or(true)
+}
+
 /// 分析单元起始序号（1-based）：装箱用 max_chunks，按章用 max_chapters。
 pub fn gc_unit_base(input: &EvolutionInput) -> usize {
     match input.extract_unit {
@@ -141,5 +149,15 @@ mod tests {
         assert_eq!(loaded.extract_unit, ExtractUnitMode::Chapter);
         assert_eq!(loaded.max_chapters.unwrap().to, Some(2));
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn unit_index_included_none_means_all() {
+        assert!(unit_index_included(&None, 0));
+        assert!(unit_index_included(&None, 99));
+        let idxs = Some(vec![0, 2]);
+        assert!(unit_index_included(&idxs, 0));
+        assert!(!unit_index_included(&idxs, 1));
+        assert!(unit_index_included(&idxs, 2));
     }
 }

@@ -38,7 +38,7 @@ export function GlobalCraftsPane({ domain, selectedId, onSelect }: Props) {
   const [extractChapters, setExtractChapters] = useState("");
   const [extractChunks, setExtractChunks] = useState("");
   const [extractCharacter, setExtractCharacter] = useState("");
-  const [extractParallel, setExtractParallel] = useState(false);
+  const [extractParallel, setExtractParallel] = useState(true);
   const [jobId, setJobId] = useState<string | null>(null);
   const [job, setJob] = useState<GlobalExtractJob | null>(null);
 
@@ -463,7 +463,7 @@ export function GlobalCraftsPane({ domain, selectedId, onSelect }: Props) {
           >
             开始分析
           </button>
-          <label className="row gap" title="对应 CLI /gc run all --parallel；并发数见 xujing.toml [extractor].max_parallel">
+          <label className="row gap" title="默认开启；对应 CLI /gc run all（默认并行）/ --sequential；并发数见 xujing.toml [extractor].max_parallel">
             <input
               type="checkbox"
               checked={extractParallel}
@@ -474,7 +474,7 @@ export function GlobalCraftsPane({ domain, selectedId, onSelect }: Props) {
           <button
             type="button"
             disabled={job?.status === "running"}
-            title="八类顺序/并行全量提取；默认按 token 装箱；人物点名主角+4；pe/co 优例筛选"
+            title="八类默认并行全量提取；默认按 token 装箱；先点名主角+4；各域全书同款切窗"
             onClick={() => startExtract("all", extractParallel)}
           >
             提取全部

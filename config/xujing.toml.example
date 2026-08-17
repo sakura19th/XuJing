@@ -31,10 +31,10 @@ chunk_tokens = 100000
 overlap_tokens = 2000
 # 切分优先对齐「第N章」标题
 prefer_chapter_boundary = true
-# /gc cc|wv 单元内超过多少 token 再 soft_windows 切窗（粗估 chars/4）；
+# /gc 各域 TokenChunk 单元内超过多少 token 再 soft_windows 切窗（粗估 chars/4）；
 # 0=不切窗，整个 chunk 直接喂；默认 80000
 window_tokens = 80000
-# /gc run all --parallel 同时跑的域数上限（默认 4，范围 1..=8）
+# /gc run all 默认并行时同时跑的域数上限（默认 4，范围 1..=8）；--sequential 关闭并行
 max_parallel = 4
 
 [goal]

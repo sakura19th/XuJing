@@ -19,7 +19,7 @@ use xujing_db::ProjectRepo;
 
 use crate::gate_sink::{GateMode, GateSink};
 use crate::tui::{
-    self, ChatLine, ExtractPreviewBuf, GenMsg, LineKind, RunParams, ThinkingPanel, UiMode,
+    self, ChatLine, ExtractPreviewState, GenMsg, LineKind, RunParams, ThinkingPanel, UiMode,
 };
 
 /// 无头执行请求（由 `xujing exec` 命令行组装）。
@@ -97,7 +97,7 @@ pub(crate) async fn run(mut params: RunParams, req: HeadlessRequest) -> Result<H
     let mut lines: Vec<ChatLine> = Vec::new();
     let mut ui_mode = UiMode::Idle;
     let mut queue: VecDeque<String> = VecDeque::new();
-    let mut extract_preview: Option<ExtractPreviewBuf> = None;
+    let mut extract_preview = ExtractPreviewState::default();
     let mut thinking_panel = ThinkingPanel::default();
     let mut follow_bottom = true;
     let mut turn = params.session_meta.turn_count;

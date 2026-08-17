@@ -12,7 +12,7 @@ pub(crate) async fn pump_gen_msgs(
     tools: &Arc<ToolRegistry>,
     gen_tx: &mpsc::UnboundedSender<GenMsg>,
     queue: &mut VecDeque<String>,
-    extract_preview: &mut Option<ExtractPreviewBuf>,
+    extract_preview: &mut ExtractPreviewState,
     thinking_panel: &mut ThinkingPanel,
     follow_bottom: &mut bool,
     turn: &mut u32,
@@ -27,7 +27,7 @@ while let Ok(msg) = gen_rx.try_recv() {
         GenMsg::Chunk(delta) => {
             // 主叙事开始：停主区思维链尾窗（侧栏全文保留）
             thinking_panel.stop_chat_stream();
-            if let Some(buf) = extract_preview.as_mut() {
+            if let Some(buf) = extract_preview.focused_mut() {
                 if buf.thinking && buf.acc.is_empty() {
                     buf.thinking = false;
                     lines.retain(|l| {

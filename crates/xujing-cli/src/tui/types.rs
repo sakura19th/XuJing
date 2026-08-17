@@ -475,10 +475,52 @@ pub(crate) struct ExtractPreviewBuf {
     pub(crate) think_frame: u8,
 }
 
+/// 多域并行时按域隔离预览，避免后一域打断前一域尾窗。
+#[derive(Default)]
+pub(crate) struct ExtractPreviewState {
+    pub(crate) by_domain: std::collections::HashMap<String, ExtractPreviewBuf>,
+    /// 当前展示 10 行尾窗的域。
+    pub(crate) focus: Option<String>,
+}
+
+impl ExtractPreviewState {
+    pub(crate) fn clear(&mut self) {
+        self.by_domain.clear();
+        self.focus = None;
+    }
+
+    pub(crate) fn is_empty(&self) -> bool {
+        self.by_domain.is_empty()
+    }
+
+    pub(crate) fn focused(&self) -> Option<&ExtractPreviewBuf> {
+        self.focus.as_ref().and_then(|k| self.by_domain.get(k))
+    }
+
+    pub(crate) fn focused_mut(&mut self) -> Option<&mut ExtractPreviewBuf> {
+        let k = self.focus.clone()?;
+        self.by_domain.get_mut(&k)
+    }
+}
+
+/// 从阶段标签取域名（`pe · …` / `段效 · …` → 前缀）。
+/// `思维链 · pe · …` 跳过「思维链」段，避免并行时各域挤进同一键。
+pub(crate) fn extract_progress_domain_key(stage: &str) -> String {
+    let mut parts = stage.split(" · ").map(str::trim).filter(|s| !s.is_empty());
+    let first = parts.next().unwrap_or(stage);
+    if first == "思维链" {
+        parts.next().unwrap_or(first).to_string()
+    } else {
+        first.to_string()
+    }
+}
+
 /// 右侧思维链全文小窗（不入库 / 不写 transcript）。
 #[derive(Default)]
 pub(crate) struct ThinkingPanel {
     pub(crate) text: String,
+    /// 按域隔离的原文；`text` 为带域标题的拼接，供侧栏渲染。
+    pub(crate) by_domain: std::collections::BTreeMap<String, String>,
     pub(crate) scroll: u16,
     pub(crate) follow_bottom: bool,
     /// 主聊是否仍用尾窗展示思维链（正文 `LlmDelta` / Chunk 后关闭）。
@@ -488,23 +530,64 @@ pub(crate) struct ThinkingPanel {
 impl ThinkingPanel {
     pub(crate) fn clear(&mut self) {
         self.text.clear();
+        self.by_domain.clear();
         self.scroll = 0;
         self.follow_bottom = true;
         self.stream_to_chat = true;
+    }
+
+    pub(crate) fn clear_domain(&mut self, key: &str) {
+        self.by_domain.remove(key);
+        if self.by_domain.is_empty() {
+            self.clear();
+            return;
+        }
+        self.rebuild_text();
     }
 
     pub(crate) fn visible(&self) -> bool {
         !self.text.trim().is_empty()
     }
 
-    pub(crate) fn append(&mut self, delta: &str) {
+    pub(crate) fn domain_text(&self, key: &str) -> &str {
+        self.by_domain.get(key).map(String::as_str).unwrap_or("")
+    }
+
+    pub(crate) fn append_domain(&mut self, key: &str, delta: &str) {
         if delta.is_empty() {
             return;
         }
-        self.text.push_str(delta);
-        if self.follow_bottom {
-            // 实际 scroll 在渲染时按行数贴底
+        self.by_domain
+            .entry(key.to_string())
+            .or_default()
+            .push_str(delta);
+        self.rebuild_text();
+    }
+
+    fn rebuild_text(&mut self) {
+        if self.by_domain.len() <= 1 {
+            self.text = self
+                .by_domain
+                .values()
+                .next()
+                .cloned()
+                .unwrap_or_default();
+            return;
         }
+        let mut out = String::new();
+        for (k, v) in &self.by_domain {
+            if v.trim().is_empty() {
+                continue;
+            }
+            if !out.is_empty() {
+                out.push_str("\n\n");
+            }
+            out.push_str("── ");
+            out.push_str(k);
+            out.push_str(" ──\n");
+            out.push_str(v);
+        }
+        self.text = out;
     }
 
     pub(crate) fn stop_chat_stream(&mut self) {

@@ -1,8 +1,8 @@
 //! 章纲技法提取：逐章归纳主旨/内容类型 → 按类型 merge → 写入全局库 domain=chapter_outline。
 
 use crate::checkpoint::{load_checkpoint, write_checkpoint, ExtractCheckpoint, ExtractStage};
-use crate::chunk::{build_gc_analysis_units, ChapterSpan, ChunkOptions};
-use crate::gc_meta::{gc_unit_base, load_gc_run_meta, write_gc_run_meta, GcRunMeta};
+use crate::chunk::{analysis_windows, build_gc_analysis_units, derive_window_chars, ChapterSpan, ChunkOptions};
+use crate::gc_meta::{gc_unit_base, load_gc_run_meta, unit_index_included, write_gc_run_meta, GcRunMeta};
 use crate::paragraph_effect::{PeAutoCommitTotals, ParagraphEffectExtractResult};
 use crate::writing_style::read_novel_file;
 use crate::{
@@ -25,6 +25,9 @@ use xujing_db::{
 };
 use xujing_llm::LlmProvider;
 use xujing_templates::TemplateEngine;
+
+/// 与世界观同款：TokenChunk 超阈切窗默认 token。
+const DEFAULT_WINDOW_TOKENS: u32 = 80_000;
 
 pub struct ChapterOutlineExtractor {
     provider: Arc<dyn LlmProvider>,
@@ -230,6 +233,8 @@ impl ChapterOutlineExtractor {
             crate::ExtractUnitMode::Chapter => "章",
         };
 
+        let window_chars = derive_window_chars(input.window_tokens, DEFAULT_WINDOW_TOKENS);
+
         let mut catalog = if merged_effects.is_empty() {
             input
                 .existing_global_effects_summary
@@ -240,6 +245,7 @@ impl ChapterOutlineExtractor {
         };
         let mut chapters_analyzed = 0usize;
         let mut auto_commit = PeAutoCommitTotals::default();
+        let mut failed_units: Vec<String> = Vec::new();
 
         for (ci, ch) in chapters.iter().enumerate() {
             if cancelled(&input.cancel) {
@@ -250,10 +256,8 @@ impl ChapterOutlineExtractor {
                 continue;
             }
 
-            if let Some(ref idxs) = input.unit_indices {
-                if !idxs.contains(&ci) {
-                    continue;
-                }
+            if !unit_index_included(&input.unit_indices, ci) {
+                continue;
             }
 
             if ch.text.trim().is_empty() {
@@ -273,9 +277,25 @@ impl ChapterOutlineExtractor {
                     total: chapters.len(),
                 },
             );
-            let mut drafts = self
-                .analyze_chapter(ch, chapter_no, &ch.text, 1, 1, &input)
-                .await?;
+            let windows = analysis_windows(&ch.text, input.extract_unit, window_chars);
+            let window_total = windows.len().max(1);
+            let mut drafts = Vec::new();
+            for (wi, wtext) in windows.iter().enumerate() {
+                match self
+                    .analyze_chapter(ch, chapter_no, wtext, wi + 1, window_total, &input)
+                    .await
+                {
+                    Ok(mut part) => drafts.append(&mut part),
+                    Err(e) if e.is_cancelled() => return Err(e),
+                    Err(_) => {
+                        if window_total == 1 {
+                            failed_units.push(format!("单元{chapter_no}"));
+                        } else {
+                            failed_units.push(format!("单元{chapter_no}/窗{}", wi + 1));
+                        }
+                    }
+                }
+            }
 
             if matches!(input.extract_unit, crate::ExtractUnitMode::Chapter) {
                 if let Some(slice) = input.max_chunks {
@@ -340,6 +360,24 @@ impl ChapterOutlineExtractor {
                 .unwrap_or_else(|| catalog_from_effects(&merged_effects));
             all_paragraphs.extend(paras);
             chapters_analyzed += 1;
+        }
+
+        if !failed_units.is_empty() {
+            if let Some(ref dir) = run_dir {
+                let _ = std::fs::write(
+                    dir.join("co_failed_units.json"),
+                    serde_json::to_string_pretty(&failed_units).unwrap_or_default(),
+                );
+            }
+            emit_progress(
+                &input.progress,
+                ExtractProgress::Stage {
+                    label: format!(
+                        "章纲 · {} 个窗口解析失败，见 co_failed_units.json",
+                        failed_units.len()
+                    ),
+                },
+            );
         }
 
         let source_title = Path::new(&path_str)

@@ -4,10 +4,11 @@ use crate::checkpoint::{
     load_checkpoint, write_checkpoint, ExtractCheckpoint, ExtractStage,
 };
 use crate::chunk::{
-    build_gc_analysis_units, split_paragraphs, ChapterSpan, ChunkOptions, ParagraphSpan,
+    analysis_windows, build_gc_analysis_units, derive_window_chars, split_paragraphs, ChapterSpan,
+    ChunkOptions, ParagraphSpan,
 };
 use crate::writing_style::read_novel_file;
-use crate::gc_meta::{gc_unit_base, load_gc_run_meta, write_gc_run_meta, GcRunMeta};
+use crate::gc_meta::{gc_unit_base, load_gc_run_meta, unit_index_included, write_gc_run_meta, GcRunMeta};
 use crate::{
     emit_progress, stream_collect, EvolutionError, EvolutionInput, EvolutionStrategy,
     ExtractProgress,
@@ -31,6 +32,8 @@ use xujing_templates::TemplateEngine;
 
 /// 解析失败回退时的程序切段上限。
 const MAX_PARA_CHARS: usize = 800;
+/// 与世界观同款：TokenChunk 超阈切窗默认 token。
+const DEFAULT_WINDOW_TOKENS: u32 = 80_000;
 
 pub struct ParagraphEffectExtractor {
     provider: Arc<dyn LlmProvider>,
@@ -293,6 +296,8 @@ impl ParagraphEffectExtractor {
             crate::ExtractUnitMode::Chapter => "章",
         };
 
+        let window_chars = derive_window_chars(input.window_tokens, DEFAULT_WINDOW_TOKENS);
+
         let mut catalog = if merged_effects.is_empty() {
             input
                 .existing_global_effects_summary
@@ -304,6 +309,7 @@ impl ParagraphEffectExtractor {
 
         let mut chapters_analyzed = 0usize;
         let mut auto_commit = PeAutoCommitTotals::default();
+        let mut failed_units: Vec<String> = Vec::new();
         for (ci, ch) in chapters.iter().enumerate() {
             if cancelled(&input.cancel) {
                 return Err(EvolutionError::Message("已取消提取".into()));
@@ -314,10 +320,8 @@ impl ParagraphEffectExtractor {
                 continue;
             }
 
-            if let Some(ref idxs) = input.unit_indices {
-                if !idxs.contains(&ci) {
-                    continue;
-                }
+            if !unit_index_included(&input.unit_indices, ci) {
+                continue;
             }
 
             if ch.text.trim().is_empty() {
@@ -341,9 +345,25 @@ impl ParagraphEffectExtractor {
                 },
             );
 
-            let mut chapter_paras = self
-                .analyze_chapter_text(&input, ch, chapter_no, &ch.text, 1, 1)
-                .await?;
+            let windows = analysis_windows(&ch.text, input.extract_unit, window_chars);
+            let window_total = windows.len().max(1);
+            let mut chapter_paras = Vec::new();
+            for (wi, wtext) in windows.iter().enumerate() {
+                match self
+                    .analyze_chapter_text(&input, ch, chapter_no, wtext, wi + 1, window_total)
+                    .await
+                {
+                    Ok(mut part) => chapter_paras.append(&mut part),
+                    Err(e) if e.is_cancelled() => return Err(e),
+                    Err(_) => {
+                        if window_total == 1 {
+                            failed_units.push(format!("单元{chapter_no}"));
+                        } else {
+                            failed_units.push(format!("单元{chapter_no}/窗{}", wi + 1));
+                        }
+                    }
+                }
+            }
 
             for (i, p) in chapter_paras.iter_mut().enumerate() {
                 p.seq = (i + 1) as i64;
@@ -432,6 +452,24 @@ impl ParagraphEffectExtractor {
             catalog = reload_global_catalog().unwrap_or_else(|| catalog_from_effects(&merged_effects));
             all_paragraphs.extend(chapter_paras);
             chapters_analyzed += 1;
+        }
+
+        if !failed_units.is_empty() {
+            if let Some(ref dir) = run_dir {
+                let _ = std::fs::write(
+                    dir.join("pe_failed_units.json"),
+                    serde_json::to_string_pretty(&failed_units).unwrap_or_default(),
+                );
+            }
+            emit_progress(
+                &input.progress,
+                ExtractProgress::Stage {
+                    label: format!(
+                        "段效 · {} 个窗口解析失败，见 pe_failed_units.json",
+                        failed_units.len()
+                    ),
+                },
+            );
         }
 
         let source_title = Path::new(&path_str)

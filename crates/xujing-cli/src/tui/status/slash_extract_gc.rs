@@ -67,7 +67,7 @@ pub(crate) async fn handle_slash_extract_gc(
         }
         let Some(run_args) = rest.strip_prefix("run__") else {
             lines.push(err(
-                "用法：/gc | /gc run [pe|co|wv|cc|sd|vo|ws|fh|all] [文件] [--chapter[=N|A-B]|--chunk[=N|A-B]] [--parallel] | /gc runs | /gc resume [run]\n--chapter 按章；--chunk 按 [extractor].chunk_tokens 装箱；有 = 再读范围。all 默认 chunk、点名主角+4、pe/co 优例筛选；--parallel 域级并行（[extractor].max_parallel）。别名 /global-crafts",
+                "用法：/gc | /gc run [pe|co|wv|cc|sd|vo|ws|fh|all] [文件] [--chapter[=N|A-B]|--chunk[=N|A-B]] [--sequential|--parallel] | /gc runs | /gc resume [run]\n--chapter 按章；--chunk 按 [extractor].chunk_tokens 装箱；有 = 再读范围。all 默认 chunk、点名主角+4、域级并行（[extractor].max_parallel）；--sequential 顺序。别名 /global-crafts",
             ));
             return true;
         };

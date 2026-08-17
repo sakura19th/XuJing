@@ -7,12 +7,18 @@ pub(crate) fn build_chunk_prompt(
     chunk: &TextChunk,
     total: usize,
     project_root: Option<&str>,
+    window_index: Option<usize>,
+    window_total: Option<usize>,
 ) -> Result<String, EvolutionError> {
+    let window_index = window_index.unwrap_or(1);
+    let window_total = window_total.unwrap_or(1).max(1);
     let ctx = json!({
         "chunk_index": chunk.index,
         "chunk_total": total,
         "approx_tokens": chunk.approx_tokens,
         "chunk_text": chunk.text,
+        "window_index": window_index,
+        "window_total": window_total,
         "banned_words_seed": deai_seed_for(project_root),
         "style_reference": style_ref_for(project_root),
     });
@@ -21,8 +27,13 @@ pub(crate) fn build_chunk_prompt(
             return Ok(s);
         }
     }
+    let window_hint = if window_total > 1 {
+        format!("（本窗 {window_index}/{window_total}）")
+    } else {
+        String::new()
+    };
     Ok(format!(
-        "分析第 {}/{} 段文风（去专名，偏氛围与感觉，提取人类指纹与禁词），输出九维 JSON。\n{}\n禁词种子：\n{}\n---\n{}\n---",
+        "分析第 {}/{} 段文风{window_hint}（去专名，偏氛围与感觉，提取人类指纹与禁词），输出九维 JSON。\n{}\n禁词种子：\n{}\n---\n{}\n---",
         chunk.index + 1,
         total,
         style_ref_for(project_root),

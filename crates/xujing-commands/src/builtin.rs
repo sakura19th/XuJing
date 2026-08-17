@@ -307,7 +307,7 @@ fn gc_slash_execute(args: &str) -> Result<CommandResult, CommandError> {
             message: format!("__GC__resume__{rest}"),
         }),
         _ => Err(CommandError::Message(
-            "用法：/gc | /gc run [pe|co|wv|cc|sd|vo|ws|fh|all] [文件] [--chapter[=N|A-B]|--chunk[=N|A-B]] [--character=名字] [--parallel] | /gc runs | /gc resume [run]\n别名：/global-crafts；all=八类全量（默认 chunk）；--parallel 域级并行；pe/co/wv/cc/sd/vo/ws/fh/all 均可 resume → ~/.xujing/global_crafts.db"
+            "用法：/gc | /gc run [pe|co|wv|cc|sd|vo|ws|fh|all] [文件] [--chapter[=N|A-B]|--chunk[=N|A-B]] [--character=名字] [--sequential|--parallel] | /gc runs | /gc resume [run]\n别名：/global-crafts；all=八类全量（默认 chunk+并行）；--sequential 顺序；pe/co/wv/cc/sd/vo/ws/fh/all 均可 resume → ~/.xujing/global_crafts.db"
                 .into(),
         )),
     }

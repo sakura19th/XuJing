@@ -40,7 +40,9 @@
 - 标注置信度：高/中/低
 
 本段元数据：第 {{ chunk_index + 1 }} / {{ chunk_total }} 段；约 {{ approx_tokens }} tokens。
-
+{% if window_total > 1 %}本窗：{{ window_index }} / {{ window_total }}
+超长单元会被切成多个窗口；每个窗口只需提取本窗写法特征，无需重复汇总全书。
+{% endif %}
 文本：
 ---
 {{ chunk_text }}

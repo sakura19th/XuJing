@@ -5,7 +5,7 @@ use crate::chapter_outline::{
     parse_effects_value, prepare_run_dir,
 };
 use crate::checkpoint::{load_checkpoint, write_checkpoint, ExtractCheckpoint, ExtractStage};
-use crate::chunk::{build_gc_analysis_units, derive_window_chars, soft_windows, ChunkOptions};
+use crate::chunk::{analysis_windows, build_gc_analysis_units, derive_window_chars, ChunkOptions};
 use crate::gc_meta::{gc_unit_base, load_gc_run_meta, write_gc_run_meta, GcRunMeta};
 use crate::paragraph_effect::{PeAutoCommitTotals, ParagraphEffectExtractResult};
 use crate::strategy::stream_json_object_with_retry;
@@ -255,33 +255,19 @@ impl WorldviewExtractor {
                 },
             );
             let mut unit_delta: Option<Value> = None;
-            let use_windows = matches!(
-                input.extract_unit,
-                crate::ExtractUnitMode::TokenChunk
-            ) && window_chars
-                .map(|wc| ch.text.chars().count() > wc)
-                .unwrap_or(false);
-            if use_windows {
-                let wc = window_chars.expect("use_windows 为真时必有阈值");
-                let windows = soft_windows(&ch.text, wc);
-                let window_total = windows.len().max(1);
-                for (wi, wtext) in windows.iter().enumerate() {
-                    match self
-                        .analyze_window(chapter_no, wtext, wi + 1, window_total, &input)
-                        .await?
-                    {
-                        Some(d) => match &mut unit_delta {
-                            Some(acc) => merge_window_delta(acc, &d),
-                            None => unit_delta = Some(d),
-                        },
-                        None => failed_units.push(format!("单元{chapter_no}/窗{}", wi + 1)),
-                    }
+            let windows = analysis_windows(&ch.text, input.extract_unit, window_chars);
+            let window_total = windows.len().max(1);
+            for (wi, wtext) in windows.iter().enumerate() {
+                match self
+                    .analyze_window(chapter_no, wtext, wi + 1, window_total, &input)
+                    .await?
+                {
+                    Some(d) => match &mut unit_delta {
+                        Some(acc) => merge_window_delta(acc, &d),
+                        None => unit_delta = Some(d),
+                    },
+                    None => failed_units.push(format!("单元{chapter_no}/窗{}", wi + 1)),
                 }
-            } else if let Some(d) = self
-                .analyze_window(chapter_no, &ch.text, 1, 1, &input)
-                .await?
-            {
-                unit_delta = Some(d);
             }
             if let Some(d) = unit_delta {
                 // 每轮 LLM 增量合并进累积池；失败确定性降级为按字段归并

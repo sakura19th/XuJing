@@ -16,6 +16,12 @@ pub enum EvolutionError {
     Message(String),
 }
 
+impl EvolutionError {
+    pub fn is_cancelled(&self) -> bool {
+        matches!(self, Self::Message(m) if m.contains("已取消"))
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CraftTypeDef {
     pub id: String,

@@ -107,8 +107,8 @@
 | resume | 无参只选**项目**最新未完成；全局 run 自动分流 `/gc` | 无参只选**全局**最新未完成 |
 | 消费 | `craft_lookup` / 归属槽注入 | `global_crafts_list` / `global_crafts_get` |
 
-切分：`--chapters` / `--chunks`（范围 N 或 A-B）；`/gc` 另有 `--chapter`/`--chunk` 互斥；`[extractor].window_tokens`（0=不切窗）；`[extractor].max_parallel`（默认 4，仅 `/gc run all --parallel` 域级并发）。UTF-8 失败回退 GBK。细则：`xujing-craft` + `templates/extractor_*`。`/gc wv|cc` 全书 LLM 合并失败时用累积 `worldview_pool`/`character_case_pool` 确定性入库（不写空壳卡；cc 含专名待人工去专名，TUI/Web 收尾提示降级警告）。
-`/gc run all`：八类按 pe→co→wv→cc→sd→vo→ws→fh；**默认 chunk**；先点名主角+4 人再提 cc；pe/co 先挑优秀单元再提取；`--parallel` 域级填槽并行；父 run 前缀 `all_`（状态在 `all_checkpoint.json`，通用 stage 仍写 `checkpoint.json`）。未完成或部分失败**不**标 done，`/gc resume` 在原 `all_*` 目录续跑失败域（禁止新开父 run）。
+切分：`--chapters` / `--chunks`（范围 N 或 A-B）；`/gc` 另有 `--chapter`/`--chunk` 互斥；`[extractor].window_tokens`（0=不切窗；全部 `/gc` 域 TokenChunk 超阈时 `analysis_windows`/`soft_windows`）；`[extractor].max_parallel`（默认 4，`/gc run all` 域级并发上限）。UTF-8 失败回退 GBK。细则：`xujing-craft` + `templates/extractor_*`。`/gc wv|cc` 全书 LLM 合并失败时用累积 `worldview_pool`/`character_case_pool` 确定性入库（不写空壳卡；cc 含专名待人工去专名，TUI/Web 收尾提示降级警告）。pe/co/ws 单窗 LLM 失败记 `*_failed_units.json`、保留已成功窗（对齐 wv 族）；pe/co 续跑仍尊重 `run_meta.unit_indices`（旧 scout 子集），新 all 显式清空。
+`/gc run all`：八类按 pe→co→wv→cc→sd→vo→ws→fh；**默认 chunk**；先点名主角+4 人再提 cc；**八域全书同款切窗**（无 pe/co 优例筛选）；**默认域级并行**（permit 在任务内；进度按域分路，思维链按域进侧栏、不抢他域尾窗）；`--sequential` 顺序；父 run 前缀 `all_`（状态在 `all_checkpoint.json`，通用 stage 仍写 `checkpoint.json`）。未完成或部分失败**不**标 done，`/gc resume` 在原 `all_*` 目录续跑失败域（禁止新开父 run；旧停在 scout 的 checkpoint 跳过挑选直接 domains）。
 
 ### 写作与技法优先级
 
@@ -186,6 +186,7 @@ Web API 权威：[`crates/xujing-web/src/routes/`](crates/xujing-web/src/routes/
 
 - Edition 2021；库 `thiserror`、二进制 `anyhow`；`cargo test --workspace` 须绿。
 - **安装**：优先仓库根 `install.bat`。禁止默认裸 `cargo install`（易刷 crates.io 超时）；必要时加 `--offline`。
+- **发布打包**：Windows `package.bat` → `dist/xujing-v*-windows-x64.zip`；macOS 须在 Mac 上 `./package-mac.sh`（可设 `TARGET=x86_64-apple-darwin`）→ `macos-arm64|x64.zip`（`package-mac.bat` 仅 Windows 提示）。CI：`.github/workflows/package.yml`（手动 / 推送 `v*` 标签 → Artifact + Release）。
 - **功能更新收尾（强制）**：
   1. `cargo test --workspace`（或相关 crate `--lib`）
   2. `install.bat`（或 release 编译后拷 `xujing.exe` 到 `%USERPROFILE%\.cargo\bin`）
@@ -202,7 +203,7 @@ Web API 权威：[`crates/xujing-web/src/routes/`](crates/xujing-web/src/routes/
 |----|----------------|
 | craft 同构提取 | `paragraph_effect` ~1288、`shuangdian_case`/`character_case`/`worldview`/`reverse` ~1037–1155 |
 | db | `repo/mod` ~1158、`migrate` ~1014、maintain/outline/body/global_crafts/crafts 多个 900+ |
-| cli / core | `complete` ~1080、`tui/editor` ~1069、`goal.rs` ~1057、`main`/`tool_loop`/`render` 等 |
+| cli / core | `complete` ~1080、`tui/editor` ~1069、`goal.rs` ~1057、`main`/`tool_loop` 等 |
 | web | `app.css` ~1065、`GlobalCraftsPane.tsx` ~831 |
 
 不计债：`docs/codex-main/**`、研究文档、lockfile、static 打包产物。优先收益：craft 公共 pipeline。
@@ -230,6 +231,9 @@ crates/
 cargo test --workspace
 cd web && npm install && npm run build   # 改了前端时
 install.bat                              # 推荐 release 安装
+package.bat                              # Windows 发布 zip
+# macOS：在 Mac 上 ./package-mac.sh（Windows 上 package-mac.bat 仅提示）
+# CI：.github/workflows/package.yml（手动或 git push tag v*）
 xujing init --name 试作 --path ./my-novel
 xujing run --project ./my-novel
 xujing serve --project ./my-novel
@@ -249,7 +253,10 @@ xujing llm-check --project ./my-novel
 
 | 日期 | 变更 |
 |------|------|
-| 2026-08-16 | **`/gc run all` 全量提取**：八类顺序（或 `--parallel` 域级≤`[extractor].max_parallel`）；默认 chunk；点名主角+4；pe/co 优例；父 run `all_` 在原目录续跑；部分失败不标 done；Web「提取全部」 |
+| 2026-08-17 | **`/gc` 并行预览与切窗韧性**：思维链按域分侧栏（`思维链 ·` 不进域键、他域不抢焦点）；pe/co/ws 单窗 LLM 失败记 `*_failed_units.json` 并保留已成功窗；pe/co 续跑仍尊重 `unit_indices`；Web 全量摘要 `chapters_analyzed` 取各域 units 最大值；提取进度从 `render.rs` 拆到 `extract_preview.rs` |
+| 2026-08-17 | **发布 CI**：`.github/workflows/package.yml` 打 Windows exe zip + macOS arm64/x64；手动或 `v*` 标签发 Release；`package-mac.sh` 支持 `TARGET=` |
+| 2026-08-17 | **`/gc` 统一世界观切窗 + all 真并行**：`analysis_windows` 为 pe/co/ws 与 wv 族共用；去掉 pe/co 优例 scout；`/gc run all` 默认并行（`--sequential` 顺序），permit 进 spawn 内，进度按域分路不打断 |
+| 2026-08-16 | **`/gc run all` 全量提取**：八类；默认 chunk；点名主角+4；父 run `all_` 在原目录续跑；部分失败不标 done；Web「提取全部」 |
 | 2026-08-16 | **`/gc` 八类**：新增 `writing_style`（一书一文风九维指纹，`wsg_`；仿 wv 整卡替换）与 `foreshadowing`（伏笔节奏同族并卡，`fh_`；仿 vo）；`/extract ws` 仍项目文风，`/extract fh` 导向 `/gc`；消费侧 body/polish 文风、outline+drive 细纲伏笔 |
 | 2026-08-16 | **喜剧基调防压迫**：`genre_from_text` 优先命中喜剧/搞笑/轻小说→`xiju` 种子；`global_crafts_list` 按 premise 推断 tone、返回 `tone_fit`，mismatch 沉底禁主卡，零 match 可「未引用」；Goal/大纲/Drive 澄清/conflict_seed 按喜剧分叉，禁默认「紧张→小挫→钩」与生存/暴露主轴 |
 | 2026-08-16 | **Drive 回归整章一次生成（取消按拍）**：删 `tui/drive/shot.rs` 拍循环编排（GenShot/镜级 `drive_shot_audit`/拼接/`body_audit scope=stitch`）；正文改为**整章一次生成**（新增 `render_drive_prose_gen` + `drive_prose_gen.jinja`）→ 铁律预检 → `body_audit`(full) 整章审 → 正文门闩；`prose.rs` 增 `start_drive_prose_gen`/`start_drive_prose_audit`，`DriveRuntime.allowed_tools` 去掉拍循环分支（`AuditProse` 恒 `body_audit`）。**dsh 门闩卡注入审计灯色**：`headless.rs` 在卡片 `context.summary` 追加 `drive_gate_context_summary`（stage/字数/审计总评/定点），DSH 看卡即决策；插件 skill/index/README 同步「红改黄收、不追黄灯、最多改一次收口」 |

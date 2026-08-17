@@ -14,9 +14,9 @@ pub(crate) fn list_gc_summary(params: &RunParams) -> Result<String, String> {
         "  /gc run vo|卷纲 [文件] [--chapter[=…]|--chunk[=…]]".into(),
         "  /gc run ws|文风 [文件] [--chapter[=…]|--chunk[=…]]".into(),
         "  /gc run fh|伏笔 [文件] [--chapter[=…]|--chunk[=…]]".into(),
-        "  /gc run all|全部 [文件] [--chunk[=…]|--chapter[=…]] [--parallel] [--character=名]".into(),
+        "  /gc run all|全部 [文件] [--chunk[=…]|--chapter[=…]] [--sequential] [--character=名]".into(),
         format!(
-            "  --chapter 按章；--chunk 按 token 装箱（chunk_tokens≈{}）；有 = 再限范围；--character 只聚焦单角色；all 默认 chunk+点名主角+4+pe/co优例；--parallel 域级并行（max_parallel={}）",
+            "  --chapter 按章；--chunk 按 token 装箱（chunk_tokens≈{}）；有 = 再限范围；--character 只聚焦单角色；all 默认 chunk+点名主角+4+域级并行（max_parallel={}）；--sequential 顺序",
             params.extractor_chunk_tokens, params.extractor_max_parallel
         ),
         "  /gc runs · /gc resume [run_id]（pe/co/wv/cc/sd/vo/ws/fh/all 断点续跑）".into(),

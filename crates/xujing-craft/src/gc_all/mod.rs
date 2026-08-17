@@ -1,8 +1,7 @@
-//! `/gc run all`：点名角色 + 优秀案例筛选 + 八域顺序/并行编排。
+//! `/gc run all`：点名角色 + 八域顺序/并行编排（全书同款切窗，无优例筛选）。
 
 mod domains;
 mod roster;
-mod scout;
 
 use crate::chapter_outline::{default_templates_dir, prepare_run_dir, ChapterOutlineExtractor};
 use crate::character_case::CharacterCaseExtractor;
@@ -20,7 +19,6 @@ use crate::{
 };
 use domains::run_domains;
 use roster::{pick_character_roster, roster_focus_string};
-use scout::pick_best_case_indices;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -36,7 +34,6 @@ use xujing_llm::LlmProvider;
 use xujing_templates::TemplateEngine;
 
 pub use roster::CharacterRoster;
-pub use scout::BestCasePicks;
 
 /// 全量提取固定域序。
 pub const GC_ALL_DOMAIN_ORDER: &[CraftExtractKind] = &[
@@ -104,6 +101,8 @@ pub struct GcAllDomainState {
     pub effects: usize,
     #[serde(default)]
     pub variants: usize,
+    #[serde(default)]
+    pub units: usize,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -145,6 +144,8 @@ pub struct GcAllDomainResult {
     pub run_id: Option<String>,
     pub effects: usize,
     pub variants: usize,
+    /// 该域分析单元数（`chapters_analyzed`）。
+    pub units: usize,
 }
 
 #[derive(Debug, Clone)]
@@ -168,10 +169,8 @@ impl GcAllResult {
             self.roster.join("、")
         };
         let mut lines = vec![format!(
-            "全量提取完成（{mode}）· 成功 {ok_n}/{} · 失败 {fail_n} · 人物：{roster} · pe 入选 {} 单元 · co 入选 {} 单元",
+            "全量提取完成（{mode}）· 成功 {ok_n}/{} · 失败 {fail_n} · 人物：{roster}",
             self.domains.len(),
-            self.pe_units.len(),
-            self.co_units.len()
         )];
         for d in &self.domains {
             if d.ok {
@@ -220,20 +219,6 @@ fn catalog_for(domain: &str) -> String {
         }
         Err(_) => "（全局技法库为空）".into(),
     }
-}
-
-fn preview_unit(span: &ChapterSpan, max_each: usize) -> String {
-    let t = span.text.trim();
-    if t.is_empty() {
-        return String::new();
-    }
-    let chars: Vec<char> = t.chars().collect();
-    if chars.len() <= max_each * 2 {
-        return t.to_string();
-    }
-    let head: String = chars.iter().take(max_each).collect();
-    let tail: String = chars.iter().rev().take(max_each).collect::<Vec<_>>().into_iter().rev().collect();
-    format!("{head}\n…\n{tail}")
 }
 
 fn domains_all_done(cp: &GcAllCheckpoint) -> bool {
@@ -316,6 +301,7 @@ fn empty_domain_map() -> HashMap<String, GcAllDomainState> {
                 error: None,
                 effects: 0,
                 variants: 0,
+                units: 0,
             },
         );
     }
@@ -352,21 +338,6 @@ fn analysis_units(
     Ok(units)
 }
 
-fn unit_previews(units: &[ChapterSpan]) -> Vec<String> {
-    units
-        .iter()
-        .enumerate()
-        .map(|(i, u)| {
-            let title = if u.title.trim().is_empty() {
-                format!("单元 {}", i + 1)
-            } else {
-                u.title.clone()
-            };
-            format!("【单元 {} · {title}】\n{}", i + 1, preview_unit(u, 400))
-        })
-        .collect()
-}
-
 fn resume_opts(cp: &GcAllCheckpoint) -> GcAllOpts {
     GcAllOpts {
         parallel: cp.parallel,
@@ -375,7 +346,7 @@ fn resume_opts(cp: &GcAllCheckpoint) -> GcAllOpts {
     }
 }
 
-/// `reuse_parent=Some` 时在原 `all_*` 目录重跑点名/挑选（续跑用，禁止再 `prepare_run_dir`）。
+/// `reuse_parent=Some` 时在原 `all_*` 目录重跑点名（续跑用，禁止再 `prepare_run_dir`）。
 async fn run_global_all_in_dir(
     provider: Arc<dyn LlmProvider>,
     extractors: &GcAllExtractors,
@@ -446,75 +417,28 @@ async fn run_global_all_in_dir(
         roster.all_names()
     };
     cp.roster = roster_names.clone();
-    cp.stage = "scout".into();
+    cp.stage = "domains".into();
     write_all_checkpoint(&parent_dir, &cp)?;
 
     if cancelled(&input.cancel) {
         return Err(EvolutionError::Message("已取消提取".into()));
     }
 
-    continue_from_scout(
-        provider,
-        extractors,
-        &input,
-        parent_dir,
-        cp,
-        opts,
-        &text,
-        templates.as_ref(),
-        roster_names,
-    )
-    .await
-}
-
-async fn continue_from_scout(
-    provider: Arc<dyn LlmProvider>,
-    extractors: &GcAllExtractors,
-    input: &EvolutionInput,
-    parent_dir: PathBuf,
-    mut cp: GcAllCheckpoint,
-    opts: GcAllOpts,
-    text: &str,
-    templates: Option<&TemplateEngine>,
-    roster_names: Vec<String>,
-) -> Result<GcAllResult, EvolutionError> {
-    emit_progress(
-        &input.progress,
-        ExtractProgress::Stage {
-            label: "全量 · 挑选 pe/co 优秀案例单元".into(),
-        },
-    );
-    let units = analysis_units(text, input)?;
-    let previews = unit_previews(&units);
-    let picks = pick_best_case_indices(
-        provider.as_ref(),
-        input,
-        templates,
-        units.len(),
-        &previews,
-    )
-    .await?;
-    cp.pe_units = picks.paragraph_effect.clone();
-    cp.co_units = picks.chapter_outline.clone();
-    cp.stage = "domains".into();
-    write_all_checkpoint(&parent_dir, &cp)?;
-
     let focus = roster_focus_string(&roster_names);
     run_domains(
         extractors,
-        input,
+        &input,
         &opts,
         &parent_dir,
         &mut cp,
         focus,
-        picks.paragraph_effect,
-        picks.chapter_outline,
         roster_names,
     )
     .await
 }
 
-/// 从父 `all_` run 目录续跑。点名/挑选未完成时仍占用原目录，不新开 `all_*`。
+/// 从父 `all_` run 目录续跑。点名未完成时仍占用原目录，不新开 `all_*`。
+/// 旧 checkpoint 若停在 `scout`：跳过优例挑选，直接进 domains 全书跑。
 pub async fn resume_global_all(
     provider: Arc<dyn LlmProvider>,
     extractors: &GcAllExtractors,
@@ -555,36 +479,16 @@ pub async fn resume_global_all(
     {
         return run_global_all_in_dir(provider, extractors, input, opts, Some(parent_dir)).await;
     }
+    // 旧版停在 scout：清空 pe/co 优例下标，当 domains 全书续跑
     if cp.stage == "scout" {
-        let path_str = input
-            .path
-            .clone()
-            .ok_or_else(|| EvolutionError::Message("缺少小说路径".into()))?;
-        let text = if let Some(ref excerpt) = input.text_excerpt {
-            excerpt.clone()
-        } else {
-            read_novel_file(Path::new(&path_str))?
-        };
-        let templates = default_templates_dir().and_then(|p| TemplateEngine::from_dir(&p).ok());
-        let roster_names = cp.roster.clone();
-        return continue_from_scout(
-            provider,
-            extractors,
-            &input,
-            parent_dir,
-            cp,
-            opts,
-            &text,
-            templates.as_ref(),
-            roster_names,
-        )
-        .await;
+        cp.pe_units.clear();
+        cp.co_units.clear();
+        cp.stage = "domains".into();
+        write_all_checkpoint(&parent_dir, &cp)?;
     }
 
     let focus = roster_focus_string(&cp.roster);
     let roster = cp.roster.clone();
-    let pe = cp.pe_units.clone();
-    let co = cp.co_units.clone();
     if !domains_all_done(&cp) {
         cp.stage = "domains".into();
         write_all_checkpoint(&parent_dir, &cp)?;
@@ -596,8 +500,6 @@ pub async fn resume_global_all(
         &parent_dir,
         &mut cp,
         focus,
-        pe,
-        co,
         roster,
     )
     .await
@@ -676,9 +578,8 @@ mod tests {
         .expect("all stub");
         assert_eq!(result.domains.len(), 8);
         assert!(!result.roster.is_empty());
-        assert!(!result.pe_units.is_empty());
-        assert!(!result.co_units.is_empty());
-        assert!(result.pe_units.len() <= 8);
+        assert!(result.pe_units.is_empty());
+        assert!(result.co_units.is_empty());
         let parent = result.parent_run_dir.unwrap();
         assert!(parent
             .file_name()
@@ -870,5 +771,88 @@ mod tests {
             })
             .collect();
         assert_eq!(all_dirs.len(), 1, "续跑不得新开 all_ 父目录");
+    }
+
+    #[tokio::test]
+    async fn resume_scout_skips_to_domains_same_dir() {
+        let dir = tempdir().unwrap();
+        let novel = dir.path().join("book.txt");
+        let body = (1..=8)
+            .map(|i| format!("第{i}章\n续跑 scout 测试，角色甲乙丙。\n"))
+            .collect::<String>();
+        std::fs::write(&novel, body).unwrap();
+        let parent = dir
+            .path()
+            .join(".xujing")
+            .join("extractor_runs")
+            .join("all_resume_scout");
+        std::fs::create_dir_all(&parent).unwrap();
+        let cp = GcAllCheckpoint {
+            kind: "all".into(),
+            source_path: novel.to_string_lossy().into_owned(),
+            mode: "parallel".into(),
+            stage: "scout".into(),
+            roster: vec!["甲".into(), "乙".into()],
+            pe_units: vec![0, 1],
+            co_units: vec![0],
+            domains: empty_domain_map(),
+            extract_unit: ExtractUnitMode::TokenChunk,
+            max_chunks: Some(crate::ExtractSlice::first(2)),
+            max_chapters: None,
+            chunk_tokens: Some(2_000),
+            window_tokens: Some(0),
+            parallel: true,
+            max_parallel: 4,
+        };
+        write_all_checkpoint(&parent, &cp).unwrap();
+
+        let provider = Arc::new(StubProvider::new());
+        let extractors = GcAllExtractors::from_provider(provider.clone());
+        let input = EvolutionInput {
+            path: None,
+            project_id: "p".into(),
+            craft_types: vec![],
+            text_excerpt: None,
+            model: "stub".into(),
+            temperature: None,
+            extra_body: None,
+            merge_llm: None,
+            audit_llm: None,
+            revise_llm: None,
+            chunk_tokens: None,
+            overlap_tokens: Some(0),
+            prefer_chapter_boundary: Some(true),
+            extract_unit: ExtractUnitMode::TokenChunk,
+            project_root: Some(dir.path().to_string_lossy().into_owned()),
+            cancel: None,
+            progress: None,
+            max_chunks: None,
+            max_chapters: None,
+            brief: None,
+            existing_global_effects_summary: None,
+            focus_character: None,
+            unit_indices: None,
+            window_tokens: None,
+        };
+        let result = resume_global_all(provider, &extractors, input, parent.clone())
+            .await
+            .expect("resume scout");
+        assert_eq!(result.parent_run_dir.as_ref(), Some(&parent));
+        assert!(result.pe_units.is_empty());
+        assert!(result.co_units.is_empty());
+        let cp2 = load_all_checkpoint(&parent).unwrap();
+        assert_ne!(cp2.stage, "scout");
+        let runs_root = dir.path().join(".xujing").join("extractor_runs");
+        let all_dirs: Vec<_> = std::fs::read_dir(&runs_root)
+            .unwrap()
+            .filter_map(|e| e.ok())
+            .filter(|e| {
+                e.file_name()
+                    .to_str()
+                    .map(|s| s.starts_with("all_"))
+                    .unwrap_or(false)
+            })
+            .collect();
+        assert_eq!(all_dirs.len(), 1, "scout 续跑不得新开 all_");
     }
 }

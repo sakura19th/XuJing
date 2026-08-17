@@ -602,7 +602,7 @@ impl WritingStyleExtractor {
         progress: &Option<tokio::sync::mpsc::UnboundedSender<ExtractProgress>>,
         cancel: Option<&Arc<AtomicBool>>,
     ) -> Result<String, EvolutionError> {
-        let prompt = build_chunk_prompt(self.templates.as_ref(), chunk, total, project_root)?;
+        let prompt = build_chunk_prompt(self.templates.as_ref(), chunk, total, project_root, None, None)?;
         self.llm_json(
             llm,
             &prompt,
