@@ -71,7 +71,7 @@ xujing launcher
 
 ### 从源码编译（开发者）
 
-仓库同时保留源码编译方式。Windows 推荐用根目录的 `install.bat`（先 `cargo build --release`，再拷到 `%USERPROFILE%\.cargo\bin`，避免裸 `cargo install` 反复拉 crates.io 超时）。发布打包用 `package.ps1`（会静态链接 CRT，产出免运行库的单文件 `xujing.exe`）。
+仓库同时保留源码编译方式。Windows 推荐用根目录的 `install.bat`（先 `cargo build --release`，再拷到 `%USERPROFILE%\.cargo\bin`，避免裸 `cargo install` 反复拉 crates.io 超时）。发布打包：Windows 用 `package.bat`；macOS 在 Mac 上跑 `./package-mac.sh`（Windows 上的 `package-mac.bat` 仅提示）。也可在 GitHub Actions「Package」工作流手动跑，或推送 `v*` 标签自动发 Release（Windows x64 + macOS arm64/x64 三个 zip）。
 
 > 图形启动器（egui）已并入 `xujing-cli`；首次构建需联网拉取 `eframe` 等依赖，国内可先配 crates.io 镜像（rsproxy/清华/中科大）再 `cargo fetch`。
 

@@ -1,0 +1,38 @@
+虚静（xujing）使用说明 · macOS
+==============================
+
+本压缩包无需安装 Rust / Node，解压即用（Apple Silicon 用 macos-arm64；Intel 用 macos-x64）。
+
+【怎么开始】
+1. 解压 zip；
+2. 在「终端」进入解压目录，执行：
+     ./xujing
+   或双击若系统允许（首次可能被 Gatekeeper 拦截，见文末）；
+3. 图形启动器里可「浏览/新建」小说目录、「继续写作」、「网页查看」、「模型设置」。
+
+【首次使用】
+1. 运行 ./xujing；
+2. 新建或选择小说项目目录；
+3. 模型设置里填接口地址 / 模型名 / API Key → 保存；
+4. 继续写作或打开网页查看。
+
+【模型配置】
+写入 ~/.xujing/llm.toml；也可直接编辑该文件。
+样例见官网/仓库 config/llm.toml.example。
+
+【命令行（可选）】
+  ./xujing init --name 试作 --path ~/小说/试作
+  ./xujing run --project ~/小说/试作
+  ./xujing serve --project ~/小说/试作
+  ./xujing launcher
+
+【装到 PATH（可选）】
+  cp ./xujing ~/.cargo/bin/
+  # 或 /usr/local/bin/ ，并保证该目录在 PATH 中
+  xujing --version
+
+【Gatekeeper /「无法验证开发者」】
+首次从网上下载时，系统可能拦截未签名二进制：
+  · 访达中对该文件「右键 → 打开」一次并确认；或
+  · 终端执行：xattr -dr com.apple.quarantine ./xujing
+正式分发若需公证，请开发者另行 codesign + notarize。

@@ -1,0 +1,137 @@
+# 虚静发布打包：Windows exe（静态 CRT）+ macOS arm64 / x64
+#
+# 触发：
+#   - 手动：Actions → Package → Run workflow
+#   - 打标签：git tag v0.1.1 && git push origin v0.1.1  → 自动建 GitHub Release 并挂 zip
+#
+# 产物：
+#   dist/xujing-v*-windows-x64.zip
+#   dist/xujing-v*-macos-arm64.zip
+#   dist/xujing-v*-macos-x64.zip
+
+name: Package
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: package-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  windows:
+    name: Windows x64
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: package-windows
+
+      - name: Package
+        shell: cmd
+        run: package.bat
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: xujing-windows-x64
+          path: dist/*.zip
+          if-no-files-found: error
+
+  macos-arm64:
+    name: macOS arm64
+    runs-on: macos-14
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: package-macos-arm64
+
+      - name: Package
+        run: |
+          chmod +x package-mac.sh
+          ./package-mac.sh
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: xujing-macos-arm64
+          path: dist/*.zip
+          if-no-files-found: error
+
+  macos-x64:
+    name: macOS x64
+    runs-on: macos-14
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-apple-darwin
+
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: package-macos-x64
+
+      - name: Package (cross Intel)
+        run: |
+          chmod +x package-mac.sh
+          TARGET=x86_64-apple-darwin ./package-mac.sh
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: xujing-macos-x64
+          path: dist/*.zip
+          if-no-files-found: error
+
+  release:
+    name: GitHub Release
+    needs: [windows, macos-arm64, macos-x64]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download all zips
+        uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+
+      - name: List assets
+        run: ls -la release-assets
+
+      - name: Create Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: release-assets/*.zip
+          generate_release_notes: true
+          fail_on_unmatched_files: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
