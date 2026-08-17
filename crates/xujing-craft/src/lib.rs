@@ -6,6 +6,7 @@ mod character_case;
 mod chunk;
 mod custom;
 mod extractor_path;
+mod failed_units;
 mod gc_all;
 mod gc_meta;
 mod global_merge;
@@ -35,6 +36,11 @@ pub use chunk::{
 };
 pub use custom::{custom_title, design_extract_schema, schema_summary_line, CustomCraftExtractor};
 pub use extractor_path::resolve_extractor_file;
+pub use failed_units::{
+    clear_failed_units_file, failed_units_filename, has_failed_units, has_failed_units_for_kind,
+    load_failed_unit_labels, load_failed_unit_nos, parse_failed_unit_label, should_process_unit,
+    unit_nos_from_labels, write_failed_unit_labels,
+};
 pub use chapter_outline::ChapterOutlineExtractor;
 pub use character_case::{character_case_effect_from_pool, CharacterCaseExtractor};
 pub use gc_meta::{load_gc_run_meta, GcRunMeta};

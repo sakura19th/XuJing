@@ -7,6 +7,9 @@ use crate::chunk::{
     analysis_windows, build_gc_analysis_units, derive_window_chars, split_paragraphs, ChapterSpan,
     ChunkOptions, ParagraphSpan,
 };
+use crate::failed_units::{
+    load_failed_unit_nos, should_process_unit, write_failed_unit_labels,
+};
 use crate::writing_style::read_novel_file;
 use crate::gc_meta::{gc_unit_base, load_gc_run_meta, unit_index_included, write_gc_run_meta, GcRunMeta};
 use crate::{
@@ -126,17 +129,58 @@ impl ParagraphEffectExtractor {
             .as_ref()
             .map(|root| prepare_run_dir(Path::new(root), &path_str))
             .transpose()?;
+        self.run_full_prepared(input, path_str, text, run_dir).await
+    }
 
+    /// 在指定目录开跑（`/gc run all` 嵌套子目录；不新开平级时间戳目录）。
+    pub async fn run_full_in(
+        &self,
+        input: EvolutionInput,
+        run_dir: PathBuf,
+    ) -> Result<ParagraphEffectExtractResult, EvolutionError> {
+        let path_str = input
+            .path
+            .clone()
+            .ok_or_else(|| EvolutionError::Message("缺少小说路径".into()))?;
+        let text = if let Some(ref excerpt) = input.text_excerpt {
+            excerpt.clone()
+        } else {
+            read_novel_file(Path::new(&path_str))?
+        };
+        std::fs::create_dir_all(&run_dir).map_err(|e| {
+            EvolutionError::Message(format!("创建段效 run 目录失败：{e}"))
+        })?;
+        self.run_full_prepared(input, path_str, text, Some(run_dir))
+            .await
+    }
+
+    async fn run_full_prepared(
+        &self,
+        input: EvolutionInput,
+        path_str: String,
+        text: String,
+        run_dir: Option<PathBuf>,
+    ) -> Result<ParagraphEffectExtractResult, EvolutionError> {
         if let Some(ref dir) = run_dir {
             write_pe_checkpoint(dir, &path_str, ExtractStage::Analyzing, gc_unit_base(&input))?;
             write_gc_run_meta(dir, &GcRunMeta::from_input(path_str.clone(), &input))?;
         }
 
-        self.run_pipeline(input, path_str, text, run_dir, HashSet::new(), Vec::new(), Vec::new())
+        self.run_pipeline(
+            input,
+            path_str,
+            text,
+            run_dir,
+            HashSet::new(),
+            Vec::new(),
+            Vec::new(),
+            HashSet::new(),
+            false,
+        )
             .await
     }
 
-    /// 断点续跑：跳过已有 merge/ch 产物的章，从下一章继续至切片末尾。
+    /// 断点续跑：跳过已有 merge/ch 产物的章；若有 `pe_failed_units` 则整单元补跑。
     pub async fn resume_run(
         &self,
         mut input: EvolutionInput,
@@ -190,7 +234,10 @@ impl ParagraphEffectExtractor {
         input.path = Some(path_str.clone());
         // 保留 CLI 传入的 project_root；勿从 run_dir 反推（易错）。
 
-        // 若已有待确认 pending（旧跑次）：自动写入后返回，不再弹确认卡
+        let retry_units = load_failed_unit_nos(&run_dir, "pe_failed_units.json");
+        let was_done = cp.stage == ExtractStage::Done;
+
+        // 若已有待确认 pending（旧跑次）：自动写入；名单空才早退
         if let Some(mut pending) = load_paragraph_effect_pending(&run_dir)? {
             if !pending.committed {
                 let stats = commit_pending_to_global(&pending)?;
@@ -205,26 +252,37 @@ impl ParagraphEffectExtractor {
                     ExtractStage::Done,
                     gc_unit_base(&input),
                 )?;
+                if retry_units.is_empty() {
+                    return Ok(ParagraphEffectExtractResult {
+                        paragraphs_analyzed: pending.paragraphs.len(),
+                        chapters_analyzed: 0,
+                        pending,
+                        run_dir: Some(run_dir),
+                        auto_commit: PeAutoCommitTotals {
+                            chapters_committed: 1,
+                            effects_upserted: stats.effects_upserted,
+                            variants_inserted: stats.variants_inserted,
+                            variants_updated: stats.variants_updated,
+                        },
+                    });
+                }
+            } else if retry_units.is_empty() {
                 return Ok(ParagraphEffectExtractResult {
                     paragraphs_analyzed: pending.paragraphs.len(),
                     chapters_analyzed: 0,
                     pending,
                     run_dir: Some(run_dir),
-                    auto_commit: PeAutoCommitTotals {
-                        chapters_committed: 1,
-                        effects_upserted: stats.effects_upserted,
-                        variants_inserted: stats.variants_inserted,
-                        variants_updated: stats.variants_updated,
-                    },
+                    auto_commit: PeAutoCommitTotals::default(),
                 });
             }
-            return Ok(ParagraphEffectExtractResult {
-                paragraphs_analyzed: pending.paragraphs.len(),
-                chapters_analyzed: 0,
-                pending,
-                run_dir: Some(run_dir),
-                auto_commit: PeAutoCommitTotals::default(),
-            });
+        } else if was_done && retry_units.is_empty() {
+            return Err(EvolutionError::Message(format!(
+                "段效 run 已完成：{}",
+                run_dir
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .unwrap_or("?")
+            )));
         }
 
         let text = if let Some(ref excerpt) = input.text_excerpt {
@@ -233,7 +291,12 @@ impl ParagraphEffectExtractor {
             read_novel_resolved(&path_str, input.project_root.as_deref())?
         };
 
+        strip_pe_unit_artifacts(&run_dir, &retry_units);
         let (done_chapters, paras, effects) = load_completed_chapter_artifacts(&run_dir)?;
+        let retry_only = (was_done || load_paragraph_effect_pending(&run_dir)?
+            .map(|p| p.committed)
+            .unwrap_or(false))
+            && !retry_units.is_empty();
         let next = cp.next_chunk_index.max(1);
         write_pe_checkpoint(
             &run_dir,
@@ -251,6 +314,8 @@ impl ParagraphEffectExtractor {
             done_chapters,
             paras,
             effects,
+            retry_units,
+            retry_only,
         )
         .await
     }
@@ -264,6 +329,8 @@ impl ParagraphEffectExtractor {
         done_chapters: HashSet<i64>,
         mut all_paragraphs: Vec<GcParagraphInput>,
         mut merged_effects: Vec<GcEffectInput>,
+        retry_units: HashSet<i64>,
+        retry_only: bool,
     ) -> Result<ParagraphEffectExtractResult, EvolutionError> {
         let opts = ChunkOptions {
             chunk_tokens: input.chunk_tokens.unwrap_or(100_000).clamp(10_000, 500_000),
@@ -316,7 +383,13 @@ impl ParagraphEffectExtractor {
             }
             let chapter_no = (chapter_base + ci) as i64;
 
-            if done_chapters.contains(&chapter_no) {
+            if !should_process_unit(
+                chapter_no,
+                Some(&done_chapters),
+                None,
+                &retry_units,
+                retry_only,
+            ) {
                 continue;
             }
 
@@ -454,13 +527,10 @@ impl ParagraphEffectExtractor {
             chapters_analyzed += 1;
         }
 
+        if let Some(ref dir) = run_dir {
+            write_failed_unit_labels(dir, "pe_failed_units.json", &failed_units);
+        }
         if !failed_units.is_empty() {
-            if let Some(ref dir) = run_dir {
-                let _ = std::fs::write(
-                    dir.join("pe_failed_units.json"),
-                    serde_json::to_string_pretty(&failed_units).unwrap_or_default(),
-                );
-            }
             emit_progress(
                 &input.progress,
                 ExtractProgress::Stage {
@@ -988,6 +1058,13 @@ fn read_novel_resolved(path_str: &str, project_root: Option<&str>) -> Result<Str
     )))
 }
 
+fn strip_pe_unit_artifacts(run_dir: &Path, units: &HashSet<i64>) {
+    for n in units {
+        let _ = std::fs::remove_file(run_dir.join(format!("paragraph_effect_ch{n:03}.json")));
+        let _ = std::fs::remove_file(run_dir.join(format!("paragraph_effect_merge_ch{n:03}.json")));
+    }
+}
+
 fn load_completed_chapter_artifacts(
     run_dir: &Path,
 ) -> Result<(HashSet<i64>, Vec<GcParagraphInput>, Vec<GcEffectInput>), EvolutionError> {
@@ -1310,6 +1387,28 @@ mod tests {
         assert_eq!(loaded_paras.len(), 1);
         assert_eq!(loaded_effects.len(), 1);
         assert_eq!(loaded_effects[0].name, "已完成效果");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn strip_pe_unit_artifacts_removes_merge_and_ch() {
+        let dir = std::env::temp_dir().join(format!(
+            "xujing_pe_strip_{}",
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0)
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("paragraph_effect_ch004.json"), "[]").unwrap();
+        std::fs::write(dir.join("paragraph_effect_merge_ch004.json"), "[]").unwrap();
+        std::fs::write(dir.join("paragraph_effect_merge_ch001.json"), "[]").unwrap();
+        let units: HashSet<i64> = [4].into_iter().collect();
+        strip_pe_unit_artifacts(&dir, &units);
+        assert!(!dir.join("paragraph_effect_ch004.json").is_file());
+        assert!(!dir.join("paragraph_effect_merge_ch004.json").is_file());
+        assert!(dir.join("paragraph_effect_merge_ch001.json").is_file());
         let _ = std::fs::remove_dir_all(&dir);
     }
 

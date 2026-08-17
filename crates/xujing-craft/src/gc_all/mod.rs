@@ -586,6 +586,32 @@ mod tests {
             .and_then(|s| s.to_str())
             .unwrap()
             .starts_with("all_"));
+        for name in ["pe", "co", "wv", "cc", "sdc", "vo", "wsg", "fh"] {
+            assert!(
+                parent.join(name).is_dir(),
+                "嵌套子目录缺失：{name}"
+            );
+        }
+        let runs_root = parent.parent().unwrap();
+        let flat_wv: Vec<_> = std::fs::read_dir(runs_root)
+            .unwrap()
+            .filter_map(|e| e.ok())
+            .filter(|e| {
+                e.file_name()
+                    .to_str()
+                    .map(|s| s.starts_with("wv_"))
+                    .unwrap_or(false)
+            })
+            .collect();
+        assert!(
+            flat_wv.is_empty(),
+            "全量不应再开平级 wv_ 目录"
+        );
+        let cp = load_all_checkpoint(&parent).unwrap();
+        assert_eq!(
+            cp.domains.get("worldview").and_then(|d| d.run_id.as_deref()),
+            Some("wv")
+        );
     }
 
     #[tokio::test]
@@ -854,5 +880,241 @@ mod tests {
             })
             .collect();
         assert_eq!(all_dirs.len(), 1, "scout 续跑不得新开 all_");
+    }
+
+    #[test]
+    fn resolve_prefers_nested_then_legacy_flat() {
+        let dir = tempdir().unwrap();
+        let runs = dir.path().join(".xujing").join("extractor_runs");
+        let parent = runs.join("all_nest");
+        std::fs::create_dir_all(&parent).unwrap();
+        let novel = "G:/book.txt";
+
+        // 无产物 → 新建嵌套
+        let (d1, resume1) =
+            domains::resolve_domain_dir(&parent, CraftExtractKind::Worldview, novel, None)
+                .unwrap();
+        assert_eq!(d1, parent.join("wv"));
+        assert!(!resume1);
+
+        // 嵌套有未完成 checkpoint → resume
+        let mut cp = ExtractCheckpoint::new(ExtractStage::Analyzing, novel);
+        cp.next_chunk_index = 3;
+        write_checkpoint(&d1, &cp).unwrap();
+        let (d2, resume2) =
+            domains::resolve_domain_dir(&parent, CraftExtractKind::Worldview, novel, Some("wv"))
+                .unwrap();
+        assert_eq!(d2, parent.join("wv"));
+        assert!(resume2);
+
+        // 清空嵌套 checkpoint，放平级旧目录 → 兼容续跑
+        let _ = std::fs::remove_file(d1.join("checkpoint.json"));
+        let flat = runs.join("wv_oldflat_abc");
+        std::fs::create_dir_all(&flat).unwrap();
+        let mut cp2 = ExtractCheckpoint::new(ExtractStage::Analyzing, novel);
+        cp2.next_chunk_index = 5;
+        write_checkpoint(&flat, &cp2).unwrap();
+        let (d3, resume3) =
+            domains::resolve_domain_dir(&parent, CraftExtractKind::Worldview, novel, None)
+                .unwrap();
+        assert_eq!(d3, flat);
+        assert!(resume3);
+    }
+
+    #[test]
+    fn resolve_done_with_failed_units_still_resumes() {
+        use crate::failed_units::write_failed_unit_labels;
+        let dir = tempdir().unwrap();
+        let parent = dir
+            .path()
+            .join(".xujing")
+            .join("extractor_runs")
+            .join("all_failretry");
+        std::fs::create_dir_all(&parent).unwrap();
+        let novel = "G:/book.txt";
+        let pe = parent.join("pe");
+        std::fs::create_dir_all(&pe).unwrap();
+        let cp = ExtractCheckpoint::new(ExtractStage::Done, novel);
+        write_checkpoint(&pe, &cp).unwrap();
+        assert!(
+            !domains::resolve_domain_dir(
+                &parent,
+                CraftExtractKind::ParagraphEffect,
+                novel,
+                Some("pe"),
+            )
+            .unwrap()
+            .1
+        );
+        write_failed_unit_labels(&pe, "pe_failed_units.json", &["单元4/窗1".into()]);
+        let (d, resume) = domains::resolve_domain_dir(
+            &parent,
+            CraftExtractKind::ParagraphEffect,
+            novel,
+            Some("pe"),
+        )
+        .unwrap();
+        assert_eq!(d, pe);
+        assert!(resume, "Done 但有 pe_failed_units 须 resume");
+    }
+
+    #[test]
+    fn record_err_keeps_run_id() {
+        let mut cp = GcAllCheckpoint {
+            kind: "all".into(),
+            source_path: "book.txt".into(),
+            mode: "sequential".into(),
+            stage: "domains".into(),
+            roster: vec![],
+            pe_units: vec![],
+            co_units: vec![],
+            domains: empty_domain_map(),
+            extract_unit: ExtractUnitMode::TokenChunk,
+            max_chunks: None,
+            max_chapters: None,
+            chunk_tokens: None,
+            window_tokens: None,
+            parallel: false,
+            max_parallel: 4,
+        };
+        let key = domain_key(CraftExtractKind::Worldview);
+        cp.domains.get_mut(key).unwrap().run_id = Some("wv".into());
+        let row = domains::record_err(
+            &mut cp,
+            CraftExtractKind::Worldview,
+            EvolutionError::Message("boom".into()),
+        );
+        assert_eq!(row.run_id.as_deref(), Some("wv"));
+        assert_eq!(
+            cp.domains.get(key).and_then(|s| s.run_id.as_deref()),
+            Some("wv")
+        );
+        assert!(matches!(
+            cp.domains.get(key).map(|s| &s.status),
+            Some(GcAllDomainStatus::Failed)
+        ));
+    }
+
+    #[tokio::test]
+    async fn resume_failed_domain_reuses_nested_dir() {
+        let dir = tempdir().unwrap();
+        let novel = dir.path().join("book.txt");
+        let body = (1..=12)
+            .map(|i| format!("第{i}章\n续跑嵌套测试，角色甲乙丙丁。\n"))
+            .collect::<String>();
+        std::fs::write(&novel, &body).unwrap();
+        let novel_s = novel.to_string_lossy().into_owned();
+        let parent = dir
+            .path()
+            .join(".xujing")
+            .join("extractor_runs")
+            .join("all_resume_nested");
+        std::fs::create_dir_all(&parent).unwrap();
+
+        let mut domains = empty_domain_map();
+        for kind in GC_ALL_DOMAIN_ORDER {
+            let st = domains.get_mut(domain_key(*kind)).unwrap();
+            if *kind == CraftExtractKind::Worldview {
+                st.status = GcAllDomainStatus::Failed;
+                st.run_id = Some("wv".into());
+                st.error = Some("interrupted".into());
+            } else {
+                st.status = GcAllDomainStatus::Done;
+                st.run_id = Some(domains::domain_child_name(*kind).into());
+            }
+        }
+        let cp = GcAllCheckpoint {
+            kind: "all".into(),
+            source_path: novel_s.clone(),
+            mode: "sequential".into(),
+            stage: "domains".into(),
+            roster: vec!["甲".into()],
+            pe_units: Vec::new(),
+            co_units: Vec::new(),
+            domains,
+            extract_unit: ExtractUnitMode::TokenChunk,
+            max_chunks: Some(crate::ExtractSlice::first(3)),
+            max_chapters: None,
+            chunk_tokens: Some(2_000),
+            window_tokens: Some(0),
+            parallel: false,
+            max_parallel: 4,
+        };
+        write_all_checkpoint(&parent, &cp).unwrap();
+
+        let wv = parent.join("wv");
+        std::fs::create_dir_all(&wv).unwrap();
+        let mut wcp = ExtractCheckpoint::new(ExtractStage::Analyzing, &novel_s);
+        wcp.next_chunk_index = 2;
+        write_checkpoint(&wv, &wcp).unwrap();
+        std::fs::write(wv.join("worldview_pool.json"), r#"{"tags":["测"]}"#).unwrap();
+        std::fs::write(
+            wv.join("run_meta.json"),
+            serde_json::to_string_pretty(&crate::GcRunMeta {
+                source_path: novel_s.clone(),
+                max_chapters: None,
+                max_chunks: Some(crate::ExtractSlice::first(3)),
+                extract_unit: ExtractUnitMode::TokenChunk,
+                chunk_tokens: Some(2_000),
+                focus_character: None,
+                unit_indices: None,
+                window_tokens: Some(0),
+            })
+            .unwrap(),
+        )
+        .unwrap();
+
+        let provider = Arc::new(StubProvider::new());
+        let extractors = GcAllExtractors::from_provider(provider.clone());
+        let input = EvolutionInput {
+            path: None,
+            project_id: "p".into(),
+            craft_types: vec![],
+            text_excerpt: None,
+            model: "stub".into(),
+            temperature: None,
+            extra_body: None,
+            merge_llm: None,
+            audit_llm: None,
+            revise_llm: None,
+            chunk_tokens: None,
+            overlap_tokens: Some(0),
+            prefer_chapter_boundary: Some(true),
+            extract_unit: ExtractUnitMode::TokenChunk,
+            project_root: Some(dir.path().to_string_lossy().into_owned()),
+            cancel: None,
+            progress: None,
+            max_chunks: None,
+            max_chapters: None,
+            brief: None,
+            existing_global_effects_summary: None,
+            focus_character: None,
+            unit_indices: None,
+            window_tokens: None,
+        };
+        let result = resume_global_all(provider, &extractors, input, parent.clone())
+            .await
+            .expect("resume nested");
+        assert_eq!(result.parent_run_dir.as_ref(), Some(&parent));
+        assert!(parent.join("wv").is_dir());
+        let runs_root = parent.parent().unwrap();
+        let flat_wv: Vec<_> = std::fs::read_dir(runs_root)
+            .unwrap()
+            .filter_map(|e| e.ok())
+            .filter(|e| {
+                e.file_name()
+                    .to_str()
+                    .map(|s| s.starts_with("wv_"))
+                    .unwrap_or(false)
+            })
+            .collect();
+        assert!(flat_wv.is_empty(), "续跑不得新开平级 wv_");
+        let cp2 = load_all_checkpoint(&parent).unwrap();
+        assert_eq!(
+            cp2.domains
+                .get("worldview")
+                .and_then(|d| d.run_id.as_deref()),
+            Some("wv")
+        );
     }
 }

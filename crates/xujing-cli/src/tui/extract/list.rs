@@ -70,9 +70,59 @@ pub(crate) fn list_gc_runs_summary(params: &RunParams) -> Result<String, String>
             .file_name()
             .and_then(|n| n.to_str())
             .unwrap_or(&r.source_path);
+        if r.id.starts_with("all_") {
+            if let Some(cp) = xujing_craft::load_all_checkpoint(&r.path) {
+                let mut parts = Vec::new();
+                for kind in xujing_craft::GC_ALL_DOMAIN_ORDER {
+                    let key = match kind {
+                        CraftExtractKind::ParagraphEffect => "paragraph_effect",
+                        CraftExtractKind::ChapterOutline => "chapter_outline",
+                        CraftExtractKind::Worldview => "worldview",
+                        CraftExtractKind::CharacterCase => "character_case",
+                        CraftExtractKind::ShuangdianCase => "shuangdian",
+                        CraftExtractKind::VolumeOutline => "volume_outline",
+                        CraftExtractKind::WritingStyleCase => "writing_style",
+                        CraftExtractKind::Foreshadowing => "foreshadowing",
+                        _ => continue,
+                    };
+                    let short = match kind {
+                        CraftExtractKind::ParagraphEffect => "pe",
+                        CraftExtractKind::ChapterOutline => "co",
+                        CraftExtractKind::Worldview => "wv",
+                        CraftExtractKind::CharacterCase => "cc",
+                        CraftExtractKind::ShuangdianCase => "sd",
+                        CraftExtractKind::VolumeOutline => "vo",
+                        CraftExtractKind::WritingStyleCase => "ws",
+                        CraftExtractKind::Foreshadowing => "fh",
+                        _ => "?",
+                    };
+                    let st = cp
+                        .domains
+                        .get(key)
+                        .map(|d| match d.status {
+                            xujing_craft::GcAllDomainStatus::Pending => "待",
+                            xujing_craft::GcAllDomainStatus::Running => "跑",
+                            xujing_craft::GcAllDomainStatus::Done => "✓",
+                            xujing_craft::GcAllDomainStatus::Failed => "✗",
+                        })
+                        .unwrap_or("?");
+                    parts.push(format!("{short}{st}"));
+                }
+                lines.push(format!(
+                    "  - {}  [{}]  {} · {}",
+                    r.id,
+                    r.stage.as_str(),
+                    src,
+                    parts.join(" ")
+                ));
+                continue;
+            }
+        }
         lines.push(format!("  - {}  [{}]  {}", r.id, r.stage.as_str(), src));
     }
-        lines.push("续跑：/gc resume [run_id]（pe / co / wv / cc / sd / vo / ws / fh / all）".into());
+    lines.push(
+        "续跑：/gc resume [run_id]（优先 resume all_* 续未完成域；单域 pe_/wv_… 亦可）".into(),
+    );
     Ok(lines.join("\n"))
 }
 

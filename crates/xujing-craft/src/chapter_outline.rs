@@ -2,6 +2,7 @@
 
 use crate::checkpoint::{load_checkpoint, write_checkpoint, ExtractCheckpoint, ExtractStage};
 use crate::chunk::{analysis_windows, build_gc_analysis_units, derive_window_chars, ChapterSpan, ChunkOptions};
+use crate::failed_units::{load_failed_unit_nos, should_process_unit, write_failed_unit_labels};
 use crate::gc_meta::{gc_unit_base, load_gc_run_meta, unit_index_included, write_gc_run_meta, GcRunMeta};
 use crate::paragraph_effect::{PeAutoCommitTotals, ParagraphEffectExtractResult};
 use crate::writing_style::read_novel_file;
@@ -80,7 +81,38 @@ impl ChapterOutlineExtractor {
             .as_ref()
             .map(|root| prepare_run_dir(Path::new(root), &path_str, "co"))
             .transpose()?;
+        self.run_full_prepared(input, path_str, text, run_dir).await
+    }
 
+    /// 在指定目录开跑（`/gc run all` 嵌套子目录）。
+    pub async fn run_full_in(
+        &self,
+        input: EvolutionInput,
+        run_dir: PathBuf,
+    ) -> Result<ParagraphEffectExtractResult, EvolutionError> {
+        let path_str = input
+            .path
+            .clone()
+            .ok_or_else(|| EvolutionError::Message("缺少小说路径".into()))?;
+        let text = if let Some(ref excerpt) = input.text_excerpt {
+            excerpt.clone()
+        } else {
+            read_novel_file(Path::new(&path_str))?
+        };
+        std::fs::create_dir_all(&run_dir).map_err(|e| {
+            EvolutionError::Message(format!("创建章纲 run 目录失败：{e}"))
+        })?;
+        self.run_full_prepared(input, path_str, text, Some(run_dir))
+            .await
+    }
+
+    async fn run_full_prepared(
+        &self,
+        input: EvolutionInput,
+        path_str: String,
+        text: String,
+        run_dir: Option<PathBuf>,
+    ) -> Result<ParagraphEffectExtractResult, EvolutionError> {
         if let Some(ref dir) = run_dir {
             write_co_checkpoint(
                 dir,
@@ -99,11 +131,13 @@ impl ChapterOutlineExtractor {
             HashSet::new(),
             Vec::new(),
             Vec::new(),
+            HashSet::new(),
+            false,
         )
         .await
     }
 
-    /// 断点续跑：跳过已有 merge 产物的单元。
+    /// 断点续跑：跳过已有 merge 产物的单元；若有 `co_failed_units` 则整单元补跑。
     pub async fn resume_run(
         &self,
         mut input: EvolutionInput,
@@ -153,6 +187,18 @@ impl ChapterOutlineExtractor {
         meta.apply_to_input(&mut input);
         input.path = Some(path_str.clone());
 
+        let retry_units = load_failed_unit_nos(&run_dir, "co_failed_units.json");
+        let was_done = cp.stage == ExtractStage::Done;
+        if was_done && retry_units.is_empty() {
+            return Err(EvolutionError::Message(format!(
+                "章纲 run 已完成：{}",
+                run_dir
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .unwrap_or("?")
+            )));
+        }
+
         let text = if let Some(ref excerpt) = input.text_excerpt {
             excerpt.clone()
         } else {
@@ -178,7 +224,9 @@ impl ChapterOutlineExtractor {
             })?
         };
 
+        strip_co_unit_artifacts(&run_dir, &retry_units);
         let (done, paras, effects) = load_completed_co_artifacts(&run_dir)?;
+        let retry_only = was_done && !retry_units.is_empty();
         let next = cp.next_chunk_index.max(1);
         write_co_checkpoint(&run_dir, &path_str, ExtractStage::Analyzing, next)?;
         write_gc_run_meta(&run_dir, &GcRunMeta::from_input(path_str.clone(), &input))?;
@@ -191,6 +239,8 @@ impl ChapterOutlineExtractor {
             done,
             effects,
             paras,
+            retry_units,
+            retry_only,
         )
         .await
     }
@@ -204,6 +254,8 @@ impl ChapterOutlineExtractor {
         done: HashSet<i64>,
         mut merged_effects: Vec<GcEffectInput>,
         mut all_paragraphs: Vec<GcParagraphInput>,
+        retry_units: HashSet<i64>,
+        retry_only: bool,
     ) -> Result<ParagraphEffectExtractResult, EvolutionError> {
         let opts = ChunkOptions {
             chunk_tokens: input.chunk_tokens.unwrap_or(100_000).clamp(10_000, 500_000),
@@ -252,7 +304,13 @@ impl ChapterOutlineExtractor {
                 return Err(EvolutionError::Message("已取消提取".into()));
             }
             let chapter_no = (chapter_base + ci) as i64;
-            if done.contains(&chapter_no) {
+            if !should_process_unit(
+                chapter_no,
+                Some(&done),
+                None,
+                &retry_units,
+                retry_only,
+            ) {
                 continue;
             }
 
@@ -362,13 +420,10 @@ impl ChapterOutlineExtractor {
             chapters_analyzed += 1;
         }
 
+        if let Some(ref dir) = run_dir {
+            write_failed_unit_labels(dir, "co_failed_units.json", &failed_units);
+        }
         if !failed_units.is_empty() {
-            if let Some(ref dir) = run_dir {
-                let _ = std::fs::write(
-                    dir.join("co_failed_units.json"),
-                    serde_json::to_string_pretty(&failed_units).unwrap_or_default(),
-                );
-            }
             emit_progress(
                 &input.progress,
                 ExtractProgress::Stage {
@@ -796,6 +851,13 @@ pub(crate) fn cancelled(flag: &Option<Arc<AtomicBool>>) -> bool {
     flag.as_ref()
         .map(|c| c.load(Ordering::SeqCst))
         .unwrap_or(false)
+}
+
+fn strip_co_unit_artifacts(run_dir: &Path, units: &HashSet<i64>) {
+    for n in units {
+        let _ = std::fs::remove_file(run_dir.join(format!("chapter_outline_ch{n:03}.json")));
+        let _ = std::fs::remove_file(run_dir.join(format!("chapter_outline_merge_ch{n:03}.json")));
+    }
 }
 
 fn load_completed_co_artifacts(

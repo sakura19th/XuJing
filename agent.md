@@ -107,8 +107,8 @@
 | resume | 无参只选**项目**最新未完成；全局 run 自动分流 `/gc` | 无参只选**全局**最新未完成 |
 | 消费 | `craft_lookup` / 归属槽注入 | `global_crafts_list` / `global_crafts_get` |
 
-切分：`--chapters` / `--chunks`（范围 N 或 A-B）；`/gc` 另有 `--chapter`/`--chunk` 互斥；`[extractor].window_tokens`（0=不切窗；全部 `/gc` 域 TokenChunk 超阈时 `analysis_windows`/`soft_windows`）；`[extractor].max_parallel`（默认 4，`/gc run all` 域级并发上限）。UTF-8 失败回退 GBK。细则：`xujing-craft` + `templates/extractor_*`。`/gc wv|cc` 全书 LLM 合并失败时用累积 `worldview_pool`/`character_case_pool` 确定性入库（不写空壳卡；cc 含专名待人工去专名，TUI/Web 收尾提示降级警告）。pe/co/ws 单窗 LLM 失败记 `*_failed_units.json`、保留已成功窗（对齐 wv 族）；pe/co 续跑仍尊重 `run_meta.unit_indices`（旧 scout 子集），新 all 显式清空。
-`/gc run all`：八类按 pe→co→wv→cc→sd→vo→ws→fh；**默认 chunk**；先点名主角+4 人再提 cc；**八域全书同款切窗**（无 pe/co 优例筛选）；**默认域级并行**（permit 在任务内；进度按域分路，思维链按域进侧栏、不抢他域尾窗）；`--sequential` 顺序；父 run 前缀 `all_`（状态在 `all_checkpoint.json`，通用 stage 仍写 `checkpoint.json`）。未完成或部分失败**不**标 done，`/gc resume` 在原 `all_*` 目录续跑失败域（禁止新开父 run；旧停在 scout 的 checkpoint 跳过挑选直接 domains）。
+切分：`--chapters` / `--chunks`（范围 N 或 A-B）；`/gc` 另有 `--chapter`/`--chunk` 互斥；`[extractor].window_tokens`（0=不切窗；全部 `/gc` 域 TokenChunk 超阈时 `analysis_windows`/`soft_windows`）；`[extractor].max_parallel`（默认 4，`/gc run all` 域级并发上限）。UTF-8 失败回退 GBK。细则：`xujing-craft` + `templates/extractor_*`。`/gc wv|cc` 全书 LLM 合并失败时用累积 `worldview_pool`/`character_case_pool` 确定性入库（不写空壳卡；cc 含专名待人工去专名，TUI/Web 收尾提示降级警告）。八域单窗 LLM 失败记 `*_failed_units.json`、保留已成功窗；`resume` 在 Done 且名单非空时整单元补跑（wsg 先清对应 partials）。pe/co 续跑仍尊重 `run_meta.unit_indices`（旧 scout 子集），新 all 显式清空。
+`/gc run all`：八类按 pe→co→wv→cc→sd→vo→ws→fh；**默认 chunk**；先点名主角+4 人再提 cc；**八域全书同款切窗**（无 pe/co 优例筛选）；**默认域级并行**（permit 在任务内；进度按域分路，思维链按域进侧栏、不抢他域尾窗）；`--sequential` 顺序；父 run 前缀 `all_`（`all_checkpoint.json` + 通用 `checkpoint.json`）；**八域产物嵌套**在 `all_*/pe|co|wv|cc|sdc|vo|wsg|fh/`（不再平级开时间戳目录）。启动域即写 `Running`+`run_id`；失败**保留** `run_id`。未完成不标 done；`/gc resume`（无参或 `all_*`）对未完成域走各提取器 **`resume_run`**（跳过已完成单元，只重跑当前单元），禁止整域 `run_full` 开新目录；旧平级 `wv_*` 等按 source 兼容续跑。旧停在 scout 的 checkpoint 跳过挑选直接 domains。
 
 ### 写作与技法优先级
 

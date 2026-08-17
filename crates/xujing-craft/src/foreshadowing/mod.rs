@@ -13,6 +13,7 @@ use crate::chapter_outline::{
 };
 use crate::checkpoint::{load_checkpoint, write_checkpoint, ExtractCheckpoint, ExtractStage};
 use crate::chunk::{analysis_windows, build_gc_analysis_units, derive_window_chars, ChunkOptions};
+use crate::failed_units::{load_failed_unit_nos, should_process_unit, write_failed_unit_labels};
 use crate::gc_meta::{gc_unit_base, load_gc_run_meta, write_gc_run_meta, GcRunMeta};
 use crate::paragraph_effect::{PeAutoCommitTotals, ParagraphEffectExtractResult};
 use crate::strategy::stream_json_object_with_retry;
@@ -22,6 +23,7 @@ use crate::{
 };
 use async_trait::async_trait;
 use serde_json::{json, Value};
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use xujing_db::{
@@ -89,7 +91,38 @@ impl ForeshadowingExtractor {
             .as_ref()
             .map(|root| prepare_run_dir(Path::new(root), &path_str, "fh"))
             .transpose()?;
+        self.run_full_prepared(input, path_str, text, run_dir).await
+    }
 
+    /// 在指定目录开跑（`/gc run all` 嵌套子目录）。
+    pub async fn run_full_in(
+        &self,
+        input: EvolutionInput,
+        run_dir: PathBuf,
+    ) -> Result<ParagraphEffectExtractResult, EvolutionError> {
+        let path_str = input
+            .path
+            .clone()
+            .ok_or_else(|| EvolutionError::Message("缺少小说路径".into()))?;
+        let text = if let Some(ref excerpt) = input.text_excerpt {
+            excerpt.clone()
+        } else {
+            read_novel_file(Path::new(&path_str))?
+        };
+        std::fs::create_dir_all(&run_dir).map_err(|e| {
+            EvolutionError::Message(format!("创建伏笔技法 run 目录失败：{e}"))
+        })?;
+        self.run_full_prepared(input, path_str, text, Some(run_dir))
+            .await
+    }
+
+    async fn run_full_prepared(
+        &self,
+        input: EvolutionInput,
+        path_str: String,
+        text: String,
+        run_dir: Option<PathBuf>,
+    ) -> Result<ParagraphEffectExtractResult, EvolutionError> {
         if let Some(ref dir) = run_dir {
             write_fh_checkpoint(
                 dir,
@@ -100,11 +133,20 @@ impl ForeshadowingExtractor {
             write_gc_run_meta(dir, &GcRunMeta::from_input(path_str.clone(), &input))?;
         }
 
-        self.run_pipeline(input, path_str, text, run_dir, None, gc_unit_base)
+        self.run_pipeline(
+            input,
+            path_str,
+            text,
+            run_dir,
+            None,
+            gc_unit_base,
+            HashSet::new(),
+            false,
+        )
             .await
     }
 
-    /// 断点续跑：加载累积 delta 池，跳过 next_chunk_index 之前的单元。
+    /// 断点续跑：加载累积 delta 池，跳过 next_chunk_index 之前的单元；失败名单整单元补跑。
     pub async fn resume_run(
         &self,
         mut input: EvolutionInput,
@@ -116,7 +158,9 @@ impl ForeshadowingExtractor {
                 run_dir.display()
             ))
         })?;
-        if cp.stage == ExtractStage::Done {
+        let retry_units = load_failed_unit_nos(&run_dir, "fh_failed_units.json");
+        let was_done = cp.stage == ExtractStage::Done;
+        if was_done && retry_units.is_empty() {
             return Err(EvolutionError::Message(format!(
                 "伏笔技法 run 已完成：{}",
                 run_dir
@@ -166,10 +210,20 @@ impl ForeshadowingExtractor {
         let text = read_fh_novel(&path_str, input.project_root.as_deref())?;
         let pool = load_fh_pool(&run_dir);
         let next = cp.next_chunk_index.max(1);
+        let retry_only = was_done && !retry_units.is_empty();
         write_fh_checkpoint(&run_dir, &path_str, ExtractStage::Analyzing, next)?;
         write_gc_run_meta(&run_dir, &GcRunMeta::from_input(path_str.clone(), &input))?;
 
-        self.run_pipeline(input, path_str, text, Some(run_dir), pool, |_| next)
+        self.run_pipeline(
+            input,
+            path_str,
+            text,
+            Some(run_dir),
+            pool,
+            |_| next,
+            retry_units,
+            retry_only,
+        )
             .await
     }
 
@@ -181,6 +235,8 @@ impl ForeshadowingExtractor {
         run_dir: Option<PathBuf>,
         mut pool: Option<Value>,
         skip_before: F,
+        retry_units: HashSet<i64>,
+        retry_only: bool,
     ) -> Result<ParagraphEffectExtractResult, EvolutionError>
     where
         F: Fn(&EvolutionInput) -> usize,
@@ -226,7 +282,8 @@ impl ForeshadowingExtractor {
                 return Err(EvolutionError::Message("已取消提取".into()));
             }
             let chapter_no = (chapter_base + ci) as i64;
-            if (chapter_no as usize) < skip_before {
+            if !should_process_unit(chapter_no, None, Some(skip_before), &retry_units, retry_only)
+            {
                 continue;
             }
 
@@ -314,13 +371,10 @@ impl ForeshadowingExtractor {
             units_analyzed += 1;
         }
 
+        if let Some(ref dir) = run_dir {
+            write_failed_unit_labels(dir, "fh_failed_units.json", &failed_units);
+        }
         if !failed_units.is_empty() {
-            if let Some(ref dir) = run_dir {
-                let _ = std::fs::write(
-                    dir.join("fh_failed_units.json"),
-                    serde_json::to_string_pretty(&failed_units).unwrap_or_default(),
-                );
-            }
             emit_progress(
                 &input.progress,
                 ExtractProgress::Stage {

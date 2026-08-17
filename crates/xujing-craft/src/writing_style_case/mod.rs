@@ -13,6 +13,7 @@ use crate::checkpoint::{load_checkpoint, write_checkpoint, ExtractCheckpoint, Ex
 use crate::chunk::{
     analysis_windows, build_gc_analysis_units, derive_window_chars, ChunkOptions, TextChunk,
 };
+use crate::failed_units::{load_failed_unit_nos, should_process_unit, write_failed_unit_labels};
 use crate::gc_meta::{gc_unit_base, load_gc_run_meta, write_gc_run_meta, GcRunMeta};
 use crate::paragraph_effect::{PeAutoCommitTotals, ParagraphEffectExtractResult};
 use crate::strategy::stream_collect;
@@ -25,6 +26,7 @@ use crate::{
 };
 use async_trait::async_trait;
 use serde_json::{json, Value};
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use xujing_db::{
@@ -87,7 +89,38 @@ impl WritingStyleGcExtractor {
             .as_ref()
             .map(|root| prepare_run_dir(Path::new(root), &path_str, "wsg"))
             .transpose()?;
+        self.run_full_prepared(input, path_str, text, run_dir).await
+    }
 
+    /// 在指定目录开跑（`/gc run all` 嵌套子目录）。
+    pub async fn run_full_in(
+        &self,
+        input: EvolutionInput,
+        run_dir: PathBuf,
+    ) -> Result<ParagraphEffectExtractResult, EvolutionError> {
+        let path_str = input
+            .path
+            .clone()
+            .ok_or_else(|| EvolutionError::Message("缺少小说路径".into()))?;
+        let text = if let Some(ref excerpt) = input.text_excerpt {
+            excerpt.clone()
+        } else {
+            read_novel_file(Path::new(&path_str))?
+        };
+        std::fs::create_dir_all(&run_dir).map_err(|e| {
+            EvolutionError::Message(format!("创建文风技法 run 目录失败：{e}"))
+        })?;
+        self.run_full_prepared(input, path_str, text, Some(run_dir))
+            .await
+    }
+
+    async fn run_full_prepared(
+        &self,
+        input: EvolutionInput,
+        path_str: String,
+        text: String,
+        run_dir: Option<PathBuf>,
+    ) -> Result<ParagraphEffectExtractResult, EvolutionError> {
         if let Some(ref dir) = run_dir {
             write_wsg_checkpoint(
                 dir,
@@ -98,10 +131,20 @@ impl WritingStyleGcExtractor {
             write_gc_run_meta(dir, &GcRunMeta::from_input(path_str.clone(), &input))?;
         }
 
-        self.run_pipeline(input, path_str, text, run_dir, None, gc_unit_base)
+        self.run_pipeline(
+            input,
+            path_str,
+            text,
+            run_dir,
+            None,
+            gc_unit_base,
+            HashSet::new(),
+            false,
+        )
             .await
     }
 
+    /// 断点续跑：加载 partials，跳过 next_chunk_index 之前的单元；失败名单整单元补跑。
     pub async fn resume_run(
         &self,
         mut input: EvolutionInput,
@@ -113,7 +156,9 @@ impl WritingStyleGcExtractor {
                 run_dir.display()
             ))
         })?;
-        if cp.stage == ExtractStage::Done {
+        let retry_units = load_failed_unit_nos(&run_dir, "wsg_failed_units.json");
+        let was_done = cp.stage == ExtractStage::Done;
+        if was_done && retry_units.is_empty() {
             return Err(EvolutionError::Message(format!(
                 "文风技法 run 已完成：{}",
                 run_dir
@@ -161,12 +206,48 @@ impl WritingStyleGcExtractor {
         input.path = Some(path_str.clone());
 
         let text = read_wsg_novel(&path_str, input.project_root.as_deref())?;
-        let pool = load_wsg_partials(&run_dir);
+        let mut pool = load_wsg_partials(&run_dir);
         let next = cp.next_chunk_index.max(1);
+        let retry_only = was_done && !retry_units.is_empty();
+        if !retry_units.is_empty() {
+            if let Some(ref mut partials) = pool {
+                partials.retain(|p| {
+                    p.get("chunk_index")
+                        .and_then(|v| v.as_i64())
+                        .map(|n| !retry_units.contains(&n))
+                        .unwrap_or(true)
+                });
+                write_wsg_partials(&run_dir, partials)?;
+            }
+            let partial_dir = run_dir.join("partial");
+            if partial_dir.is_dir() {
+                for n in &retry_units {
+                    let prefix = format!("writing_style_{n:03}");
+                    if let Ok(entries) = std::fs::read_dir(&partial_dir) {
+                        for ent in entries.flatten() {
+                            let name = ent.file_name();
+                            let name = name.to_string_lossy();
+                            if name.starts_with(&prefix) {
+                                let _ = std::fs::remove_file(ent.path());
+                            }
+                        }
+                    }
+                }
+            }
+        }
         write_wsg_checkpoint(&run_dir, &path_str, ExtractStage::Analyzing, next)?;
         write_gc_run_meta(&run_dir, &GcRunMeta::from_input(path_str.clone(), &input))?;
 
-        self.run_pipeline(input, path_str, text, Some(run_dir), pool, |_| next)
+        self.run_pipeline(
+            input,
+            path_str,
+            text,
+            Some(run_dir),
+            pool,
+            |_| next,
+            retry_units,
+            retry_only,
+        )
             .await
     }
 
@@ -178,6 +259,8 @@ impl WritingStyleGcExtractor {
         run_dir: Option<PathBuf>,
         partials: Option<Vec<Value>>,
         skip_before: F,
+        retry_units: HashSet<i64>,
+        retry_only: bool,
     ) -> Result<ParagraphEffectExtractResult, EvolutionError>
     where
         F: Fn(&EvolutionInput) -> usize,
@@ -223,7 +306,8 @@ impl WritingStyleGcExtractor {
                 return Err(EvolutionError::Message("已取消提取".into()));
             }
             let chapter_no = (chapter_base + ci) as i64;
-            if (chapter_no as usize) < skip_before {
+            if !should_process_unit(chapter_no, None, Some(skip_before), &retry_units, retry_only)
+            {
                 continue;
             }
             if ch.text.trim().is_empty() {
@@ -327,13 +411,10 @@ impl WritingStyleGcExtractor {
             units_analyzed += 1;
         }
 
+        if let Some(ref dir) = run_dir {
+            write_failed_unit_labels(dir, "wsg_failed_units.json", &failed_units);
+        }
         if !failed_units.is_empty() {
-            if let Some(ref dir) = run_dir {
-                let _ = std::fs::write(
-                    dir.join("wsg_failed_units.json"),
-                    serde_json::to_string_pretty(&failed_units).unwrap_or_default(),
-                );
-            }
             emit_progress(
                 &input.progress,
                 ExtractProgress::Stage {
