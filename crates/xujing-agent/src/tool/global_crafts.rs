@@ -282,6 +282,7 @@ impl GlobalCraftsGetTool {
 
     /// 查询 + 序列化完整卡（db 连接由调用方提供；invoke 打开默认库，测试可传临时库）。
     /// `variant_labels` 空=返回全部 variants；非空=只返回 label 命中的。
+    /// 按 id 先查进程缓存，未命中再读库；按 name 仍须解析后再缓存。
     pub(super) fn run_with(
         conn: &Connection,
         domain: &str,
@@ -292,55 +293,94 @@ impl GlobalCraftsGetTool {
     ) -> Result<ToolResult, ToolError> {
         let repo = xujing_db::GlobalCraftsRepo::new(conn);
 
-        // 先取全量卡（缓存用全量），再按 labels 过滤返回
-        let mut found = repo
-            .get_effects_by_ids(domain, ids)
-            .map_err(|e| ToolError::Message(e.to_string()))?;
-        let by_name = repo
-            .get_effects_by_names(domain, names)
-            .map_err(|e| ToolError::Message(e.to_string()))?;
-        let mut seen: std::collections::HashSet<String> =
-            found.iter().map(|e| e.effect.id.clone()).collect();
-        for e in by_name {
-            if seen.insert(e.effect.id.clone()) {
-                found.push(e);
+        let mut effects_json: Vec<Value> = Vec::new();
+        let mut names_short: Vec<String> = Vec::new();
+        let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
+
+        let push_cached = |full: &Arc<Value>,
+                           effects_json: &mut Vec<Value>,
+                           names_short: &mut Vec<String>,
+                           variant_labels: &[String]| {
+            if names_short.len() < 3 {
+                if let Some(n) = full.get("name").and_then(|v| v.as_str()) {
+                    names_short.push(n.to_string());
+                }
+            }
+            effects_json.push(Self::filter_effect_json_variants(full, variant_labels));
+        };
+
+        let mut miss_ids: Vec<String> = Vec::new();
+        for id in ids {
+            let id = id.trim();
+            if id.is_empty() || !seen.insert(id.to_string()) {
+                continue;
+            }
+            let mut hit = false;
+            if let Some(cache) = cache {
+                if let Ok(guard) = cache.lock() {
+                    let key = Self::cache_key(domain, id);
+                    if let Some(cached) = guard.get(&key) {
+                        push_cached(cached, &mut effects_json, &mut names_short, variant_labels);
+                        hit = true;
+                    }
+                }
+            }
+            if !hit {
+                miss_ids.push(id.to_string());
             }
         }
-        if found.len() > GC_GET_MAX_SLOTS {
-            found.truncate(GC_GET_MAX_SLOTS);
+
+        let mut load_and_push =
+            |full_row: &xujing_db::GcEffectWithVariants| -> Result<(), ToolError> {
+                let full: Arc<Value> = if let Some(cache) = cache {
+                    let key = Self::cache_key(domain, &full_row.effect.id);
+                    let mut guard = cache.lock().map_err(|e| {
+                        ToolError::Message(format!("global_crafts 缓存锁失败：{e}"))
+                    })?;
+                    if let Some(cached) = guard.get(&key) {
+                        Arc::clone(cached)
+                    } else {
+                        let arc = Arc::new(Self::serialize_effect(full_row));
+                        guard.insert(key, Arc::clone(&arc));
+                        arc
+                    }
+                } else {
+                    Arc::new(Self::serialize_effect(full_row))
+                };
+                push_cached(&full, &mut effects_json, &mut names_short, variant_labels);
+                Ok(())
+            };
+
+        if !miss_ids.is_empty() {
+            let found = repo
+                .get_effects_by_ids(domain, &miss_ids)
+                .map_err(|e| ToolError::Message(e.to_string()))?;
+            for e in &found {
+                load_and_push(e)?;
+            }
         }
 
-        if found.is_empty() {
+        if !names.is_empty() {
+            let by_name = repo
+                .get_effects_by_names(domain, names)
+                .map_err(|e| ToolError::Message(e.to_string()))?;
+            for e in &by_name {
+                if !seen.insert(e.effect.id.clone()) {
+                    continue;
+                }
+                load_and_push(e)?;
+            }
+        }
+
+        if effects_json.len() > GC_GET_MAX_SLOTS {
+            effects_json.truncate(GC_GET_MAX_SLOTS);
+        }
+
+        if effects_json.is_empty() {
             return Ok(ToolResult {
                 summary: format!("调用了 global_crafts_get · domain={domain} · 未命中"),
                 data: serde_json::json!({ "domain": domain, "count": 0, "effects": [] }),
             });
-        }
-
-        let names_short: Vec<String> = found
-            .iter()
-            .take(3)
-            .map(|e| e.effect.name.clone())
-            .collect();
-
-        let mut effects_json: Vec<Value> = Vec::with_capacity(found.len());
-        for e in &found {
-            let full: Arc<Value> = if let Some(cache) = cache {
-                let key = Self::cache_key(domain, &e.effect.id);
-                let mut guard = cache.lock().map_err(|e| {
-                    ToolError::Message(format!("global_crafts 缓存锁失败：{e}"))
-                })?;
-                if let Some(cached) = guard.get(&key) {
-                    Arc::clone(cached)
-                } else {
-                    let arc = Arc::new(Self::serialize_effect(e));
-                    guard.insert(key, Arc::clone(&arc));
-                    arc
-                }
-            } else {
-                Arc::new(Self::serialize_effect(e))
-            };
-            effects_json.push(Self::filter_effect_json_variants(&full, variant_labels));
         }
 
         let filtered_note = if variant_labels.is_empty() {
@@ -352,12 +392,12 @@ impl GlobalCraftsGetTool {
         Ok(ToolResult {
             summary: format!(
                 "调用了 global_crafts_get · domain={domain} · {} 条：{}{filtered_note}",
-                found.len(),
+                effects_json.len(),
                 names_short.join("；")
             ),
             data: serde_json::json!({
                 "domain": domain,
-                "count": found.len(),
+                "count": effects_json.len(),
                 "profile_note": "各卡 profile 为结构化参考（框架/参数/节奏），含专名与原文时禁止照抄，须改写为本项目内容。",
                 "variants_note": if variant_labels.is_empty() {
                     "未传 variants：返回卡内全部 variants。优先用 variants 点名 1～3 个 label 做局部读取，减少上下文。"

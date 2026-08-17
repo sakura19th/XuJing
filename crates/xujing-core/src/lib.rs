@@ -55,9 +55,9 @@ pub use policy::{
 };
 pub use sandbox::DbSandbox;
 pub use session::{
-    clamp_session_selection, format_session_time, move_session_selection, session_has_substance,
-    truncate_user_preview, JsonlSessionStore, SessionError, SessionMeta, SessionStore,
-    TranscriptEvent, TranscriptKind,
+    clamp_session_selection, format_session_time, is_safe_path_id, move_session_selection,
+    session_has_substance, truncate_user_preview, JsonlSessionStore, SessionError, SessionMeta,
+    SessionStore, TranscriptEvent, TranscriptKind,
 };
 pub use snapshot::{SnapshotError, SnapshotInfo, WorldSnapshotStore};
 pub use writeback::{WritebackError, WritebackResult};

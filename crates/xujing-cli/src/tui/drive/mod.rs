@@ -92,13 +92,8 @@ pub(crate) fn drive_prose_audit_ok(last_audit: &str) -> bool {
 }
 
 /// 边界清单项 id：黄灯也强制改稿（锁字保真 / 跨章连续 / 世界一致）。
-/// 覆盖 drive 各审计域实际清单里的保真/连续/一致项：
-/// 细纲 fidelity、stitch beats_coverage_order、镜审 shot_beat_coverage / shot_lock_terms。
 const BOUNDARY_CHECK_IDS: &[&str] = &[
     "fidelity",
-    "beats_coverage_order",
-    "shot_beat_coverage",
-    "shot_lock_terms",
     "chapter_continuity",
     "world_consistency",
 ];

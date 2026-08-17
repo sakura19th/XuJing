@@ -57,7 +57,7 @@ export function GlobalCraftsPane({ domain, selectedId, onSelect }: Props) {
     const res = await api.globalEffects({
       q: q || undefined,
       domain,
-      limit: 500,
+      limit: 100,
     });
     setList(res.effects);
     setTotal(res.total);
@@ -69,7 +69,7 @@ export function GlobalCraftsPane({ domain, selectedId, onSelect }: Props) {
     setDraft({
       name: d.name,
       when_to_use: d.when_to_use,
-      prompt_block: d.prompt_block,
+      prompt_block: d.prompt_block ?? "",
     });
     setEditing(false);
   }, []);
@@ -83,12 +83,29 @@ export function GlobalCraftsPane({ domain, selectedId, onSelect }: Props) {
     setExtractCharacter("");
   }, [domain]);
 
+  // 搜索防抖：避免每键击立刻拉 100 条
+  const [debouncedQ, setDebouncedQ] = useState(q);
+  useEffect(() => {
+    const t = window.setTimeout(() => setDebouncedQ(q), 250);
+    return () => window.clearTimeout(t);
+  }, [q]);
+
+  const refreshListDebounced = useCallback(async () => {
+    const res = await api.globalEffects({
+      q: debouncedQ || undefined,
+      domain,
+      limit: 100,
+    });
+    setList(res.effects);
+    setTotal(res.total);
+  }, [debouncedQ, domain]);
+
   useEffect(() => {
     let cancelled = false;
     (async () => {
       try {
         setError(null);
-        await refreshList();
+        await refreshListDebounced();
       } catch (e) {
         if (!cancelled) setError(e instanceof Error ? e.message : String(e));
       }
@@ -96,7 +113,7 @@ export function GlobalCraftsPane({ domain, selectedId, onSelect }: Props) {
     return () => {
       cancelled = true;
     };
-  }, [refreshList]);
+  }, [refreshListDebounced]);
 
   useEffect(() => {
     let cancelled = false;

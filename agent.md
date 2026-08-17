@@ -55,7 +55,7 @@
 | LLM | `stub` / `openai_compatible`；profiles 在 `~/.xujing/llm.toml`；Key：环境变量 → profile `api_key` →（可选）`credentials.enc`；无 key 报错不静默 stub；示例见 [`config/llm.toml.example`](config/llm.toml.example) |
 | `/model` | 只切 **default** profile；routing 钉死的用途不受影响；`drive_prose` 空时先跟 `drive` 再 default |
 | `drive_prose` | Drive **正文 gen/revise（含按审计改稿）** 专用 routing；细纲 gen/改/审计编排与采纳用 `drive`；嵌套 audit 用 `body_audit`/`drive_beats_audit` |
-| Schema | 迁移权威见 [`crates/xujing-db/src/migrate.rs`](crates/xujing-db/src/migrate.rs)（当前至 v16，含 reverse 蓝本、章节修订、`plot_enrichment` 等） |
+| Schema | 迁移权威见 [`crates/xujing-db/src/migrate.rs`](crates/xujing-db/src/migrate.rs)（当前至 **v19**：v16 `plot_enrichment`、v17 `project_goal`、v18 技法样本/人物声音/场景氛围时间、v19 `character_states(character_id, seq_no)` 索引） |
 | 预留 stub | `AiAutoExtractAssembler`、`NoopMcpBridge`、`NoopCollaborationHub`、`NoopEvaluator` |
 
 ### Agent tools（`db_write` 注册但不暴露给模型）
@@ -149,12 +149,12 @@
 
 ```
 /help /status /mode
-/sessions /resume [id前缀] /fork [turn] /rewind /compact
+/sessions /new /resume [id前缀] /fork [turn] /rewind /compact
 /agent [main|worldbuild|outline|body|drive|maintain|character|shuangdian|editor|polish|lore]
 /skip /worldbuild /outline [audit] /write [<章号> [要求]=Drive闭环|status|audit] /drive /maintain [audit] /editor [audit]
 /goal|/goal-auto [<目标>|pause|resume|clear|status]
 /extract [run|reverse|resume|back|runs]  /gc|/global-crafts [run|resume|runs]
-/craft /usage /scene /character /model /history /save
+/style-sample [期望|gen|save] /craft /usage /scene /character /model /history /save
 ```
 
 - `/resume`：恢复 transcript + agent_thread + goal runtime；**不覆盖 world.db**（库回退用 `/rewind`）。
@@ -164,7 +164,7 @@
 ### CLI / 路径 / Web
 
 ```
-xujing init | run | serve [--port 7878] | unlock | secrets set|clear | llm-check
+xujing init | run | serve [--host|--port] | launcher | unlock | secrets set|clear | llm-check | exec [--gate auto|dsh] …
 ```
 
 ```
@@ -201,10 +201,10 @@ Web API 权威：[`crates/xujing-web/src/routes/`](crates/xujing-web/src/routes/
 
 | 簇 | 代表（约行） |
 |----|----------------|
-| craft 同构提取 | `paragraph_effect` ~1288、`shuangdian_case`/`character_case`/`worldview`/`reverse` ~1037–1155 |
-| db | `repo/mod` ~1158、`migrate` ~1014、maintain/outline/body/global_crafts/crafts 多个 900+ |
-| cli / core | `complete` ~1080、`tui/editor` ~1069、`goal.rs` ~1057、`main`/`tool_loop` 等 |
-| web | `app.css` ~1065、`GlobalCraftsPane.tsx` ~831 |
+| craft 同构提取 | `paragraph_effect`、`volume_outline`、`worldview`/`character_case`/`shuangdian`/`foreshadowing`/`reverse` |
+| db | `repo/mod`、`migrate`、`body_repo`/`maintain_repo`/`outline_repo`/`global_crafts`/`crafts` |
+| cli / agent / core | `complete`、`tui/editor`、`goal.rs`、`tool_loop`、`continue_loop`、`generation`、`launcher` |
+| web | `web/src/styles/app.css`、`GlobalCraftsPane.tsx` |
 
 不计债：`docs/codex-main/**`、研究文档、lockfile、static 打包产物。优先收益：craft 公共 pipeline。
 
@@ -249,45 +249,6 @@ xujing llm-check --project ./my-novel
 2. 不确定先问；解释遵守 §2.10。
 3. 一步一验；结束前必须按 §4 收尾，不得只编译不安装。
 
-### 最近变更（全文见 changelog）
+### 变更记录
 
-| 日期 | 变更 |
-|------|------|
-| 2026-08-17 | **`/gc` 并行预览与切窗韧性**：思维链按域分侧栏（`思维链 ·` 不进域键、他域不抢焦点）；pe/co/ws 单窗 LLM 失败记 `*_failed_units.json` 并保留已成功窗；pe/co 续跑仍尊重 `unit_indices`；Web 全量摘要 `chapters_analyzed` 取各域 units 最大值；提取进度从 `render.rs` 拆到 `extract_preview.rs` |
-| 2026-08-17 | **发布 CI**：`.github/workflows/package.yml` 打 Windows exe zip + macOS arm64/x64；手动或 `v*` 标签发 Release；`package-mac.sh` 支持 `TARGET=` |
-| 2026-08-17 | **`/gc` 统一世界观切窗 + all 真并行**：`analysis_windows` 为 pe/co/ws 与 wv 族共用；去掉 pe/co 优例 scout；`/gc run all` 默认并行（`--sequential` 顺序），permit 进 spawn 内，进度按域分路不打断 |
-| 2026-08-16 | **`/gc run all` 全量提取**：八类；默认 chunk；点名主角+4；父 run `all_` 在原目录续跑；部分失败不标 done；Web「提取全部」 |
-| 2026-08-16 | **`/gc` 八类**：新增 `writing_style`（一书一文风九维指纹，`wsg_`；仿 wv 整卡替换）与 `foreshadowing`（伏笔节奏同族并卡，`fh_`；仿 vo）；`/extract ws` 仍项目文风，`/extract fh` 导向 `/gc`；消费侧 body/polish 文风、outline+drive 细纲伏笔 |
-| 2026-08-16 | **喜剧基调防压迫**：`genre_from_text` 优先命中喜剧/搞笑/轻小说→`xiju` 种子；`global_crafts_list` 按 premise 推断 tone、返回 `tone_fit`，mismatch 沉底禁主卡，零 match 可「未引用」；Goal/大纲/Drive 澄清/conflict_seed 按喜剧分叉，禁默认「紧张→小挫→钩」与生存/暴露主轴 |
-| 2026-08-16 | **Drive 回归整章一次生成（取消按拍）**：删 `tui/drive/shot.rs` 拍循环编排（GenShot/镜级 `drive_shot_audit`/拼接/`body_audit scope=stitch`）；正文改为**整章一次生成**（新增 `render_drive_prose_gen` + `drive_prose_gen.jinja`）→ 铁律预检 → `body_audit`(full) 整章审 → 正文门闩；`prose.rs` 增 `start_drive_prose_gen`/`start_drive_prose_audit`，`DriveRuntime.allowed_tools` 去掉拍循环分支（`AuditProse` 恒 `body_audit`）。**dsh 门闩卡注入审计灯色**：`headless.rs` 在卡片 `context.summary` 追加 `drive_gate_context_summary`（stage/字数/审计总评/定点），DSH 看卡即决策；插件 skill/index/README 同步「红改黄收、不追黄灯、最多改一次收口」 |
-| 2026-08-16 | **无头门闩 dsh 模式（DSH 代替人类点卡片）**：`xujing exec` 新增 `--gate auto|dsh`；dsh 下 `/goal` 保持 Assist，写库/计划/验收/Drive 每张门闩卡片落盘 `.xujing/gate.json` 并轮询 `.xujing/gate.answer.json`（新增 `gate_sink.rs`），DSH 经插件 `xujing_gate_read/answer/wait` 逐张作答后继续，杜绝 `/goal-auto` 内部 LLM 代确认；`auto` 保留原无人值守行为。dsh-plugin 增后台 `ctx.shell.start` 进程 + 三工具 + `xujing_exec.gate` 参数。**门闩防护**：Drive 门闩未识别选项（含越界 choice 落「其它」）重新挂卡、绝不兜底采纳/进正文；「修改」须带 note（无 note 重挂卡、卡上下文提示 DSH 补意见）；答案漏题视为无效继续等；dsh 墙钟放宽 4h（auto 仍 1h） |
-| 2026-08-16 | **无头 exec + DSH 插件 dsh-xujing**：新增 `xujing exec --message …`（复用 RunParams 与 Drive/Goal/审计闭环，非 TUI 跑单轮/无人值守目标并落库，`--out` 出 JSON 报告，退出码语义化，`--max-turns` 空闲边界截停）；`finish_run` 拆成 `prepare_session`/`acquire_project_lock`/`build_run_params` 共享给 `headless::run`；`pump_gen_msgs` 增 `headless` 旗标（无头下 `NeedUserInput` 自动取消）。仓库根新增 `dsh-plugin/`（DSH bundle：`xujing_status`/`xujing_exec`/`xujing_db_query`/`xujing_build` 四工具 + `xujing-autopilot` skill + `tool:xujing` 提示词段），装进 `dsh web` profile 后可在网页端自动指挥虚静写作。**去AI味铁律强化**：铁律扫描新增「段末升华」禁词表与「三段排比」检测（句号式 + 顿号连排式，共用尾词判定）；默认文风/`body_deai_rules`/body 与 drive 系统提示改「句长长短交替硬约束」（15～30 主力 + ≤10 落锤 + ≥40 铺陈）、对白占三四成、吐槽内心、比喻每千字 ≤3；`global_crafts` list/get 改只读打开、库未建时降级空目录 |
-| 2026-08-15 | **Drive 写章前效果确认**：人手 `/write`/`/drive`/`/goal` 先 Clarify（铰链或【效果】草案→确认）再细纲；`/goal-auto` 跳过；`/write <章号> [要求]` 与 `/drive` 对齐 |
-| 2026-08-14 | **开场归大纲**：建设定删 `opening_scene`、硬禁 scene；outline O1 写开场 scene，第1章须落地；大纲清单新增必做 `opening_scene` |
-| 2026-08-14 | **压清单腔 + 锁字脏项**：细纲半数拍无人物温度红；镜级/stitch 报号连排红（非文风）；接缝禁复贴末句；`lock_terms` 块止于【细纲结束】 |
-| 2026-08-14 | **Drive 一拍一镜**：正文按细纲 beats 逐拍生成（末句续写+可选 pe:）→每拍 `drive_shot_audit`→拼接→`body_audit scope=stitch` 章级换题审；`DriveRuntime` 增 shot_*；拆分 tui/drive 与 agent/drive |
-| 2026-08-13 | **Main 强制委派**：narrative 禁止亲自写正文/【本轮拟写入】；创作一律 spawn；task 由 main 自行组织，系统仅极简纪律前缀（去 goal_item_task 拼装） |
-| 2026-08-12 | **Main 协作委派（Codex spawn+wait）**：narrative 增 `spawn_agent`/`wait_agent`/`list_agents`+`request_user_input`；`CollabRuntime` 落 SessionMeta；CLI 异步子轮+mailbox+流式前缀+pending 门闩；Goal 执行中互斥；子线程禁再委派/问用户 |
-| 2026-08-12 | **Drive 七项优化**：①`global_crafts_get` 支持 `variants` 局部读取 + 进程内卡缓存（库不瘦身）；②正文 gen/revise 后程序化铁律预检（`prose_precheck_fix_count`，未过先进预检改稿省 body_audit）；③正文 gen 注入上章末状态+人物状态；④边界清单黄灯（outline_fidelity/chapter_continuity/world_consistency）强制改稿；⑤细纲审计黄灯改向钉入正文 gen；⑥改稿轮审计报告 `condense_audit_report_for_revise` 只传定点；⑦lock_terms 排除通用名词 + get 未命中换卡 + event timestamp 禁 00:00 |
-| 2026-08-11 | **审计旗标跨域污染根治**：`ToolCallSummary` 增加 `tool` 字段保留真实工具名；`note_goal_audits_from_text` 按工具名分域、删除裸【审计】/【审计】+章/世界观+【审计】跨域猜域兜底（根因：worldbuild 内联审计红灯被误写为 outline 红灯 → 大纲写库门闩被假红灯反复拦截）；审计摘录/报告全文改按域各存一份（`GoalAuditMemos`），修补 nudge 与红灯去重收敛只读本域；写库门闩上下文加 `current_item_cap`、`goal_gate_judge` 模板区分本项/他项红灯（非本项红灯不拦截）；drive 审计报告提取按 `*_audit` 工具名过滤；`maybe_continue_goal` 加不可能态自愈（`outline_audit_done` 但库中无大纲章 → 清 outline 旗标重审；body 同理）；`/goal resume` 可自愈旧污染数据 |
-| 2026-08-10 | **大纲提示词·网文读者服务**：对照台 `model_compare_agent_user` 新增「网文读者服务」条件块（仅创作域 outline/drive/narrative/shuangdian/character/worldbuild：失得配平、爽点≥5且类型多元、每章情绪弧≥2次升降、反派输得起）+10 项必填输出结构清单+禁降级措辞；`outline_system` 增网文读者服务硬约束、O3 卷纲爽点+失得配平必做、O4 章纲 `emotion_arc`/`ending_hook`/`shuangdian` 改必填、硬规则13改「爽点必含」；`goal_nudge_outline` 明确五要素+失得配平 |
-| 2026-08-10 | **建设定数值模糊化+审计聚焦冲突**：worldbuild_system 新增【数值与留白】——默认模糊（无必要不引入计算数值），确需引入须可推演/全库自洽/术语统一；拟写入块补字段拼写核对与拆批防截断。审计 preamble（strict/minimal）与 worldbuild_audit 新增「待议不引申」——审计只查已写入内容的真实冲突错误，暂未明确/留白/TBD 只记待议不引申新内容新数值；goal_nudge_audit_fix 新增「暂未明确非修补对象」，禁止修补轮借机补造新设定/新公式 |
-| 2026-08-10 | **项目参考文档 reference/（html 支持）**：`reference_read` list/read 扩展支持 `.html`/`.htm`（自动去标签/去 script/style/head 块、解常见实体后供摘要与全文读取）；修复「reference 里放 html 时 list 返回 0 篇、模型读不到」的问题 |
-| 2026-08-10 | **项目参考文档 reference/**：`xujing init` 生成 `reference/`（README 说明，文档平铺目录下）；上下文注入目录清单（文件名+首行摘要，排除 README，Token 裁剪最末）；新增 `reference_read` tool（list 目录 / read 单篇全文，UTF-8→GBK，单篇 40k 字截断，仅纯文件名禁路径穿越）；接入 7 个创作型 Agent 与 Drive 各阶段（正文 gen/revise 允许核对参考文档，仍禁技法选型） |
-| 2026-08-09 | **模型对照 Typecho 展示插件**：Web「导出 JSON」+ `typecho/XujingCompare` 短代码展示；system+user、index 序、真实 model、单列紧凑、字号/明暗；**读者投票** 0.0–10.0（主显示均分，Cookie+IP 限频，`data/votes/`；**HMAC 日滚 token** 防伪，不用 Typecho protect/goBack）；展开长文 **JS fixed 吸顶条**（对齐默认头）；后台导入/增量合并/清投票/删单候选（同步清票）；钩子 `'\Widget\Base\Contents'::contentEx`；需 Typecho 1.2+/1.3.x |
-| 2026-08-09 | **正文上下文瘦身**：body/drive 正文生成的世界观设定从全量 200 条收敛为「本章章纲 `lore_refs` 引用条目；无引用为全库标题清单 + db_query 提示」；大纲正文阶段近端化（文档头+总纲+卷纲+当前章，`render_outline_full_block_near`）；Drive 正文 gen/revise 白名单放回仅 `db_query`（禁技法选型）；Drive 目标章号取 `current_chapter_no`，世界增量自此真正按章截断到开写前 |
-| 2026-08-09 | **Drive 采纳空转全修**：①`body: \|` 多行 literal 解析，正文内 `title:`/`---` 不再截断 body（根因「正文过短」）；②Drive 采纳由编排层 `split_prose_draft` 从【正文】草稿确定性注入 `chapter_body`；③`chapter_body` 写库失败禁止 `DriveStage::Done`/「已采纳入库」，计入 Goal 交付失败（≤2 后暂停）；④event/character_state 的 `scene_id` 中文名/`scene_name` 按名解析为 UUID，找不到落空，禁中文名当 FK；⑤无人值守黄灯不强制改稿（仅红灯自动改稿）；⑥fallback 每章只排 `drive.chapter` 去强制 `body.audit` |
-| 2026-08-09 | **Drive 五类问题修复**：①锁字契约（细纲 `lock_terms:` 块→运行时抽 `DriveRuntime.lock_terms`→正文/改稿 prompt 注入）；②`body_audit` 增 `beats_ref` 以细纲原文核锁字近义改写红灯；③已写章幂等（planner 跳过已提交章；手动 `/drive` 弹重写确认）；④细纲结构门闩（`validate_beats_draft`：缺【细纲】/编号 beats/`ending_hook` 判无效开改稿轮，审计非红但结构无效也强制改稿）；⑤`ReviseBeats` allowed_tools 收敛为仅 `db_query`（禁技法选型） |
-| 2026-08-08 | **Drive 审计闭环死循环修复**：审计轮 `last_audit` 优先取审计 tool 完整输出（含标准总评行）作灯色依据、复述回退；审计 nudge 强制复述保留总评行；drive 门闩无人值守走 LLM 代确认；正文修补轮用尽后仅文风红灯+无人值守默认采纳；`drive_*_audit_ok` 解析失败保守 false 不再误放行 |
-| 2026-08-08 | **审计自拟五维降权**：strict 档【自拟五维】改为附加观察（红项仅黄灯建议，不拉红总评）；红判只由清单 severity=red 决定；「疑点从红」改「证据从红」；body/worldbuild/outline/maintain/editor 五模板同步 |
-| 2026-08-08 | **审计修补循环收敛**：修补 prompt 增跨 entity 一致性+收敛自检；修补摘录保【矛盾定点】/清单红项/总评（替换 1800 字截断）；`db_query` 多关键词分词 OR 匹配；红灯签名跨轮重叠判 stalled 转用户介入（`/goal resume` 清除） |
-| 2026-08-08 | **审计修补防双源漂移+数值自洽**：修补写库 title/name 沿用原名、禁「（审计修补版）」后缀（upsert 按 entry_type+title/name 精确匹配，后缀新建双源条目）；数值/公式/区间改动须与全库引用处常量自洽；engine.rs 增防回归断言 |
-| 2026-08-06 | **`/gc vo` 卷纲全局技法**：domain=volume_outline 六类卡；仿 shuangdian 管线（装箱/切窗/pool 增量归并/分批同族并卡 6-10 张）；profile 采情绪模块卡字段；同步卷纲相关提示词（outline_system/shuangdian_system/goal_nudge_outline/extractor_outline_volume_chapter） |
-| 2026-08-05 | **Drive 默认写章**：`/write`/Goal 默认 `drive.chapter`；`DriveStage.allowed_tools` 运行时求交（正文无 tool）；细纲 gen 后默认审计、非红才正文；技法仅细纲阶段 |
-| 2026-08-05 | **细纲逆向保真 + 正文硬锁分层**：reverse outline_beats 扩 hard_rules/causal_chain/terms/tone_channels；技法 `information_fidelity`；body/drive「设定硬锁/情节软参考」；body_audit 增 outline_fidelity；对照台 free/body 保真一句 |
-| 2026-08-05 | **抗AI审计修复**：章首/章末腔归 ai_smell（免误阻断文风红采纳）；灯色解析去裸「红灯」、截断总评、取最后总评；比喻铁律对齐五段窗口；polish 读项目 deai |
-| 2026-08-05 | **精简 agent.md**：否决项+不变量+权威源指针；§8 历史流水迁至 `docs/agent-changelog.md`；补 ≥800 热点指针 |
-| 2026-08-04 | 大文件硬顶 1500 + TUI/Goal 再拆；Goal 审计全文落盘 |
-| 2026-08-04 | 大文件按逻辑拆分（repo/tui/routes/craft/goal…）；workspace 测试全绿 |
-| 2026-08-04 | Goal 审计死锁全面修复（minimal/铁律自检/定点修补/style-only 采纳等） |
-| 2026-08-03 | 文风优先级与抗AI：生成侧去完整 deai；全局技法升为首要写作参考 |
+行为变更只在 [docs/agent-changelog.md](docs/agent-changelog.md) **顶部加一行**；本文件只改被触及的不变量句，不在此维护长表。

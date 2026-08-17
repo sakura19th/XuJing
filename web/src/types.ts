@@ -179,9 +179,12 @@ export type GlobalEffectListItem = {
   slug: string;
   name: string;
   when_to_use: string;
-  prompt_block: string;
-  profile_json: string;
-  version: number;
+  /** 列表接口（catalog）不返回全文；详情再取 */
+  prompt_block?: string;
+  profile_json?: string;
+  version?: number;
+  variant_count?: number;
+  tone_fit?: string;
 };
 
 export type GlobalVariant = {

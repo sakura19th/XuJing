@@ -125,17 +125,9 @@ pub(super) async fn api_global_extract_start(
     let prefer_chapter = cfg.extractor.prefer_chapter_boundary;
     let window_tokens = cfg.extractor.clamped_window_tokens();
     let extractor_root = state.project_root.join(&cfg.extractor.dir);
-    let path = if PathBuf::from(&file).is_absolute() {
-        PathBuf::from(&file)
-    } else {
-        extractor_root.join(&file)
-    };
-    if !path.is_file() {
-        return Err(err_json(
-            StatusCode::BAD_REQUEST,
-            format!("找不到文件：{}", path.display()),
-        ));
-    }
+    // Web：只允许 extractor/ 下纯文件名，禁绝对路径与 ../ 穿越。
+    let path = xujing_craft::resolve_extractor_file(&extractor_root, &file, false)
+        .map_err(|e| err_json(StatusCode::BAD_REQUEST, e))?;
 
     let job_id = uuid::Uuid::new_v4().to_string();
     state

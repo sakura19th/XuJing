@@ -24,9 +24,8 @@ pub mod user_input;
 pub use audit_tool::{
     enrich_body_audit_args, extract_body_from_markers, extract_fix_draft, find_draft_chapter_text,
     normalize_audit_report, parse_commit_advice, parse_fix_routes, resolve_body_audit_chapter_no,
-    run_nested_audit, run_nested_audit_labeled, BodyAuditTool, DriveBeatsAuditTool,
-    DriveShotAuditTool, EditorAuditTool, FixRouteItem, MaintainAuditTool, OutlineAuditTool,
-    WorldbuildAuditTool,
+    run_nested_audit, run_nested_audit_labeled, BodyAuditTool, DriveBeatsAuditTool, EditorAuditTool,
+    FixRouteItem, MaintainAuditTool, OutlineAuditTool, WorldbuildAuditTool,
 };
 pub use agent_compare::{
     build_agent_compare_prompt, compare_mode_catalog, is_compare_agent, load_project_instructions,
@@ -35,16 +34,12 @@ pub use agent_compare::{
 pub use body_compare::{build_body_compare_prompt, BodyCompareError, BodyComparePrompt};
 pub use compact::{estimate_transcript_tokens, Compactor, LlmCompactor};
 pub use drive::{
-    condense_audit_report_for_revise, decide_shot_next, extract_beats_draft, extract_effect_draft,
-    extract_lock_terms, extract_prose_draft, extract_shot_body_plain, parse_drive_beat_summaries,
-    parse_drive_ending_hook, parse_drive_title, render_drive_accept,
-    render_drive_beats_audit_revise, render_drive_beats_gen, render_drive_beats_revise,
-    render_drive_clarify, render_drive_clarify_continue, render_drive_prose_audit_revise,
-    render_drive_prose_gen, render_drive_prose_precheck_revise, render_drive_prose_revise,
-    render_drive_prose_shot_audit_revise, render_drive_prose_shot_gen,
-    render_drive_prose_shot_precheck_revise, render_lock_terms_block, render_shot_audit_digest,
-    resolve_stitch_title, shot_handoff_tail, split_beat_pe, split_prose_draft,
-    stitch_shot_bodies_to_prose_draft, validate_beats_draft, ShotNextAction,
+    condense_audit_report_for_revise, extract_beats_draft, extract_effect_draft, extract_lock_terms,
+    extract_prose_draft, parse_drive_beat_summaries, parse_drive_ending_hook, parse_drive_title,
+    render_drive_accept, render_drive_beats_audit_revise, render_drive_beats_gen,
+    render_drive_beats_revise, render_drive_clarify, render_drive_clarify_continue,
+    render_drive_prose_audit_revise, render_drive_prose_gen, render_drive_prose_precheck_revise,
+    render_drive_prose_revise, render_lock_terms_block, split_prose_draft, validate_beats_draft,
 };
 pub use config::AgentConfig;
 pub use earth_name::{

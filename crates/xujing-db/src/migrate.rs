@@ -946,6 +946,20 @@ CREATE TABLE IF NOT EXISTS {name} (
         current = 18;
     }
 
+    // v19: character_states 按角色查最新状态索引（assemble 热路径）
+    if current < 19 {
+        conn.execute_batch(
+            "CREATE INDEX IF NOT EXISTS idx_character_states_character_seq
+             ON character_states(character_id, seq_no DESC);",
+        )
+        .map_err(|e| DbError::Migrate(e.to_string()))?;
+        conn.execute(
+            "INSERT OR IGNORE INTO schema_migrations (version) VALUES (19)",
+            [],
+        )?;
+        current = 19;
+    }
+
     let _ = current;
     Ok(())
 }
@@ -1078,5 +1092,21 @@ mod tests {
         assert_eq!(col_count("characters", "voice_samples"), 1);
         assert_eq!(col_count("scenes", "atmosphere"), 1);
         assert_eq!(col_count("scenes", "time"), 1);
+    }
+
+    #[test]
+    fn migrate_v19_adds_character_states_index() {
+        let dir = tempdir().unwrap();
+        let path = dir.path().join("test.db");
+        let conn = open_db(&path).unwrap();
+        let n: i32 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM sqlite_master WHERE type='index'
+                 AND name='idx_character_states_character_seq'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(n, 1);
     }
 }

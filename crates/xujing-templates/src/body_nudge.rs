@@ -37,7 +37,7 @@ fn render_body_revise_nudge_inner() -> Result<String, TemplateError> {
     let Some(dir) = resolve_templates_dir() else {
         return Err(TemplateError::NotFound("templates".into()));
     };
-    let eng = TemplateEngine::from_dir(&dir)?;
+    let eng = TemplateEngine::from_dir_cached(&dir)?;
     eng.render("body_revise_nudge.jinja", &json!({}))
 }
 

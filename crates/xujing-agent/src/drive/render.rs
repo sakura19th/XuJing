@@ -25,7 +25,7 @@ fn templates_dir(project_root: &Path) -> PathBuf {
 }
 
 fn render_named(project_root: &Path, name: &str, ctx: &serde_json::Value, fallback: String) -> String {
-    if let Ok(eng) = TemplateEngine::from_dir(&templates_dir(project_root)) {
+    if let Ok(eng) = TemplateEngine::from_dir_cached(&templates_dir(project_root)) {
         if let Ok(s) = eng.render(name, ctx) {
             let t = s.trim();
             if !t.is_empty() {
@@ -398,132 +398,6 @@ pub fn render_drive_prose_gen(
         fallback.push_str(&format!("\n章末 hook：{}", ending_hook.trim()));
     }
     render_named(project_root, "drive_prose_gen.jinja", &ctx, fallback)
-}
-
-// —— 以下 shot_* 渲染属旧按拍分镜编排（2026-08-16 起整章一次生成，CLI 编排已无调用方）。
-// 保留以便回滚按拍模式；模板 drive_prose_shot_*.jinja 同步保留。
-
-/// 按拍生成正文（一镜）。
-pub fn render_drive_prose_shot_gen(
-    project_root: &Path,
-    chapter_no: i64,
-    shot_index: u32,
-    shot_total: u32,
-    brief: &str,
-    beat_summary: &str,
-    pe_structure: &str,
-    ending_hook: &str,
-    lock_terms: &[String],
-    prev_handoff: &str,
-    prev_chapter_state: &str,
-    yellow_hints: &str,
-    is_first: bool,
-    is_last: bool,
-) -> String {
-    let style_excerpt = xujing_templates::style_reference_excerpt(
-        Some(project_root),
-        xujing_templates::STYLE_REFERENCE_EXCERPT_CHARS,
-    );
-    let ctx = json!({
-        "chapter_no": chapter_no,
-        "shot_index": shot_index,
-        "shot_total": shot_total,
-        "brief": brief,
-        "beat_summary": beat_summary,
-        "pe_structure": pe_structure,
-        "ending_hook": ending_hook,
-        "lock_terms_block": render_lock_terms_block(lock_terms),
-        "prev_handoff": prev_handoff,
-        "prev_chapter_state": prev_chapter_state,
-        "yellow_hints": yellow_hints,
-        "is_first": is_first,
-        "is_last": is_last,
-        "style_excerpt": style_excerpt,
-    });
-    let mut fallback = format!(
-        "【drive · 第{chapter_no}章 · 第{shot_index}/{shot_total}拍正文】\n要求：{brief}\n本拍：{beat_summary}\n{}只写本拍 400～800 字；输出【正文】。禁止拟写入；禁止写其它拍。",
-        lock_terms_fallback(lock_terms),
-    );
-    if !prev_handoff.trim().is_empty() {
-        fallback.push_str(&format!("\n上拍末句（须承接）：\n{}", prev_handoff.trim()));
-    }
-    if is_last && !ending_hook.trim().is_empty() {
-        fallback.push_str(&format!("\n章末 hook：{}", ending_hook.trim()));
-    }
-    render_named(project_root, "drive_prose_shot_gen.jinja", &ctx, fallback)
-}
-
-/// 按拍：铁律预检改稿。
-pub fn render_drive_prose_shot_precheck_revise(
-    project_root: &Path,
-    chapter_no: i64,
-    shot_index: u32,
-    shot_total: u32,
-    iron_scan_block: &str,
-    shot_body: &str,
-    lock_terms: &[String],
-) -> String {
-    let style_excerpt = xujing_templates::style_reference_excerpt(
-        Some(project_root),
-        xujing_templates::STYLE_REFERENCE_EXCERPT_CHARS,
-    );
-    let ctx = json!({
-        "chapter_no": chapter_no,
-        "shot_index": shot_index,
-        "shot_total": shot_total,
-        "iron_scan_block": iron_scan_block,
-        "shot_body": shot_body,
-        "lock_terms_block": render_lock_terms_block(lock_terms),
-        "style_excerpt": style_excerpt,
-    });
-    render_named(
-        project_root,
-        "drive_prose_shot_precheck_revise.jinja",
-        &ctx,
-        format!(
-            "【drive · 第{chapter_no}章第{shot_index}/{shot_total}拍 · 铁律预检改稿】\n{iron_scan_block}\n本拍原稿：\n{shot_body}\n{}只改正拍；输出【修改】+【正文】（仅本拍）。禁止拟写入。",
-            lock_terms_fallback(lock_terms),
-        ),
-    )
-}
-
-/// 按拍：按镜级审计改稿。
-pub fn render_drive_prose_shot_audit_revise(
-    project_root: &Path,
-    chapter_no: i64,
-    shot_index: u32,
-    shot_total: u32,
-    audit_report: &str,
-    shot_body: &str,
-    beat_summary: &str,
-    lock_terms: &[String],
-    prev_handoff: &str,
-) -> String {
-    let condensed = condense_audit_report_for_revise(audit_report);
-    let style_excerpt = xujing_templates::style_reference_excerpt(
-        Some(project_root),
-        xujing_templates::STYLE_REFERENCE_EXCERPT_CHARS,
-    );
-    let ctx = json!({
-        "chapter_no": chapter_no,
-        "shot_index": shot_index,
-        "shot_total": shot_total,
-        "audit_report": condensed,
-        "shot_body": shot_body,
-        "beat_summary": beat_summary,
-        "lock_terms_block": render_lock_terms_block(lock_terms),
-        "prev_handoff": prev_handoff,
-        "style_excerpt": style_excerpt,
-    });
-    render_named(
-        project_root,
-        "drive_prose_shot_audit_revise.jinja",
-        &ctx,
-        format!(
-            "【drive · 第{chapter_no}章第{shot_index}/{shot_total}拍 · 按审计改稿】\n本拍：{beat_summary}\n审计：\n{condensed}\n原稿：\n{shot_body}\n{}只改正拍；输出【修改】+【正文】。禁止拟写入；勿再调审计。",
-            lock_terms_fallback(lock_terms),
-        ),
-    )
 }
 
 #[cfg(test)]

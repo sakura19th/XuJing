@@ -13,7 +13,7 @@
 ## 能做什么
 
 - **从零开书**：新建项目 → 建设定 → 大纲 → 按章写正文，状态可查询、可追溯。
-- **默认写章闭环（Drive）**：效果确认 → 细纲 → 审细纲 → 按拍写正文并镜级审 → 拼章再审 → 你确认后才入库。
+- **默认写章闭环（Drive）**：效果确认 → 细纲 → 审细纲 → **整章一次写正文** → 铁律预检 → **`body_audit`(full) 整章审** → 你确认后才入库。
 - **目标编排（Goal）**：说一句「写完前三章」，主线程拆任务、派给各专责 Agent，关键步骤用卡片请你确认；也可用 `/goal-auto` 让模型代确认（不是静默全自动）。
 - **结对导演**：主线程负责澄清和委派，不亲自写正文；建设定、大纲、人物、爽点、润色、库维护各有专责。
 - **学别人怎么写**：把参考小说放进 `extractor/`，提取文风/大纲/人物手法等到项目库或本机全局技法库，之后生成会按需选用。
@@ -156,7 +156,9 @@ xujing serve --project ./my-novel
 | 指令 | 作用 |
 |------|------|
 | `/agent …` | 切换线程：`main` / `worldbuild` / `outline` / `body` / `drive` / `character` / `shuangdian` / `polish` / `maintain` / `editor` |
-| `/write <章号> [要求]` | **默认写章**：Drive 先确认效果→细纲→分拍正文→审计→待你采纳 |
+| `/write <章号> [要求]` | **默认写章**：Drive 先确认效果→细纲→整章一次正文→整章审计→待你采纳 |
+| `/style-sample` | 开篇锚样定调；满意后 `save` 写入 `style_reference.txt` |
+| `/new` | 新开会话 |
 | `/goal` `/goal-auto` | 跨域目标；后者由模型代确认卡片 |
 | `/extract` | 从项目 `extractor/` 提取 **本项目** 技法或逆向蓝本 |
 | `/gc` | 提取到本机 **全局技法库**（跨项目，不进 `world.db`） |
@@ -203,7 +205,7 @@ xujing serve --project ./my-novel
 
 可浏览世界库、全局技法，并在 **CLI 未占用** 时编辑白名单表（单行、二次确认、有审计日志）。改前端请见 [`web/README.md`](web/README.md)。模型对照结果可导出 JSON，用 Typecho 插件展示，见 [`typecho/XujingCompare/README.md`](typecho/XujingCompare/README.md)。
 
-请勿把 Web 直接暴露到公网：默认只绑本机，且配置页能接触模型设置。
+请勿把 Web 直接暴露到公网：默认只绑本机，且配置页能接触模型设置。全局技法提取只读项目 `extractor/` 下的**纯文件名**（禁止绝对路径与 `../`）。
 
 ## 无头执行（供 DSH 等外部编排）
 
@@ -212,7 +214,7 @@ xujing exec --project ./my-novel --message "/goal-auto 完成建设定并写完�
 xujing exec --project ./my-novel --message "写第 3 章，都市爽文，主角绝境反击"
 ```
 
-`exec` 与 `run` 共用同一套 Drive/Goal/审计闭环，但**不进入 TUI**：跑完一条指令/目标后落库 `world.db` 并退出。`--message` 传 `/goal-auto <目标>` 时按无人值守（LLM 代确认）执行；传普通文本则跑单轮。可选 `--session <id>` 恢复会话、`--auto-confirm false`、`--max-turns <n>`、`--out <result.json>` 写机器可读结果。退出码 0 表示成功落库；审计红灯循环/卡死会非 0 退出并在报告里说明，绝不静默放行。它是 DSH 插件 `dsh-xujing`（见 `dsh-plugin/`）指挥虚静自动写作的接缝。
+`exec` 与 `run` 共用同一套 Drive/Goal/审计闭环，但**不进入 TUI**：跑完一条指令/目标后落库 `world.db` 并退出。`--message` 传 `/goal-auto <目标>` 时按无人值守（LLM 代确认）执行；传普通文本则跑单轮。可选 `--session <id>` 恢复会话、`--auto-confirm false`、`--gate auto|dsh`（`dsh` 把门闩写到 `.xujing/gate.json` 供外部编排点选，详见 [`dsh-plugin/README.md`](dsh-plugin/README.md)）、`--max-turns <n>`、`--out <result.json>` 写机器可读结果。退出码 0 表示成功落库；审计红灯循环/卡死会非 0 退出并在报告里说明，绝不静默放行。它是 DSH 插件 `dsh-xujing`（见 `dsh-plugin/`）指挥虚静自动写作的接缝。
 
 ## 从源码开发
 

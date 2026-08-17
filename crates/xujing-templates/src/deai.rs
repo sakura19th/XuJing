@@ -201,7 +201,7 @@ fn render_deai_block_inner(project_root: Option<&Path>) -> Result<String, Templa
     let Some(dir) = resolve_templates_dir() else {
         return Err(TemplateError::NotFound("templates".into()));
     };
-    let eng = TemplateEngine::from_dir(&dir)?;
+    let eng = TemplateEngine::from_dir_cached(&dir)?;
     eng.render("body_deai.jinja", &rules.to_template_ctx())
 }
 

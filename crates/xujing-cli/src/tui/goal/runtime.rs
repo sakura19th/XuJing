@@ -158,12 +158,6 @@ pub(crate) fn goal_unattended(params: &RunParams) -> bool {
     goal_active(params) && matches!(goal_confirm_of(params), GoalConfirm::Unattended)
 }
 
-/// Goal 交互档：全部门闩弹卡片。
-#[allow(dead_code)]
-pub(crate) fn goal_assist(params: &RunParams) -> bool {
-    goal_active(params) && matches!(goal_confirm_of(params), GoalConfirm::Assist)
-}
-
 pub(crate) fn pause_active_goal(params: &mut RunParams, lines: &mut Vec<ChatLine>, reason: &str) {
     if let Some(g) = params.session_meta.goal.as_mut() {
         g.status = GoalStatus::Paused;

@@ -26,7 +26,7 @@ use tracing_subscriber::EnvFilter;
 use xujing_agent::{
     AgentConfig, AgentRegistry, BodyAgentFactory, BodyAuditTool, CharacterAgentFactory,
     CraftLookupTool, DbQueryTool, DbWriteTool, DriveAgentFactory, DriveBeatsAuditTool,
-    DriveShotAuditTool, EditorAgentFactory, EditorAuditTool, GenerateEarthNameTool, GetGoalTool,
+    EditorAgentFactory, EditorAuditTool, GenerateEarthNameTool, GetGoalTool,
     GlobalCraftsGetTool, GlobalCraftsListTool, LoreLookupAgent, MaintainAgentFactory,
     MaintainAuditTool, McpRegistry, NarrativeAgentFactory, NoopMcpBridge, OutlineAgentFactory,
     OutlineAuditTool, OutlineProgressTool, PolishAgentFactory, ListAgentsTool, PolishChapterTool,
@@ -82,7 +82,7 @@ enum Commands {
         #[arg(long)]
         session: Option<String>,
     },
-    /// 启动只读 Web 查看（默认 127.0.0.1:7878）
+    /// 启动 Web 浏览（默认 127.0.0.1:7878；空闲时可写白名单表）
     Serve {
         #[arg(long, default_value = "7878")]
         port: u16,
@@ -168,6 +168,18 @@ async fn main() -> Result<()> {
             let addr: SocketAddr = format!("{host}:{port}")
                 .parse()
                 .context("invalid host:port")?;
+            let is_loopback = matches!(
+                addr.ip(),
+                std::net::IpAddr::V4(v4) if v4.is_loopback()
+            ) || matches!(
+                addr.ip(),
+                std::net::IpAddr::V6(v6) if v6.is_loopback()
+            );
+            if !is_loopback {
+                eprintln!(
+                    "警告：Web 绑定非本机地址 {addr}。请勿暴露到公网：API 无鉴权，配置页可接触模型设置，提取只读项目 extractor/ 下文件名。"
+                );
+            }
             println!("虚静 Web：http://{addr} （Ctrl+C 退出）");
             xujing_web::serve(&project_root, addr).await
         }
@@ -471,12 +483,6 @@ fn build_run_params(p: SessionPrelude) -> Result<tui::RunParams> {
         project_id.clone(),
         project_root.clone(),
         llm_setup::shared_handle_for(&llm, "drive_beats_audit", &mut provider_cache)?,
-    )));
-    tools.register(Arc::new(DriveShotAuditTool::new(
-        project_root.clone(),
-        conn.clone(),
-        project_id.clone(),
-        llm_setup::shared_handle_for(&llm, "drive_shot_audit", &mut provider_cache)?,
     )));
     tools.register(Arc::new(OutlineAuditTool::new(
         conn.clone(),

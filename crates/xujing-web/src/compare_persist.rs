@@ -27,8 +27,11 @@ pub fn compare_runs_dir(xujing_dir: &Path) -> PathBuf {
     xujing_dir.join("compare_runs")
 }
 
-fn run_path(xujing_dir: &Path, id: &str) -> PathBuf {
-    compare_runs_dir(xujing_dir).join(format!("{id}.json"))
+fn run_path(xujing_dir: &Path, id: &str) -> Result<PathBuf, String> {
+    if !xujing_core::is_safe_path_id(id) {
+        return Err("非法对照快照 id：须为 UUID 形态（仅 0-9a-f 与 -）".into());
+    }
+    Ok(compare_runs_dir(xujing_dir).join(format!("{id}.json")))
 }
 
 fn now_millis() -> String {
@@ -91,14 +94,14 @@ pub fn save_run(xujing_dir: &Path, snap: &CompareRunSnapshot) -> Result<(), Stri
     if to_save.created_at.is_empty() {
         to_save.created_at = now_millis();
     }
-    let path = run_path(xujing_dir, &to_save.id);
+    let path = run_path(xujing_dir, &to_save.id)?;
     let json = serde_json::to_string_pretty(&to_save).map_err(|e| format!("序列化对照快照失败: {e}"))?;
     fs::write(&path, json).map_err(|e| format!("写入对照快照失败: {e}"))?;
     Ok(())
 }
 
 pub fn load_run(xujing_dir: &Path, id: &str) -> Result<Option<CompareRunSnapshot>, String> {
-    let path = run_path(xujing_dir, id);
+    let path = run_path(xujing_dir, id)?;
     if !path.exists() {
         return Ok(None);
     }
@@ -195,26 +198,39 @@ mod tests {
         let xujing = dir.path().join(".xujing");
         fs::create_dir_all(&xujing).unwrap();
 
-        let s1 = sample_snap("run-old", "1000");
-        let s2 = sample_snap("run-new", "2000");
+        let s1 = sample_snap("aaaaaaaa-bbbb-cccc-dddd-000000000001", "1000");
+        let s2 = sample_snap("aaaaaaaa-bbbb-cccc-dddd-000000000002", "2000");
         save_run(&xujing, &s1).unwrap();
         save_run(&xujing, &s2).unwrap();
 
         let list = list_runs(&xujing).unwrap();
         assert_eq!(list.len(), 2);
-        assert_eq!(list[0].id, "run-new");
-        assert_eq!(list[1].id, "run-old");
+        assert_eq!(list[0].id, "aaaaaaaa-bbbb-cccc-dddd-000000000002");
+        assert_eq!(list[1].id, "aaaaaaaa-bbbb-cccc-dddd-000000000001");
         assert_eq!(list[0].mode, "body");
         assert_eq!(list[0].chapter_no, Some(3));
         assert_eq!(list[0].best_profile.as_deref(), Some("a"));
         assert!(!list[0].preview.is_empty());
         assert!(list[0].preview.chars().count() <= PREVIEW_MAX_CHARS + 1);
 
-        let loaded = load_run(&xujing, "run-new").unwrap().unwrap();
-        assert_eq!(loaded.id, "run-new");
+        let loaded = load_run(&xujing, "aaaaaaaa-bbbb-cccc-dddd-000000000002")
+            .unwrap()
+            .unwrap();
+        assert_eq!(loaded.id, "aaaaaaaa-bbbb-cccc-dddd-000000000002");
         assert_eq!(loaded.verdict, "A 更好");
         assert_eq!(loaded.candidates.len(), 2);
         assert_eq!(loaded.best_index, Some(0));
+    }
+
+    #[test]
+    fn reject_path_traversal_id() {
+        let dir = tempdir().unwrap();
+        let xujing = dir.path().join(".xujing");
+        fs::create_dir_all(&xujing).unwrap();
+        match load_run(&xujing, "../etc/passwd") {
+            Err(err) => assert!(err.contains("非法"), "{err}"),
+            Ok(_) => panic!("expected path traversal id to fail"),
+        }
     }
 
     #[test]
@@ -222,7 +238,9 @@ mod tests {
         let dir = tempdir().unwrap();
         let xujing = dir.path().join(".xujing");
         fs::create_dir_all(&xujing).unwrap();
-        assert!(load_run(&xujing, "nope").unwrap().is_none());
+        assert!(load_run(&xujing, "aaaaaaaa-bbbb-cccc-dddd-ffffffffffff")
+            .unwrap()
+            .is_none());
         assert!(list_runs(&xujing).unwrap().is_empty());
     }
 }

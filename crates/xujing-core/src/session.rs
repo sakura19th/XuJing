@@ -22,6 +22,26 @@ pub enum SessionError {
     Message(String),
 }
 
+/// 会话 / 对照快照 id 仅允许 UUID 形态（`[0-9a-f-]+`，长度有界），防止路径穿越。
+pub fn is_safe_path_id(id: &str) -> bool {
+    let id = id.trim();
+    !id.is_empty()
+        && id.len() <= 64
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_hexdigit() || b == b'-')
+}
+
+fn require_safe_path_id(id: &str) -> Result<(), SessionError> {
+    if is_safe_path_id(id) {
+        Ok(())
+    } else {
+        Err(SessionError::Message(format!(
+            "非法会话 id：须为 UUID 形态（仅 0-9a-f 与 -）"
+        )))
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "snake_case")]
 pub enum TranscriptKind {
@@ -275,6 +295,7 @@ impl JsonlSessionStore {
     }
 
     fn read_events(&self, id: &str) -> Result<Vec<TranscriptEvent>, SessionError> {
+        require_safe_path_id(id)?;
         let path = self.jsonl_path(id);
         let mut events = Vec::new();
         if !path.exists() {
@@ -309,6 +330,7 @@ impl JsonlSessionStore {
     /// 轻量读取：仅解析 JSON meta + 从文件 mtime 填充时间戳，不触发 events 回填写盘。
     /// 用于 `list()` 避免对每个会话做全文件解析 + 磁盘写入。
     fn read_meta_quick(&self, id: &str) -> Result<SessionMeta, SessionError> {
+        require_safe_path_id(id)?;
         let path = self.meta_path(id);
         if !path.exists() {
             return Err(SessionError::NotFound(id.to_string()));
@@ -428,6 +450,7 @@ impl SessionStore for JsonlSessionStore {
     }
 
     fn delete(&self, session_id: &str) -> Result<(), SessionError> {
+        require_safe_path_id(session_id)?;
         let meta = self.meta_path(session_id);
         let jsonl = self.jsonl_path(session_id);
         if meta.exists() {
@@ -502,6 +525,7 @@ impl SessionStore for JsonlSessionStore {
         events: &[TranscriptEvent],
         meta: &SessionMeta,
     ) -> Result<(), SessionError> {
+        require_safe_path_id(session_id)?;
         let path = self.jsonl_path(session_id);
         let mut f = File::create(&path)?;
         for e in events {
@@ -801,5 +825,19 @@ mod tests {
             )
             .unwrap();
         assert!(session_has_substance(&store, &m.id));
+    }
+
+    #[test]
+    fn reject_unsafe_session_id() {
+        assert!(is_safe_path_id("aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"));
+        assert!(!is_safe_path_id("../etc/passwd"));
+        assert!(!is_safe_path_id("foo/bar"));
+        let dir = tempdir().unwrap();
+        let store = JsonlSessionStore::new(dir.path()).unwrap();
+        let err = store.load("../etc/passwd").unwrap_err();
+        assert!(
+            matches!(err, SessionError::Message(_)) || matches!(err, SessionError::NotFound(_)),
+            "{err}"
+        );
     }
 }

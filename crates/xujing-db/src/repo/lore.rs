@@ -107,6 +107,26 @@ impl<'a> ProjectRepo<'a> {
         }
     }
 
+    /// 仅 id/type/title（不含 content），供正文阶段标题清单注入，避免整库读正文。
+    pub fn list_lore_entry_titles(
+        &self,
+        project_id: &str,
+        limit: usize,
+    ) -> Result<Vec<(String, String, String)>, DbError> {
+        let mut stmt = self.conn.prepare(
+            "SELECT id, entry_type, title FROM lore_entries
+             WHERE project_id = ?1 ORDER BY updated_at DESC LIMIT ?2",
+        )?;
+        let rows = stmt.query_map(rusqlite::params![project_id, limit as i64], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, String>(2)?,
+            ))
+        })?;
+        Ok(rows.filter_map(|r| r.ok()).collect())
+    }
+
 
     /// 按 id 列表查设定条目，返回顺序与传入 ids 一致；缺失 id 跳过。
     /// IN 查询不保序，此处按 ids 重排（正文生成按章引用注入用）。

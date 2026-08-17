@@ -66,7 +66,7 @@ pub fn render_goal_item_task_brief(
         "is_audit": is_audit,
         "is_revision": is_revision,
     });
-    if let Ok(eng) = TemplateEngine::from_dir(&templates_dir(project_root)) {
+    if let Ok(eng) = TemplateEngine::from_dir_cached(&templates_dir(project_root)) {
         if let Ok(s) = eng.render("goal_item_task.jinja", &ctx) {
             let t = s.trim();
             if !t.is_empty() {
@@ -113,7 +113,7 @@ pub fn render_domain_nudge(
         NudgeDomain::Drive => "goal_nudge_drive.jinja",
         NudgeDomain::Maintain => "goal_nudge_maintain.jinja",
     };
-    if let Ok(eng) = TemplateEngine::from_dir(&templates_dir(project_root)) {
+    if let Ok(eng) = TemplateEngine::from_dir_cached(&templates_dir(project_root)) {
         if let Ok(s) = eng.render(template, &ctx) {
             return s;
         }
@@ -162,7 +162,7 @@ pub fn render_audit_fix_nudge(
         "audit_mode": if audit_mode == "minimal" { "minimal" } else { "strict" },
         "current_body": current_body_block,
     });
-    if let Ok(eng) = TemplateEngine::from_dir(&templates_dir(project_root)) {
+    if let Ok(eng) = TemplateEngine::from_dir_cached(&templates_dir(project_root)) {
         if let Ok(s) = eng.render("goal_nudge_audit_fix.jinja", &ctx) {
             let t = s.trim();
             if !t.is_empty() {
@@ -232,7 +232,7 @@ pub fn render_continuation_nudge(project_root: &Path, goal: &ThreadGoal) -> Stri
         "body_chapter_limit": goal.body_chapter_limit_label(),
         "status": goal.status.as_str(),
     });
-    if let Ok(eng) = TemplateEngine::from_dir(&templates_dir(project_root)) {
+    if let Ok(eng) = TemplateEngine::from_dir_cached(&templates_dir(project_root)) {
         if let Ok(s) = eng.render("goal_continuation.jinja", &ctx) {
             return s;
         }
@@ -267,7 +267,7 @@ pub fn render_goal_plan_prompt(
         "max_items": max_items,
         "capability_list": capability_list_csv(),
     });
-    if let Ok(eng) = TemplateEngine::from_dir(&templates_dir(project_root)) {
+    if let Ok(eng) = TemplateEngine::from_dir_cached(&templates_dir(project_root)) {
         if let Ok(s) = eng.render("goal_plan.jinja", &ctx) {
             return s;
         }
@@ -295,7 +295,7 @@ pub fn render_goal_verify_prompt(
         "max_items": max_items,
         "capability_list": caps,
     });
-    if let Ok(eng) = TemplateEngine::from_dir(&templates_dir(project_root)) {
+    if let Ok(eng) = TemplateEngine::from_dir_cached(&templates_dir(project_root)) {
         if let Ok(s) = eng.render("goal_verify.jinja", &ctx) {
             return s;
         }
@@ -343,7 +343,7 @@ pub fn render_goal_item_done_prompt(
         "goal_confirm_unattended": matches!(goal.confirm, xujing_core::GoalConfirm::Unattended),
         "is_audit_item": item.capability.contains("audit"),
     });
-    if let Ok(eng) = TemplateEngine::from_dir(&templates_dir(project_root)) {
+    if let Ok(eng) = TemplateEngine::from_dir_cached(&templates_dir(project_root)) {
         if let Ok(s) = eng.render("goal_item_done.jinja", &ctx) {
             return s;
         }
@@ -395,7 +395,7 @@ pub fn render_goal_gate_prompt(
         "options": options,
         "context_summary": context_summary,
     });
-    if let Ok(eng) = TemplateEngine::from_dir(&templates_dir(project_root)) {
+    if let Ok(eng) = TemplateEngine::from_dir_cached(&templates_dir(project_root)) {
         if let Ok(s) = eng.render("goal_gate_judge.jinja", &ctx) {
             return s;
         }

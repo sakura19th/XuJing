@@ -1,5 +1,6 @@
 //! 角色 CRUD 与状态。
 use super::*;
+use std::collections::HashMap;
 
 impl<'a> ProjectRepo<'a> {
 
@@ -214,45 +215,76 @@ impl<'a> ProjectRepo<'a> {
         before_chapter_no: Option<i64>,
     ) -> Result<Vec<CharacterWithState>, DbError> {
         let chars = self.list_characters(project_id)?;
-        let mut out = Vec::new();
-        for c in chars {
-            let (state, scene_id, label, source_chapter_no) = if let Some(before) = before_chapter_no {
-                self.conn
-                    .query_row(
-                        "SELECT current_state, scene_id, COALESCE(label,''), source_chapter_no
-                         FROM character_states WHERE character_id = ?1
-                           AND (source_chapter_no IS NULL OR source_chapter_no = 0
-                                OR source_chapter_no < ?2)
-                         ORDER BY seq_no DESC, updated_at DESC LIMIT 1",
-                        rusqlite::params![&c.id, before],
-                        |row| {
-                            Ok((
-                                row.get::<_, String>(0)?,
-                                row.get::<_, Option<String>>(1)?,
-                                row.get::<_, String>(2)?,
-                                row.get::<_, Option<i64>>(3)?,
-                            ))
-                        },
-                    )
-                    .unwrap_or_else(|_| (String::new(), None, String::new(), None))
+        if chars.is_empty() {
+            return Ok(Vec::new());
+        }
+
+        // 一次拉出每个角色最新状态，避免 N+1。
+        let mut state_by_char: HashMap<String, (String, Option<String>, String, Option<i64>)> =
+            HashMap::new();
+        let sql = if before_chapter_no.is_some() {
+            "SELECT cs.character_id, cs.current_state, cs.scene_id, COALESCE(cs.label,''), cs.source_chapter_no
+             FROM character_states cs
+             INNER JOIN (
+               SELECT character_id, MAX(seq_no) AS mx
+               FROM character_states
+               WHERE character_id IN (
+                 SELECT id FROM characters WHERE project_id = ?1
+               )
+                 AND (source_chapter_no IS NULL OR source_chapter_no = 0
+                      OR source_chapter_no < ?2)
+               GROUP BY character_id
+             ) t ON cs.character_id = t.character_id AND cs.seq_no = t.mx"
+        } else {
+            "SELECT cs.character_id, cs.current_state, cs.scene_id, COALESCE(cs.label,''), cs.source_chapter_no
+             FROM character_states cs
+             INNER JOIN (
+               SELECT character_id, MAX(seq_no) AS mx
+               FROM character_states
+               WHERE character_id IN (
+                 SELECT id FROM characters WHERE project_id = ?1
+               )
+               GROUP BY character_id
+             ) t ON cs.character_id = t.character_id AND cs.seq_no = t.mx"
+        };
+        {
+            let mut stmt = self.conn.prepare(sql)?;
+            if let Some(before) = before_chapter_no {
+                let mapped = stmt.query_map(rusqlite::params![project_id, before], |row| {
+                    Ok((
+                        row.get::<_, String>(0)?,
+                        row.get::<_, String>(1)?,
+                        row.get::<_, Option<String>>(2)?,
+                        row.get::<_, String>(3)?,
+                        row.get::<_, Option<i64>>(4)?,
+                    ))
+                })?;
+                for row in mapped {
+                    let (cid, state, scene_id, label, src) = row?;
+                    state_by_char.insert(cid, (state, scene_id, label, src));
+                }
             } else {
-                self.conn
-                    .query_row(
-                        "SELECT current_state, scene_id, COALESCE(label,''), source_chapter_no
-                         FROM character_states WHERE character_id = ?1
-                         ORDER BY seq_no DESC, updated_at DESC LIMIT 1",
-                        [&c.id],
-                        |row| {
-                            Ok((
-                                row.get::<_, String>(0)?,
-                                row.get::<_, Option<String>>(1)?,
-                                row.get::<_, String>(2)?,
-                                row.get::<_, Option<i64>>(3)?,
-                            ))
-                        },
-                    )
-                    .unwrap_or_else(|_| (String::new(), None, String::new(), None))
-            };
+                let mapped = stmt.query_map([project_id], |row| {
+                    Ok((
+                        row.get::<_, String>(0)?,
+                        row.get::<_, String>(1)?,
+                        row.get::<_, Option<String>>(2)?,
+                        row.get::<_, String>(3)?,
+                        row.get::<_, Option<i64>>(4)?,
+                    ))
+                })?;
+                for row in mapped {
+                    let (cid, state, scene_id, label, src) = row?;
+                    state_by_char.insert(cid, (state, scene_id, label, src));
+                }
+            }
+        }
+
+        let mut out = Vec::with_capacity(chars.len());
+        for c in chars {
+            let (state, scene_id, label, source_chapter_no) = state_by_char
+                .remove(&c.id)
+                .unwrap_or_else(|| (String::new(), None, String::new(), None));
             out.push(CharacterWithState {
                 character: c,
                 current_state: state,

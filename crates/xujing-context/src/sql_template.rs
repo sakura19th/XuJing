@@ -253,11 +253,6 @@ impl ContextAssembler for SqlTemplateAssembler {
             }
         };
 
-        let lore = repo
-            .list_lore_entries(project_id, None, 200)
-            .map_err(|e| ContextError::Message(e.to_string()))?;
-        // 正文生成（body/drive）：仅注入本章章纲 lore_refs 挂钩的条目内容；
-        // 无引用/无章纲时注入全库条目标题清单 + db_query 提示（收敛上下文体积）。
         let lore_block = if req.agent_id == "body" || req.agent_id == "drive" {
             let ref_ids = resolve_chapter_lore_ref_ids(&repo, project_id, target_chapter_no);
             let referenced: Vec<LoreEntry> = match &ref_ids {
@@ -272,28 +267,52 @@ impl ContextAssembler for SqlTemplateAssembler {
                 // 首章（从零开书）无 lore_refs：注入关键设定全文，避免「无米下锅」；其余章仍只注标题清单收敛体积。
                 let is_first = target_chapter_no == Some(1);
                 let key = ["premise", "power_system", "conflict_seed"];
-                if is_first && lore.iter().any(|e| key.contains(&e.entry_type.as_str())) {
-                    let mut out = String::from(
-                        "（首章注入关键设定全文；其余条目仅标题，详情请 db_query scope=lore）\n",
-                    );
-                    for e in lore.iter().filter(|e| key.contains(&e.entry_type.as_str())) {
-                        out.push_str(&format!("[{}] {}\n{}\n", e.entry_type, e.title, e.content));
+                if is_first {
+                    let lore = repo
+                        .list_lore_entries(project_id, None, 200)
+                        .map_err(|e| ContextError::Message(e.to_string()))?;
+                    if lore.iter().any(|e| key.contains(&e.entry_type.as_str())) {
+                        let mut out = String::from(
+                            "（首章注入关键设定全文；其余条目仅标题，详情请 db_query scope=lore）\n",
+                        );
+                        for e in lore.iter().filter(|e| key.contains(&e.entry_type.as_str())) {
+                            out.push_str(&format!("[{}] {}\n{}\n", e.entry_type, e.title, e.content));
+                        }
+                        for e in lore
+                            .iter()
+                            .filter(|e| !key.contains(&e.entry_type.as_str()))
+                        {
+                            out.push_str(&format!("[{}] {}\n", e.entry_type, e.title));
+                        }
+                        out
+                    } else {
+                        let titles = repo
+                            .list_lore_entry_titles(project_id, 200)
+                            .map_err(|e| ContextError::Message(e.to_string()))?;
+                        let mut out = String::from(
+                            "（正文阶段仅注入条目标题清单；设定详情请 db_query scope=lore）\n",
+                        );
+                        if titles.is_empty() {
+                            out.push_str("（无设定条目）\n");
+                        } else {
+                            for (_id, ty, title) in &titles {
+                                out.push_str(&format!("[{ty}] {title}\n"));
+                            }
+                        }
+                        out
                     }
-                    for e in lore
-                        .iter()
-                        .filter(|e| !key.contains(&e.entry_type.as_str()))
-                    {
-                        out.push_str(&format!("[{}] {}\n", e.entry_type, e.title));
-                    }
-                    out
                 } else {
-                    let mut out =
-                        String::from("（正文阶段仅注入条目标题清单；设定详情请 db_query scope=lore）\n");
-                    if lore.is_empty() {
+                    let titles = repo
+                        .list_lore_entry_titles(project_id, 200)
+                        .map_err(|e| ContextError::Message(e.to_string()))?;
+                    let mut out = String::from(
+                        "（正文阶段仅注入条目标题清单；设定详情请 db_query scope=lore）\n",
+                    );
+                    if titles.is_empty() {
                         out.push_str("（无设定条目）\n");
                     } else {
-                        for e in &lore {
-                            out.push_str(&format!("[{}] {}\n", e.entry_type, e.title));
+                        for (_id, ty, title) in &titles {
+                            out.push_str(&format!("[{ty}] {title}\n"));
                         }
                     }
                     out
@@ -305,13 +324,18 @@ impl ContextAssembler for SqlTemplateAssembler {
                     .collect::<Vec<_>>()
                     .join("\n")
             }
-        } else if lore.is_empty() {
-            "（无设定条目）".into()
         } else {
-            lore.iter()
-                .map(|e| format!("[{}] {}\n{}\n", e.entry_type, e.title, e.content))
-                .collect::<Vec<_>>()
-                .join("\n")
+            let lore = repo
+                .list_lore_entries(project_id, None, 200)
+                .map_err(|e| ContextError::Message(e.to_string()))?;
+            if lore.is_empty() {
+                "（无设定条目）".into()
+            } else {
+                lore.iter()
+                    .map(|e| format!("[{}] {}\n{}\n", e.entry_type, e.title, e.content))
+                    .collect::<Vec<_>>()
+                    .join("\n")
+            }
         };
 
         // 逆向蓝本不被动注入；用户要求参考蓝本时由 Agent 调 db_query scope=reverse。
@@ -364,7 +388,7 @@ impl ContextAssembler for SqlTemplateAssembler {
             .filter(|s| !s.trim().is_empty());
         let root_path = project_root.as_deref().map(Path::new);
         // 题材文风种子：从 premise 条目探测 genre 并加载种子（style_reference 之下、技法/默认之上）。
-        let style_seed = style_seed_from_lore(&lore, root_path);
+        let style_seed = premise_style_seed(&repo, project_id, root_path);
         let style_reference_block = render_style_guidance_block(
             root_path,
             has_craft_style,

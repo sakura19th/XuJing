@@ -59,15 +59,6 @@ impl Tool for BodyAuditTool {
                 "beats_ref": {
                     "type": "string",
                     "description": "可选：本章细纲原文（含 lock_terms / hard_rules / 数值）。传入时以其为准逐条核对锁字/数值原字兑现，禁近义改写"
-                },
-                "scope": {
-                    "type": "string",
-                    "enum": ["full", "stitch"],
-                    "description": "full=完整章审（默认）；stitch=Drive 按拍拼接后的章级换题审（不重复镜级句级文风）"
-                },
-                "shot_audit_digest": {
-                    "type": "string",
-                    "description": "可选：各拍镜级审计摘要（scope=stitch 时注入）"
                 }
             }
         })
@@ -78,23 +69,7 @@ impl Tool for BodyAuditTool {
     }
 
     async fn invoke(&self, args: Value) -> Result<ToolResult, ToolError> {
-        let audit_scope = args
-            .get("scope")
-            .and_then(|v| v.as_str())
-            .unwrap_or("full")
-            .trim()
-            .to_ascii_lowercase();
-        let audit_scope = if audit_scope == "stitch" {
-            "stitch"
-        } else {
-            "full"
-        };
-        let checklist_file = if audit_scope == "stitch" {
-            "drive_prose_stitch_checklist.json"
-        } else {
-            "body_audit_checklist.json"
-        };
-        let checklist = load_audit_checklist(&self.project_root, checklist_file)?;
+        let checklist = load_audit_checklist(&self.project_root, "body_audit_checklist.json")?;
         let mut chapter_text = args
             .get("chapter_text")
             .and_then(|v| v.as_str())
@@ -212,17 +187,6 @@ impl Tool for BodyAuditTool {
         } else {
             trunc(&beats_ref, 4000)
         };
-        let shot_audit_digest = args
-            .get("shot_audit_digest")
-            .and_then(|v| v.as_str())
-            .unwrap_or("")
-            .trim()
-            .to_string();
-        let shot_audit_digest = if shot_audit_digest.is_empty() {
-            String::new()
-        } else {
-            trunc(&shot_audit_digest, 8000)
-        };
 
         let mut ctx = serde_json::json!({
             "checklist": checklist,
@@ -234,8 +198,6 @@ impl Tool for BodyAuditTool {
             "earlier_chapters_context": earlier_chapters_context,
             "crafts_full_block": crafts_full_block,
             "beats_ref_block": beats_ref_block,
-            "shot_audit_digest": shot_audit_digest,
-            "audit_scope": audit_scope,
             "mode": audit_mode_from_args(&args),
             "style_reference_block": xujing_templates::render_style_guidance_block(
                 Some(&self.project_root),
@@ -260,12 +222,7 @@ impl Tool for BodyAuditTool {
             .and_then(|v| v.as_str())
             .unwrap_or("")
             .trim();
-        let user = if audit_scope == "stitch" {
-            format!(
-                "请按系统提示对第{audit_chapter_no}章做 **stitch 章级审计**（勿重复镜级句级文风）。\
-文末务必单独一行固定总评（`总评：红灯`/`总评：黄灯`/`总评：绿灯`）。"
-            )
-        } else if focus.is_empty() {
+        let user = if focus.is_empty() {
             format!(
                 "请按系统提示对第{audit_chapter_no}章正文出具完整审计报告（章纲与正文须同号；若有上一章衔接参考须审查连续性；若有去重参考须审查跨章内容重复）。\
 文末务必单独一行固定总评（`总评：红灯`/`总评：黄灯`/`总评：绿灯`），缺行将被判审计无效并自动重审。\
@@ -287,7 +244,7 @@ impl Tool for BodyAuditTool {
             data: serde_json::json!({
                 "report": report,
                 "chapter_no": audit_chapter_no,
-                "scope": audit_scope,
+                "scope": "full",
             }),
         })
     }

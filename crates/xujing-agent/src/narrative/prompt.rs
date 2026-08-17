@@ -189,7 +189,7 @@ pub fn render_system_prompt(
     });
 
     if let Some(templates_dir) = resolve_templates_dir() {
-        if let Ok(eng) = xujing_templates::TemplateEngine::from_dir(&templates_dir) {
+        if let Ok(eng) = xujing_templates::TemplateEngine::from_dir_cached(&templates_dir) {
             if let Ok(rendered) = eng.render(&config.system_prompt_template, &ctx_json) {
                 // 若模板未含 role，前置角色定义
                 let with_role = if rendered.contains(&config.role_definition)

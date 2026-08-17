@@ -1,9 +1,23 @@
 //! commit
 use super::*;
+use std::sync::Mutex;
+
+/// `/gc run all` 并行时串行化对 global_crafts.db 的写入，避免 SQLITE_BUSY。
+static GLOBAL_CRAFTS_COMMIT_LOCK: Mutex<()> = Mutex::new(());
 
 impl<'a> GlobalCraftsRepo<'a> {
 
     pub fn commit_pending(
+        &self,
+        pending: &PendingGlobalEffectsUpdate,
+    ) -> Result<GlobalCommitStats, DbError> {
+        let _guard = GLOBAL_CRAFTS_COMMIT_LOCK
+            .lock()
+            .map_err(|e| DbError::Message(format!("全局技法写锁失败：{e}")))?;
+        self.commit_pending_unlocked(pending)
+    }
+
+    fn commit_pending_unlocked(
         &self,
         pending: &PendingGlobalEffectsUpdate,
     ) -> Result<GlobalCommitStats, DbError> {

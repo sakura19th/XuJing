@@ -20,7 +20,7 @@ pub(super) fn render_worldbuild_extract(
         "recent_dialogue": recent,
     });
     if let Some(templates_dir) = resolve_templates_dir() {
-        if let Ok(eng) = xujing_templates::TemplateEngine::from_dir(&templates_dir) {
+        if let Ok(eng) = xujing_templates::TemplateEngine::from_dir_cached(&templates_dir) {
             if let Ok(rendered) = eng.render("worldbuild_extract.jinja", &ctx) {
                 return rendered;
             }
@@ -57,7 +57,7 @@ pub(super) fn render_outline_extract(
         "recent_dialogue": recent,
     });
     if let Some(templates_dir) = resolve_templates_dir() {
-        if let Ok(eng) = xujing_templates::TemplateEngine::from_dir(&templates_dir) {
+        if let Ok(eng) = xujing_templates::TemplateEngine::from_dir_cached(&templates_dir) {
             if let Ok(rendered) = eng.render("outline_extract.jinja", &ctx) {
                 return rendered;
             }
@@ -89,7 +89,7 @@ pub(super) fn render_body_extract(
         "recent_dialogue": recent,
     });
     if let Some(templates_dir) = resolve_templates_dir() {
-        if let Ok(eng) = xujing_templates::TemplateEngine::from_dir(&templates_dir) {
+        if let Ok(eng) = xujing_templates::TemplateEngine::from_dir_cached(&templates_dir) {
             if let Ok(rendered) = eng.render("body_extract.jinja", &ctx) {
                 return rendered;
             }

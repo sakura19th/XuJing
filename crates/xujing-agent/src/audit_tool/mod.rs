@@ -21,8 +21,6 @@ mod body;
 pub use body::*;
 mod drive_beats;
 pub use drive_beats::*;
-mod drive_shot;
-pub use drive_shot::*;
 mod outline;
 pub use outline::*;
 mod worldbuild;

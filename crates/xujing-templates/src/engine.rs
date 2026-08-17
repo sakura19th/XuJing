@@ -2,6 +2,7 @@ use crate::TemplateError;
 use minijinja::{Environment, Value};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
 
 pub struct TemplateEngine {
     env: Environment<'static>,
@@ -22,6 +23,24 @@ impl TemplateEngine {
                 .map_err(|e| TemplateError::Render(e.to_string()))?;
         }
         Ok(Self { env })
+    }
+
+    /// 进程级按目录缓存（热路径每轮渲染勿反复读盘解析）。
+    pub fn from_dir_cached(base: &Path) -> Result<Arc<Self>, TemplateError> {
+        static CACHE: Mutex<Option<HashMap<PathBuf, Arc<TemplateEngine>>>> = Mutex::new(None);
+        let key = base
+            .canonicalize()
+            .unwrap_or_else(|_| base.to_path_buf());
+        let mut guard = CACHE
+            .lock()
+            .map_err(|e| TemplateError::Render(format!("模板缓存锁失败：{e}")))?;
+        let map = guard.get_or_insert_with(HashMap::new);
+        if let Some(eng) = map.get(&key) {
+            return Ok(Arc::clone(eng));
+        }
+        let eng = Arc::new(Self::from_dir(base)?);
+        map.insert(key, Arc::clone(&eng));
+        Ok(eng)
     }
 
     /// 仅内存模板（测试用）。

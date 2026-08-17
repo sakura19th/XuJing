@@ -118,19 +118,8 @@ pub(crate) fn resolve_extract_target(extractor_root: &Path, file_arg: &str) -> R
             )),
         };
     }
-    let candidate = if PathBuf::from(file_arg).is_absolute() {
-        PathBuf::from(file_arg)
-    } else {
-        extractor_root.join(file_arg)
-    };
-    if !candidate.is_file() {
-        return Err(format!(
-            "找不到文件：{}（相对路径相对于 {}）",
-            candidate.display(),
-            extractor_root.display()
-        ));
-    }
-    Ok(candidate)
+    // CLI：绝对路径允许（本机显式指定）；相对路径只允许纯文件名。
+    xujing_craft::resolve_extractor_file(extractor_root, file_arg, true)
 }
 
 pub(crate) fn list_extractor_summary(params: &RunParams) -> Result<String, String> {

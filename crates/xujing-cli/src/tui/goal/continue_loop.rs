@@ -545,16 +545,6 @@ pub(crate) fn mark_goal_reverse_kind_done(params: &mut RunParams, kind: ReverseK
     persist_goal(params);
 }
 
-#[allow(dead_code)]
-pub(crate) fn mark_goal_reverse_done(params: &mut RunParams) {
-    if let Some(g) = params.session_meta.goal.as_mut() {
-        g.reverse_done = true;
-        g.skip_generative_outline = true;
-    }
-    sync_shared_goal_from_meta(params);
-    persist_goal(params);
-}
-
 pub(crate) fn resolve_goal_source_path(params: &RunParams, source: &str) -> Result<std::path::PathBuf, String> {
     let direct = params.project_root.join(source);
     if direct.is_file() {

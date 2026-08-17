@@ -5,6 +5,7 @@ mod chapter_outline;
 mod character_case;
 mod chunk;
 mod custom;
+mod extractor_path;
 mod gc_all;
 mod gc_meta;
 mod global_merge;
@@ -33,6 +34,7 @@ pub use chunk::{
     ChapterSpan, ChunkOptions, ExtractSlice, ParagraphSpan, TextChunk,
 };
 pub use custom::{custom_title, design_extract_schema, schema_summary_line, CustomCraftExtractor};
+pub use extractor_path::resolve_extractor_file;
 pub use chapter_outline::ChapterOutlineExtractor;
 pub use character_case::{character_case_effect_from_pool, CharacterCaseExtractor};
 pub use gc_meta::{load_gc_run_meta, GcRunMeta};

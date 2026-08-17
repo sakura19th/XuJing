@@ -1018,11 +1018,6 @@ mod drive_audit_gate_tests {
             "3) fidelity　判定：黄",
             // 全量清单 outline_fidelity
             "1) outline_fidelity　判定：黄",
-            // stitch 清单 beats_coverage_order
-            "2) beats_coverage_order　判定：黄",
-            // 镜审清单 shot_beat_coverage / shot_lock_terms
-            "1) shot_beat_coverage　判定：黄",
-            "2) shot_lock_terms　判定：黄",
             "6) chapter_continuity　判定：黄",
             "5) world_consistency　判定：黄",
         ];

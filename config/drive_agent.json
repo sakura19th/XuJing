@@ -4,7 +4,7 @@
   "assembler": "sql_template",
   "provider": "stub",
   "model": "stub-model",
-  "tools": ["db_query", "writing_progress", "craft_lookup", "reference_read", "global_crafts_list", "global_crafts_get", "body_audit", "drive_beats_audit", "drive_shot_audit"],
+  "tools": ["db_query", "writing_progress", "craft_lookup", "reference_read", "global_crafts_list", "global_crafts_get", "body_audit", "drive_beats_audit"],
   "output_handler": "phase2_json",
   "system_prompt_template": "drive_system.jinja"
 }

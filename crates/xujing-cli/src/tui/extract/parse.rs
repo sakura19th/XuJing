@@ -116,33 +116,6 @@ pub(crate) fn handle_extract_done_with_round(
     );
 }
 
-#[allow(dead_code)]
-pub(crate) fn auto_commit_extract_and_continue(
-    mut full: WritingStyleExtractResult,
-    ui_mode: &mut UiMode,
-    lines: &mut Vec<ChatLine>,
-    turn: &mut u32,
-    params: &mut RunParams,
-    tools: &Arc<ToolRegistry>,
-    gen_tx: &mpsc::UnboundedSender<GenMsg>,
-    follow_bottom: &mut bool,
-) {
-    let kind = full.pending.kind;
-    match do_commit_crafts(params, &mut full.pending) {
-        Ok(msg) => {
-            if let Some(ref dir) = full.run_dir {
-                let _ = mark_stage(dir, ExtractStage::Done);
-            }
-            lines.push(sys(msg));
-            mark_goal_extract_kind_done(params, kind);
-            maybe_continue_goal(ui_mode, lines, turn, params, tools, gen_tx, follow_bottom);
-        }
-        Err(e) => {
-            lines.push(err(e));
-            lines.push(sys("Goal 暂停推进：自动入库失败。可 /goal resume。"));
-        }
-    }
-}
 pub(crate) fn parse_extract_run_args(
     rest: &str,
 ) -> Result<

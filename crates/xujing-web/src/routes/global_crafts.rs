@@ -27,7 +27,7 @@ pub(super) async fn api_global_effects_list(
         .count_effects(Some(domain), pq.q.as_deref())
         .map_err(|e| err_json(StatusCode::INTERNAL_SERVER_ERROR, e))?;
     let effects = repo
-        .list_effects(Some(domain), pq.q.as_deref(), limit, offset)
+        .list_effects_catalog(domain, pq.q.as_deref(), limit, offset)
         .map_err(|e| err_json(StatusCode::INTERNAL_SERVER_ERROR, e))?;
     Ok(Json(json!({
         "total": total,

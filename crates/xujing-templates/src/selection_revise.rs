@@ -79,7 +79,7 @@ fn render_selection_revise_inner(
     let Some(dir) = resolve_templates_dir() else {
         return Err(TemplateError::NotFound("templates".into()));
     };
-    let eng = TemplateEngine::from_dir(&dir)?;
+    let eng = TemplateEngine::from_dir_cached(&dir)?;
     eng.render(
         "selection_revise.jinja",
         &json!({

@@ -75,7 +75,7 @@ pub(super) fn render_audit_template(template_name: &str, ctx: &Value) -> Result<
     let Some(dir) = resolve_templates_dir() else {
         return Err(ToolError::Message("找不到 templates 目录".into()));
     };
-    let eng = xujing_templates::TemplateEngine::from_dir(&dir)
+    let eng = xujing_templates::TemplateEngine::from_dir_cached(&dir)
         .map_err(|e| ToolError::Message(e.to_string()))?;
     eng.render(template_name, ctx)
         .map_err(|e| ToolError::Message(e.to_string()))

@@ -74,8 +74,14 @@ export function LeftRail({
   const [chapters, setChapters] = useState<ChapterListItem[]>([]);
   const [compareRuns, setCompareRuns] = useState<CompareRunListItem[]>([]);
   const [q, setQ] = useState("");
+  const [debouncedQ, setDebouncedQ] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [exportMsg, setExportMsg] = useState<string | null>(null);
+
+  useEffect(() => {
+    const t = window.setTimeout(() => setDebouncedQ(q), 250);
+    return () => window.clearTimeout(t);
+  }, [q]);
 
   useEffect(() => {
     let cancelled = false;
@@ -83,7 +89,7 @@ export function LeftRail({
       try {
         setError(null);
         if (leftTab === "outputs") {
-          const list = await api.outputs(q || undefined);
+          const list = await api.outputs(debouncedQ || undefined);
           if (!cancelled) setOutputs(list);
         } else if (leftTab === "sessions") {
           const list = await api.sessions();
@@ -102,7 +108,7 @@ export function LeftRail({
     return () => {
       cancelled = true;
     };
-  }, [leftTab, q, compareListTick]);
+  }, [leftTab, debouncedQ, compareListTick]);
 
   async function onExportTxt() {
     try {
