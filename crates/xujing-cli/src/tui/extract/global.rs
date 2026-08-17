@@ -110,6 +110,8 @@ pub(crate) fn start_global_domain_extract(
             existing_global_effects_summary: Some(catalog),
             focus_character,
             unit_indices: None,
+            gc_all_prefix_cache: false,
+            gc_all_defer_finalize: false,
             window_tokens: Some(window_tokens),
         };
         let result = match kind {

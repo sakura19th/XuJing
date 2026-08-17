@@ -834,6 +834,8 @@ pub(crate) fn spawn_style_revise(
             existing_global_effects_summary: None,
             focus_character: None,
             unit_indices: None,
+            gc_all_prefix_cache: false,
+            gc_all_defer_finalize: false,
             window_tokens: None,
         };
         let result = if let Some(ex) = outline_ex {

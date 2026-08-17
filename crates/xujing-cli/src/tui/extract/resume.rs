@@ -267,6 +267,8 @@ pub(crate) fn start_extract_resume(
             existing_global_effects_summary: None,
             focus_character: None,
             unit_indices: None,
+            gc_all_prefix_cache: false,
+            gc_all_defer_finalize: false,
             window_tokens: None,
         };
         let result = if let Some(ex) = outline_ex {
@@ -471,6 +473,8 @@ pub(crate) fn start_global_kind_resume(
             existing_global_effects_summary: Some(catalog),
             focus_character: None,
             unit_indices: None,
+            gc_all_prefix_cache: false,
+            gc_all_defer_finalize: false,
             window_tokens: Some(window_tokens),
         };
         let result = match kind {

@@ -138,8 +138,12 @@ pub struct EvolutionInput {
     /// 全量 `/gc run all` 可为逗号分隔多名（主角+重要配角）。
     pub focus_character: Option<String>,
     /// 仅分析这些单元下标（0-based，相对 `build_gc_analysis_units` 结果）；
-    /// None=全量。供 `/gc run all` 的 pe/co 优秀案例筛选；单域调用勿传。
+    /// None=全量。供 `/gc run all` 按箱对齐调度与旧 pe/co 续跑。
     pub unit_indices: Option<Vec<usize>>,
+    /// `/gc run all`：分析轮用「正文前缀 + 域任务后缀」三 message，便于前缀缓存。
+    pub gc_all_prefix_cache: bool,
+    /// `/gc run all`：只跑指定单元并落盘 pool/checkpoint，跳过全书 merge/入库（末尾再 finalize）。
+    pub gc_all_defer_finalize: bool,
 }
 
 impl EvolutionInput {
@@ -187,15 +191,35 @@ pub async fn stream_collect(
     cancel: Option<&Arc<AtomicBool>>,
     stage_label: &str,
 ) -> Result<String, EvolutionError> {
+    stream_collect_messages(
+        provider,
+        llm,
+        vec![
+            ChatMessage::system(system.to_string()),
+            ChatMessage::user(user.to_string()),
+        ],
+        progress,
+        cancel,
+        stage_label,
+    )
+    .await
+}
+
+/// 多 message 流式收集（`/gc all`：system + 正文 user + 任务 user）。
+pub async fn stream_collect_messages(
+    provider: &dyn LlmProvider,
+    llm: StageLlm,
+    messages: Vec<ChatMessage>,
+    progress: &Option<mpsc::UnboundedSender<ExtractProgress>>,
+    cancel: Option<&Arc<AtomicBool>>,
+    stage_label: &str,
+) -> Result<String, EvolutionError> {
     if cancel.map(|c| c.load(Ordering::SeqCst)).unwrap_or(false) {
         return Err(EvolutionError::Message("已取消提取".into()));
     }
 
     let request = LlmRequest {
-        messages: vec![
-            ChatMessage::system(system.to_string()),
-            ChatMessage::user(user.to_string()),
-        ],
+        messages,
         model: llm.model,
         stream: true,
         tools: None,
@@ -212,7 +236,6 @@ pub async fn stream_collect(
     let mut last_thinking = std::time::Instant::now()
         .checked_sub(std::time::Duration::from_secs(1))
         .unwrap_or_else(std::time::Instant::now);
-    // 阶段开始即提示「可能在思考」，避免无任何反馈
     emit_progress(
         progress,
         ExtractProgress::Thinking {
@@ -277,13 +300,45 @@ pub(crate) async fn stream_json_object_with_retry(
     stage_label: &str,
     validate: Option<&(dyn Fn(&Value) -> bool + Sync)>,
 ) -> Result<Option<Value>, EvolutionError> {
+    stream_json_object_with_retry_messages(
+        provider,
+        llm,
+        vec![
+            ChatMessage::system(system.to_string()),
+            ChatMessage::user(user.to_string()),
+        ],
+        progress,
+        cancel,
+        stage_label,
+        validate,
+    )
+    .await
+}
+
+/// 多 message 版 JSON 重试（`/gc all` 前缀缓存布局）。
+pub(crate) async fn stream_json_object_with_retry_messages(
+    provider: &dyn LlmProvider,
+    llm: StageLlm,
+    messages: Vec<ChatMessage>,
+    progress: &Option<mpsc::UnboundedSender<ExtractProgress>>,
+    cancel: Option<&Arc<AtomicBool>>,
+    stage_label: &str,
+    validate: Option<&(dyn Fn(&Value) -> bool + Sync)>,
+) -> Result<Option<Value>, EvolutionError> {
     const MAX_ATTEMPTS: usize = 3;
     for attempt in 1..=MAX_ATTEMPTS {
         if cancel.map(|c| c.load(Ordering::SeqCst)).unwrap_or(false) {
             return Err(EvolutionError::Message("已取消提取".into()));
         }
-        let raw = stream_collect(provider, llm.clone(), system, user, progress, cancel, stage_label)
-            .await?;
+        let raw = stream_collect_messages(
+            provider,
+            llm.clone(),
+            messages.clone(),
+            progress,
+            cancel,
+            stage_label,
+        )
+        .await?;
         let value = extract_json_object(&raw).and_then(|js| serde_json::from_str::<Value>(&js).ok());
         let passed = match (&value, validate) {
             (Some(v), Some(check)) => check(v),

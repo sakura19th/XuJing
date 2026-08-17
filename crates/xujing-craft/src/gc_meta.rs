@@ -29,6 +29,13 @@ pub struct GcRunMeta {
 
 impl GcRunMeta {
     pub fn from_input(source_path: impl Into<String>, input: &EvolutionInput) -> Self {
+        // `/gc all` 按箱调度的 unit_indices 是 ephemeral，禁止写入 run_meta；
+        // 否则 finalize / 续跑会被「最后一箱」卡住。
+        let unit_indices = if input.gc_all_defer_finalize || input.gc_all_prefix_cache {
+            None
+        } else {
+            input.unit_indices.clone()
+        };
         Self {
             source_path: source_path.into(),
             max_chapters: input.max_chapters,
@@ -37,7 +44,7 @@ impl GcRunMeta {
             chunk_tokens: input.chunk_tokens,
             focus_character: input.focus_character.clone(),
             window_tokens: input.window_tokens,
-            unit_indices: input.unit_indices.clone(),
+            unit_indices,
         }
     }
 
@@ -60,7 +67,8 @@ impl GcRunMeta {
         if input.window_tokens.is_none() {
             input.window_tokens = self.window_tokens;
         }
-        if input.unit_indices.is_none() {
+        // 全量前缀缓存路径自管 unit_indices；勿从可能被污染的 meta 恢复。
+        if input.unit_indices.is_none() && !input.gc_all_prefix_cache {
             input.unit_indices = self.unit_indices.clone();
         }
     }
@@ -98,6 +106,7 @@ pub fn gc_unit_base(input: &EvolutionInput) -> usize {
 mod tests {
     use super::*;
     use crate::chunk::ExtractSlice;
+    use crate::strategy::EvolutionInput;
     use std::time::{SystemTime, UNIX_EPOCH};
 
     #[test]
@@ -159,5 +168,79 @@ mod tests {
         assert!(unit_index_included(&idxs, 0));
         assert!(!unit_index_included(&idxs, 1));
         assert!(unit_index_included(&idxs, 2));
+    }
+
+    fn sample_input() -> EvolutionInput {
+        EvolutionInput {
+            path: Some("a.txt".into()),
+            project_id: "p".into(),
+            craft_types: vec![],
+            text_excerpt: None,
+            model: "stub".into(),
+            temperature: None,
+            extra_body: None,
+            merge_llm: None,
+            audit_llm: None,
+            revise_llm: None,
+            chunk_tokens: Some(50_000),
+            window_tokens: Some(0),
+            overlap_tokens: None,
+            prefer_chapter_boundary: None,
+            project_root: None,
+            cancel: None,
+            progress: None,
+            extract_unit: ExtractUnitMode::TokenChunk,
+            max_chunks: None,
+            max_chapters: None,
+            brief: None,
+            existing_global_effects_summary: None,
+            focus_character: None,
+            unit_indices: Some(vec![3]),
+            gc_all_prefix_cache: false,
+            gc_all_defer_finalize: false,
+        }
+    }
+
+    #[test]
+    fn from_input_skips_ephemeral_unit_indices_for_gc_all() {
+        let mut input = sample_input();
+        input.gc_all_defer_finalize = true;
+        input.gc_all_prefix_cache = true;
+        let meta = GcRunMeta::from_input("a.txt", &input);
+        assert!(meta.unit_indices.is_none());
+
+        input.gc_all_defer_finalize = false;
+        let meta2 = GcRunMeta::from_input("a.txt", &input);
+        assert!(meta2.unit_indices.is_none());
+    }
+
+    #[test]
+    fn from_input_keeps_unit_indices_for_single_domain() {
+        let input = sample_input();
+        let meta = GcRunMeta::from_input("a.txt", &input);
+        assert_eq!(meta.unit_indices, Some(vec![3]));
+    }
+
+    #[test]
+    fn apply_to_input_does_not_restore_unit_indices_under_prefix_cache() {
+        let meta = GcRunMeta {
+            source_path: "a.txt".into(),
+            max_chapters: None,
+            max_chunks: None,
+            extract_unit: ExtractUnitMode::TokenChunk,
+            chunk_tokens: Some(50_000),
+            focus_character: None,
+            window_tokens: Some(0),
+            unit_indices: Some(vec![7]),
+        };
+        let mut input = sample_input();
+        input.unit_indices = None;
+        input.gc_all_prefix_cache = true;
+        meta.apply_to_input(&mut input);
+        assert!(input.unit_indices.is_none());
+
+        input.gc_all_prefix_cache = false;
+        meta.apply_to_input(&mut input);
+        assert_eq!(input.unit_indices, Some(vec![7]));
     }
 }

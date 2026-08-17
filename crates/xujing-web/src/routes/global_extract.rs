@@ -273,6 +273,8 @@ pub(super) async fn api_global_extract_start(
                 existing_global_effects_summary: None,
                 focus_character: None,
                 unit_indices: None,
+            gc_all_prefix_cache: false,
+            gc_all_defer_finalize: false,
                 window_tokens: Some(window_tokens),
             };
             let opts = GcAllOpts {
@@ -380,6 +382,8 @@ pub(super) async fn api_global_extract_start(
             existing_global_effects_summary: Some(catalog_for_single),
             focus_character: focus_override,
             unit_indices: None,
+            gc_all_prefix_cache: false,
+            gc_all_defer_finalize: false,
             window_tokens: Some(window_tokens),
         };
         let result = match domain {

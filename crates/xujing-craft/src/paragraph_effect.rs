@@ -423,7 +423,16 @@ impl ParagraphEffectExtractor {
             let mut chapter_paras = Vec::new();
             for (wi, wtext) in windows.iter().enumerate() {
                 match self
-                    .analyze_chapter_text(&input, ch, chapter_no, wtext, wi + 1, window_total)
+                    .analyze_chapter_text(
+                        &input,
+                        ch,
+                        chapter_no,
+                        wtext,
+                        wi + 1,
+                        window_total,
+                        ci + 1,
+                        chapters.len(),
+                    )
                     .await
                 {
                     Ok(mut part) => chapter_paras.append(&mut part),
@@ -528,7 +537,18 @@ impl ParagraphEffectExtractor {
         }
 
         if let Some(ref dir) = run_dir {
-            write_failed_unit_labels(dir, "pe_failed_units.json", &failed_units);
+            if input.unit_indices.is_some() {
+                let processed: Vec<i64> = input
+                    .unit_indices
+                    .as_ref()
+                    .unwrap()
+                    .iter()
+                    .map(|ci| (chapter_base + *ci) as i64)
+                    .collect();
+                crate::failed_units::merge_failed_unit_labels(dir, "pe_failed_units.json", &processed, &failed_units);
+            } else {
+                write_failed_unit_labels(dir, "pe_failed_units.json", &failed_units);
+            }
         }
         if !failed_units.is_empty() {
             emit_progress(
@@ -540,6 +560,30 @@ impl ParagraphEffectExtractor {
                     ),
                 },
             );
+        }
+
+        if input.gc_all_defer_finalize {
+            return Ok(ParagraphEffectExtractResult {
+                paragraphs_analyzed: chapters_analyzed.max(chapters.len()),
+                chapters_analyzed: chapters_analyzed.max(chapters.len()),
+                pending: PendingGlobalEffectsUpdate {
+                    source_path: normalize_extract_source(&path_str),
+                    source_title: Path::new(&path_str)
+                        .file_stem()
+                        .and_then(|s| s.to_str())
+                        .unwrap_or("novel")
+                        .to_string(),
+                    effects: vec![],
+                    paragraphs: vec![],
+                    run_checkpoint_path: run_dir
+                        .as_ref()
+                        .map(|p| p.display().to_string())
+                        .unwrap_or_default(),
+                    committed: false,
+                },
+                run_dir,
+                auto_commit: PeAutoCommitTotals::default(),
+            });
         }
 
         let source_title = Path::new(&path_str)
@@ -591,7 +635,40 @@ impl ParagraphEffectExtractor {
         window_text: &str,
         window_index: usize,
         window_total: usize,
+        unit_index: usize,
+        unit_total: usize,
     ) -> Result<Vec<GcParagraphInput>, EvolutionError> {
+        if input.gc_all_prefix_cache {
+            let eng = self.templates.as_ref().ok_or_else(|| {
+                EvolutionError::Message("全量前缀缓存布局需要模板引擎".into())
+            })?;
+            let ch_span = ChapterSpan {
+                title: ch.title.clone(),
+                text: window_text.to_string(),
+                start_char: 0,
+                end_char: window_text.chars().count(),
+            };
+            let msgs = crate::gc_all::prompt::build_analyze_messages(
+                eng,
+                xujing_core::CraftExtractKind::ParagraphEffect,
+                &ch_span,
+                chapter_no,
+                unit_index,
+                unit_total,
+                window_text,
+                &json!({"factors_block": self.factors_block}),
+            )?;
+            let raw = crate::strategy::stream_collect_messages(
+                self.provider.as_ref(),
+                input.chunk_llm(),
+                msgs,
+                &input.progress,
+                input.cancel.as_ref(),
+                "段效分析",
+            )
+            .await?;
+            return parse_paragraph_analysis(&raw, chapter_no, window_text);
+        }
         let user = self.render_chunk_prompt(
             ch,
             chapter_no,

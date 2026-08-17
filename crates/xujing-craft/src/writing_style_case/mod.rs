@@ -14,7 +14,7 @@ use crate::chunk::{
     analysis_windows, build_gc_analysis_units, derive_window_chars, ChunkOptions, TextChunk,
 };
 use crate::failed_units::{load_failed_unit_nos, should_process_unit, write_failed_unit_labels};
-use crate::gc_meta::{gc_unit_base, load_gc_run_meta, write_gc_run_meta, GcRunMeta};
+use crate::gc_meta::{gc_unit_base, load_gc_run_meta, unit_index_included, write_gc_run_meta, GcRunMeta};
 use crate::paragraph_effect::{PeAutoCommitTotals, ParagraphEffectExtractResult};
 use crate::strategy::stream_collect;
 use crate::writing_style::{
@@ -310,6 +310,9 @@ impl WritingStyleGcExtractor {
             {
                 continue;
             }
+            if !unit_index_included(&input.unit_indices, ci) {
+                continue;
+            }
             if ch.text.trim().is_empty() {
                 if let Some(ref dir) = run_dir {
                     write_wsg_partials(dir, &partials)?;
@@ -347,34 +350,84 @@ impl WritingStyleGcExtractor {
                     approx_tokens: (wtext.chars().count() / 4).max(1),
                     text: wtext.clone(),
                 };
-                let prompt = build_chunk_prompt(
-                    self.templates.as_ref(),
-                    &chunk,
-                    unit_total.max(1),
-                    input.project_root.as_deref(),
-                    Some(wi + 1),
-                    Some(window_total),
-                )?;
-                let raw = match stream_collect(
-                    self.provider.as_ref(),
-                    input.chunk_llm(),
-                    "你只输出合法 JSON 对象，不要 markdown 围栏。",
-                    &prompt,
-                    &input.progress,
-                    input.cancel.as_ref(),
-                    "文风分析",
-                )
-                .await
-                {
-                    Ok(raw) => raw,
-                    Err(e) if e.is_cancelled() => return Err(e),
-                    Err(_) => {
-                        if window_total == 1 {
-                            failed_units.push(format!("单元{chapter_no}"));
-                        } else {
-                            failed_units.push(format!("单元{chapter_no}/窗{}", wi + 1));
+                let raw = if input.gc_all_prefix_cache {
+                    let eng = self.templates.as_ref().ok_or_else(|| {
+                        EvolutionError::Message("全量前缀缓存布局需要模板引擎".into())
+                    })?;
+                    let ch_span = crate::chunk::ChapterSpan {
+                        title: ch.title.clone(),
+                        text: wtext.clone(),
+                        start_char: 0,
+                        end_char: wtext.chars().count(),
+                    };
+                    let task_ctx = json!({
+                        "style_reference": crate::writing_style::style_ref_for(input.project_root.as_deref()),
+                        "banned_words_seed": crate::writing_style::deai_seed_for(input.project_root.as_deref()),
+                        "chunk_index": ci,
+                        "chunk_total": unit_total,
+                        "approx_tokens": chunk.approx_tokens,
+                    });
+                    let msgs = crate::gc_all::prompt::build_analyze_messages(
+                        eng,
+                        xujing_core::CraftExtractKind::WritingStyleCase,
+                        &ch_span,
+                        chapter_no,
+                        ci + 1,
+                        unit_total,
+                        wtext,
+                        &task_ctx,
+                    )?;
+                    match crate::strategy::stream_collect_messages(
+                        self.provider.as_ref(),
+                        input.chunk_llm(),
+                        msgs,
+                        &input.progress,
+                        input.cancel.as_ref(),
+                        "文风分析",
+                    )
+                    .await
+                    {
+                        Ok(raw) => raw,
+                        Err(e) if e.is_cancelled() => return Err(e),
+                        Err(_) => {
+                            if window_total == 1 {
+                                failed_units.push(format!("单元{chapter_no}"));
+                            } else {
+                                failed_units.push(format!("单元{chapter_no}/窗{}", wi + 1));
+                            }
+                            continue;
                         }
-                        continue;
+                    }
+                } else {
+                    let prompt = build_chunk_prompt(
+                        self.templates.as_ref(),
+                        &chunk,
+                        unit_total.max(1),
+                        input.project_root.as_deref(),
+                        Some(wi + 1),
+                        Some(window_total),
+                    )?;
+                    match stream_collect(
+                        self.provider.as_ref(),
+                        input.chunk_llm(),
+                        "你只输出合法 JSON 对象，不要 markdown 围栏。",
+                        &prompt,
+                        &input.progress,
+                        input.cancel.as_ref(),
+                        "文风分析",
+                    )
+                    .await
+                    {
+                        Ok(raw) => raw,
+                        Err(e) if e.is_cancelled() => return Err(e),
+                        Err(_) => {
+                            if window_total == 1 {
+                                failed_units.push(format!("单元{chapter_no}"));
+                            } else {
+                                failed_units.push(format!("单元{chapter_no}/窗{}", wi + 1));
+                            }
+                            continue;
+                        }
                     }
                 };
                 let parsed = parse_style_profile(&raw).unwrap_or_else(|| {
@@ -412,7 +465,18 @@ impl WritingStyleGcExtractor {
         }
 
         if let Some(ref dir) = run_dir {
-            write_failed_unit_labels(dir, "wsg_failed_units.json", &failed_units);
+            if input.unit_indices.is_some() {
+                let processed: Vec<i64> = input
+                    .unit_indices
+                    .as_ref()
+                    .unwrap()
+                    .iter()
+                    .map(|ci| (chapter_base + *ci) as i64)
+                    .collect();
+                crate::failed_units::merge_failed_unit_labels(dir, "wsg_failed_units.json", &processed, &failed_units);
+            } else {
+                write_failed_unit_labels(dir, "wsg_failed_units.json", &failed_units);
+            }
         }
         if !failed_units.is_empty() {
             emit_progress(
@@ -424,6 +488,30 @@ impl WritingStyleGcExtractor {
                     ),
                 },
             );
+        }
+
+        if input.gc_all_defer_finalize {
+            return Ok(ParagraphEffectExtractResult {
+                paragraphs_analyzed: units_analyzed.max(chapters.len()),
+                chapters_analyzed: units_analyzed.max(chapters.len()),
+                pending: PendingGlobalEffectsUpdate {
+                    source_path: normalize_extract_source(&path_str),
+                    source_title: Path::new(&path_str)
+                        .file_stem()
+                        .and_then(|s| s.to_str())
+                        .unwrap_or("novel")
+                        .to_string(),
+                    effects: vec![],
+                    paragraphs: vec![],
+                    run_checkpoint_path: run_dir
+                        .as_ref()
+                        .map(|p| p.display().to_string())
+                        .unwrap_or_default(),
+                    committed: false,
+                },
+                run_dir,
+                auto_commit: PeAutoCommitTotals::default(),
+            });
         }
 
         let source_title = Path::new(&path_str)
@@ -627,6 +715,8 @@ mod tests {
                 existing_global_effects_summary: None,
                 focus_character: None,
             unit_indices: None,
+            gc_all_prefix_cache: false,
+            gc_all_defer_finalize: false,
                 window_tokens: None,
             })
             .await

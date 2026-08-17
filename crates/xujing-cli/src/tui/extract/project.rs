@@ -233,6 +233,8 @@ pub(crate) fn start_world_reverse_extract(
                     existing_global_effects_summary: None,
                     focus_character: None,
             unit_indices: None,
+            gc_all_prefix_cache: false,
+            gc_all_defer_finalize: false,
                     window_tokens: None,
                 },
                 &merger,
@@ -321,6 +323,8 @@ pub(crate) fn start_custom_extract(
                 existing_global_effects_summary: None,
                 focus_character: None,
             unit_indices: None,
+            gc_all_prefix_cache: false,
+            gc_all_defer_finalize: false,
                 window_tokens: None,
             })
             .await
@@ -405,6 +409,8 @@ pub(crate) fn start_outline_extract(
                 existing_global_effects_summary: None,
                 focus_character: None,
             unit_indices: None,
+            gc_all_prefix_cache: false,
+            gc_all_defer_finalize: false,
                 window_tokens: None,
             })
             .await
@@ -509,6 +515,8 @@ pub(crate) fn start_writing_style_extract(
                     existing_global_effects_summary: None,
                     focus_character: None,
             unit_indices: None,
+            gc_all_prefix_cache: false,
+            gc_all_defer_finalize: false,
                     window_tokens: None,
                 })
                 .await

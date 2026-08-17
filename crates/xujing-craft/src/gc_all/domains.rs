@@ -6,8 +6,7 @@ use crate::failed_units::has_failed_units_for_kind;
 use crate::paragraph_effect::ParagraphEffectExtractResult;
 use crate::ExtractProgress;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
-use tokio::sync::{mpsc, Semaphore};
+use tokio::sync::mpsc;
 
 /// 父目录下稳定子目录短码（与单域 prepare 前缀一致）。
 pub(super) fn domain_child_name(kind: CraftExtractKind) -> &'static str {
@@ -42,7 +41,7 @@ fn dir_should_resume(dir: &Path, kind: CraftExtractKind) -> bool {
 }
 
 /// 父账 Done 但仍有解析失败名单 → 仍须 resume 整单元补跑。
-fn domain_needs_work(cp: &GcAllCheckpoint, parent_dir: &Path, kind: CraftExtractKind) -> bool {
+pub(super) fn domain_needs_work(cp: &GcAllCheckpoint, parent_dir: &Path, kind: CraftExtractKind) -> bool {
     let key = domain_key(kind);
     match cp.domains.get(key).map(|s| &s.status) {
         Some(GcAllDomainStatus::Done) => {
@@ -225,7 +224,7 @@ fn run_id_of(result: &ParagraphEffectExtractResult) -> Option<String> {
     })
 }
 
-fn record_ok(
+pub(super) fn record_ok(
     cp: &mut GcAllCheckpoint,
     kind: CraftExtractKind,
     full: &ParagraphEffectExtractResult,
@@ -235,19 +234,31 @@ fn record_ok(
     let variants = full.pending.effects.iter().map(|e| e.variants.len()).sum();
     let run_id = run_id_of(full);
     let units = full.chapters_analyzed;
+    let has_fail = full
+        .run_dir
+        .as_ref()
+        .map(|d| has_failed_units_for_kind(d, kind))
+        .unwrap_or(false);
+    let fail_msg = "部分单元解析失败，可用 /gc resume 补跑".to_string();
     if let Some(st) = cp.domains.get_mut(&key) {
-        st.status = GcAllDomainStatus::Done;
+        // 有失败名单时勿标 Done，避免父账提前 done、挡住 resume 意图。
+        if has_fail {
+            st.status = GcAllDomainStatus::Failed;
+            st.error = Some(fail_msg.clone());
+        } else {
+            st.status = GcAllDomainStatus::Done;
+            st.error = None;
+        }
         st.run_id = run_id.clone();
         st.effects = effects;
         st.variants = variants;
         st.units = units;
-        st.error = None;
     }
     GcAllDomainResult {
         kind,
         domain: key,
-        ok: true,
-        error: None,
+        ok: !has_fail,
+        error: has_fail.then_some(fail_msg),
         run_id,
         effects,
         variants,
@@ -329,7 +340,7 @@ fn tag_progress(msg: ExtractProgress, tag: &str) -> ExtractProgress {
     }
 }
 
-fn spawn_progress_proxy(
+pub(super) fn spawn_progress_proxy_pub(
     parent: &Option<mpsc::UnboundedSender<ExtractProgress>>,
     tag: &str,
 ) -> Option<mpsc::UnboundedSender<ExtractProgress>> {
@@ -344,7 +355,7 @@ fn spawn_progress_proxy(
     Some(tx)
 }
 
-fn domain_tag(kind: CraftExtractKind) -> &'static str {
+pub(super) fn domain_tag(kind: CraftExtractKind) -> &'static str {
     match kind {
         CraftExtractKind::ParagraphEffect => "pe",
         CraftExtractKind::ChapterOutline => "co",
@@ -358,7 +369,7 @@ fn domain_tag(kind: CraftExtractKind) -> &'static str {
     }
 }
 
-fn prepare_pending_jobs(
+pub(super) fn prepare_pending_jobs(
     parent_dir: &Path,
     cp: &mut GcAllCheckpoint,
     pending_kinds: &[CraftExtractKind],
@@ -390,166 +401,8 @@ pub(super) async fn run_domains(
     focus: Option<String>,
     roster: Vec<String>,
 ) -> Result<GcAllResult, EvolutionError> {
-    let pending_kinds: Vec<CraftExtractKind> = GC_ALL_DOMAIN_ORDER
-        .iter()
-        .copied()
-        .filter(|k| domain_needs_work(cp, parent_dir, *k))
-        .collect();
-
-    let mut domain_results: Vec<GcAllDomainResult> = Vec::new();
-
-    for kind in GC_ALL_DOMAIN_ORDER {
-        let key = domain_key(*kind);
-        if let Some(st) = cp.domains.get(key) {
-            if st.status == GcAllDomainStatus::Done && !domain_needs_work(cp, parent_dir, *kind)
-            {
-                domain_results.push(GcAllDomainResult {
-                    kind: *kind,
-                    domain: key.into(),
-                    ok: true,
-                    error: None,
-                    run_id: st.run_id.clone(),
-                    effects: st.effects,
-                    variants: st.variants,
-                    units: st.units,
-                });
-            }
-        }
-    }
-
-    if opts.parallel {
-        let jobs = prepare_pending_jobs(parent_dir, cp, &pending_kinds)?;
-        let sem = Arc::new(Semaphore::new(opts.max_parallel.clamp(1, 8) as usize));
-        let mut handles = Vec::new();
-
-        for (kind, run_dir, resume) in jobs {
-            if cancelled(&base.cancel) {
-                break;
-            }
-            emit_progress(
-                &base.progress,
-                ExtractProgress::Stage {
-                    label: format!(
-                        "全量 · 启动 {}{}",
-                        kind.label(),
-                        if resume { "（续跑）" } else { "" }
-                    ),
-                },
-            );
-
-            let extractors = extractors.clone();
-            let mut input = base.clone();
-            input.focus_character = if kind == CraftExtractKind::CharacterCase {
-                focus.clone()
-            } else {
-                None
-            };
-            input.unit_indices = None;
-            let tag = domain_tag(kind);
-            input.progress = spawn_progress_proxy(&base.progress, tag);
-            let cancel = base.cancel.clone();
-            let sem = sem.clone();
-            handles.push(tokio::spawn(async move {
-                let _permit = match sem.acquire_owned().await {
-                    Ok(p) => p,
-                    Err(_) => {
-                        return (
-                            kind,
-                            Err(EvolutionError::Message("并行闸门失败".into())),
-                        );
-                    }
-                };
-                if cancelled(&cancel) {
-                    return (
-                        kind,
-                        Err(EvolutionError::Message("已取消提取".into())),
-                    );
-                }
-                let r = run_one_domain(&extractors, kind, input, run_dir, resume).await;
-                (kind, r)
-            }));
-        }
-
-        let spawn_aborted = cancelled(&base.cancel) && handles.is_empty();
-        for h in handles {
-            let (kind, r) = h
-                .await
-                .map_err(|e| EvolutionError::Message(format!("域任务 join 失败：{e}")))?;
-            let row = match r {
-                Ok(full) => record_ok(cp, kind, &full),
-                Err(e) => record_err(cp, kind, e),
-            };
-            domain_results.push(row);
-            write_all_checkpoint(parent_dir, cp)?;
-        }
-
-        apply_parent_stage(cp);
-        write_all_checkpoint(parent_dir, cp)?;
-        if spawn_aborted {
-            return Err(EvolutionError::Message("已取消提取".into()));
-        }
-    } else {
-        let total = pending_kinds.len();
-        for (i, kind) in pending_kinds.into_iter().enumerate() {
-            if cancelled(&base.cancel) {
-                apply_parent_stage(cp);
-                write_all_checkpoint(parent_dir, cp)?;
-                return Err(EvolutionError::Message("已取消提取".into()));
-            }
-            let jobs = prepare_pending_jobs(parent_dir, cp, &[kind])?;
-            let (_, run_dir, resume) = jobs
-                .into_iter()
-                .next()
-                .ok_or_else(|| EvolutionError::Message("域任务准备失败".into()))?;
-            emit_progress(
-                &base.progress,
-                ExtractProgress::Stage {
-                    label: format!(
-                        "全量 · {}/{} · {}{}",
-                        i + 1,
-                        total.max(1),
-                        kind.label(),
-                        if resume { "（续跑）" } else { "" }
-                    ),
-                },
-            );
-
-            let mut input = base.clone();
-            input.focus_character = if kind == CraftExtractKind::CharacterCase {
-                focus.clone()
-            } else {
-                None
-            };
-            input.unit_indices = None;
-            let tag = domain_tag(kind);
-            input.progress = spawn_progress_proxy(&base.progress, tag);
-
-            let row = match run_one_domain(extractors, kind, input, run_dir, resume).await {
-                Ok(full) => record_ok(cp, kind, &full),
-                Err(e) => record_err(cp, kind, e),
-            };
-            domain_results.push(row);
-            write_all_checkpoint(parent_dir, cp)?;
-        }
-        apply_parent_stage(cp);
-        write_all_checkpoint(parent_dir, cp)?;
-    }
-
-    domain_results.sort_by_key(|d| {
-        GC_ALL_DOMAIN_ORDER
-            .iter()
-            .position(|k| *k == d.kind)
-            .unwrap_or(99)
-    });
-    let mut seen = std::collections::HashSet::new();
-    domain_results.retain(|d| seen.insert(d.domain.clone()));
-
-    Ok(GcAllResult {
-        parent_run_dir: Some(parent_dir.to_path_buf()),
-        roster,
-        pe_units: Vec::new(),
-        co_units: Vec::new(),
-        parallel: opts.parallel,
-        domains: domain_results,
-    })
+    super::chunk_run::run_domains_chunk_aligned(
+        extractors, base, opts, parent_dir, cp, focus, roster,
+    )
+    .await
 }

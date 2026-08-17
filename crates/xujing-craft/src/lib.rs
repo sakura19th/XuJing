@@ -63,8 +63,8 @@ pub use reverse::{
 };
 pub use shuangdian_case::ShuangdianGcExtractor;
 pub use strategy::{
-    emit_progress, stream_collect, CraftTypeDef, EvolutionError, EvolutionInput, EvolutionStrategy,
-    ExtractProgress, ExtractUnitMode, NoopEvolution, StageLlm,
+    emit_progress, stream_collect, stream_collect_messages, CraftTypeDef, EvolutionError,
+    EvolutionInput, EvolutionStrategy, ExtractProgress, ExtractUnitMode, NoopEvolution, StageLlm,
 };
 pub use foreshadowing::ForeshadowingExtractor;
 pub use gc_all::{

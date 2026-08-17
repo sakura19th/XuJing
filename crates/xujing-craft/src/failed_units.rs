@@ -77,6 +77,27 @@ pub fn clear_failed_units_file(dir: &Path, filename: &str) {
     let _ = std::fs::remove_file(dir.join(filename));
 }
 
+/// 按箱调度时合并失败名单：先去掉本趟已处理单元的旧标签，再并入新失败。
+pub fn merge_failed_unit_labels(
+    dir: &Path,
+    filename: &str,
+    processed_unit_nos: &[i64],
+    new_labels: &[String],
+) {
+    let mut existing = load_failed_unit_labels(dir, filename);
+    existing.retain(|l| {
+        parse_failed_unit_label(l)
+            .map(|n| !processed_unit_nos.contains(&n))
+            .unwrap_or(true)
+    });
+    for l in new_labels {
+        if !existing.iter().any(|e| e == l) {
+            existing.push(l.clone());
+        }
+    }
+    write_failed_unit_labels(dir, filename, &existing);
+}
+
 /// 是否处理该单元：`retry_only` 时只跑失败名单；否则名单内强制跑，其余按 done/skip。
 pub fn should_process_unit(
     chapter_no: i64,

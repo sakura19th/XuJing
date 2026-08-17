@@ -43,12 +43,12 @@ pub(super) fn decode_novel_bytes(bytes: &[u8]) -> Result<String, EvolutionError>
     Ok(cow.into_owned())
 }
 
-pub(super) fn deai_seed_for(project_root: Option<&str>) -> String {
+pub(crate) fn deai_seed_for(project_root: Option<&str>) -> String {
     let root = project_root.map(Path::new);
     banned_words_seed_text(root)
 }
 
-pub(super) fn style_ref_for(project_root: Option<&str>) -> String {
+pub(crate) fn style_ref_for(project_root: Option<&str>) -> String {
     let root = project_root.map(Path::new);
     xujing_templates::style_reference_for_extract(root)
 }

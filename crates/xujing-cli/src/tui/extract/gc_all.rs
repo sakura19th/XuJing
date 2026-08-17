@@ -104,6 +104,8 @@ pub(crate) fn start_global_all_extract(
             existing_global_effects_summary: None,
             focus_character: None,
             unit_indices: None,
+            gc_all_prefix_cache: false,
+            gc_all_defer_finalize: false,
             window_tokens: Some(window_tokens),
         };
         let opts = GcAllOpts {
@@ -195,6 +197,8 @@ pub(crate) fn start_global_all_resume(
             existing_global_effects_summary: None,
             focus_character: None,
             unit_indices: None,
+            gc_all_prefix_cache: false,
+            gc_all_defer_finalize: false,
             window_tokens: Some(window_tokens),
         };
         let result = resume_global_all(provider, &extractors, input, run_dir)

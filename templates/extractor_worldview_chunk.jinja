@@ -1,28 +1,4 @@
-你是虚静的世界观提取师。从下列正文窗提取**可迁移的世界观骨架增量**（本书设定规则，不是情节复述）。
-
-【覆盖维度】（有则写，无则标明未提及；尽量全面）
-- 时空/时代背景、地理尺度（用代号）
-- 力量/规则体系：类型、等级序列、核心资源、晋升条件、突破叙事功能
-- 社会组织：势力类型与关系（代号）
-- 核心设定锚点：金手指型机制、独特装置（去专名描述功能）
-- 规则边界：限制、代价、例外
-- 题材 tags：如 修仙、科幻、都市异能、历史、游戏…
-
-【硬性去专名】
-- 禁止书名、人名、地名、势力名、功法专名；一律用「甲界/A境/资源甲/势力甲/功法甲」等代号。
-- 只保留可换皮复用的规则骨架。
-
-只输出一个合法 JSON 对象（delta，可局部）：
-{
-  "tags":["修仙"],
-  "era":"",
-  "space":"",
-  "power_system":{"type":"","levels":[{"name":"","traits":""}],"resource":"","ascension":""},
-  "organizations":[{"code":"势力甲","type":"","stance":""}],
-  "anchors":{"cheat_type":"","cheat_desc":"","unique":[]},
-  "rule_bounds":[{"rule":"","limit":"","cost":""}],
-  "notes":""
-}
+{% include "extractor_worldview_task.jinja" %}
 
 章号提示：{{ chapter_no }}
 {% if window_total > 1 %}本窗：{{ window_index }} / {{ window_total }}

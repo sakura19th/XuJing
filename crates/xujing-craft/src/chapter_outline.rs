@@ -340,7 +340,16 @@ impl ChapterOutlineExtractor {
             let mut drafts = Vec::new();
             for (wi, wtext) in windows.iter().enumerate() {
                 match self
-                    .analyze_chapter(ch, chapter_no, wtext, wi + 1, window_total, &input)
+                    .analyze_chapter(
+                        ch,
+                        chapter_no,
+                        wtext,
+                        wi + 1,
+                        window_total,
+                        &input,
+                        ci + 1,
+                        chapters.len(),
+                    )
                     .await
                 {
                     Ok(mut part) => drafts.append(&mut part),
@@ -421,7 +430,18 @@ impl ChapterOutlineExtractor {
         }
 
         if let Some(ref dir) = run_dir {
-            write_failed_unit_labels(dir, "co_failed_units.json", &failed_units);
+            if input.unit_indices.is_some() {
+                let processed: Vec<i64> = input
+                    .unit_indices
+                    .as_ref()
+                    .unwrap()
+                    .iter()
+                    .map(|ci| (chapter_base + *ci) as i64)
+                    .collect();
+                crate::failed_units::merge_failed_unit_labels(dir, "co_failed_units.json", &processed, &failed_units);
+            } else {
+                write_failed_unit_labels(dir, "co_failed_units.json", &failed_units);
+            }
         }
         if !failed_units.is_empty() {
             emit_progress(
@@ -433,6 +453,30 @@ impl ChapterOutlineExtractor {
                     ),
                 },
             );
+        }
+
+        if input.gc_all_defer_finalize {
+            return Ok(ParagraphEffectExtractResult {
+                paragraphs_analyzed: chapters_analyzed.max(chapters.len()),
+                chapters_analyzed: chapters_analyzed.max(chapters.len()),
+                pending: PendingGlobalEffectsUpdate {
+                    source_path: normalize_extract_source(&path_str),
+                    source_title: Path::new(&path_str)
+                        .file_stem()
+                        .and_then(|s| s.to_str())
+                        .unwrap_or("novel")
+                        .to_string(),
+                    effects: vec![],
+                    paragraphs: vec![],
+                    run_checkpoint_path: run_dir
+                        .as_ref()
+                        .map(|p| p.display().to_string())
+                        .unwrap_or_default(),
+                    committed: false,
+                },
+                run_dir,
+                auto_commit: PeAutoCommitTotals::default(),
+            });
         }
 
         let source_title = Path::new(&path_str)
@@ -482,7 +526,40 @@ impl ChapterOutlineExtractor {
         window_index: usize,
         window_total: usize,
         input: &EvolutionInput,
+        unit_index: usize,
+        unit_total: usize,
     ) -> Result<Vec<Value>, EvolutionError> {
+        if input.gc_all_prefix_cache {
+            let eng = self.templates.as_ref().ok_or_else(|| {
+                EvolutionError::Message("全量前缀缓存布局需要模板引擎".into())
+            })?;
+            let ch_span = ChapterSpan {
+                title: ch.title.clone(),
+                text: window_text.to_string(),
+                start_char: 0,
+                end_char: window_text.chars().count(),
+            };
+            let msgs = crate::gc_all::prompt::build_analyze_messages(
+                eng,
+                xujing_core::CraftExtractKind::ChapterOutline,
+                &ch_span,
+                chapter_no,
+                unit_index,
+                unit_total,
+                window_text,
+                &json!({}),
+            )?;
+            let raw = crate::strategy::stream_collect_messages(
+                self.provider.as_ref(),
+                input.chunk_llm(),
+                msgs,
+                &input.progress,
+                input.cancel.as_ref(),
+                "章纲分析",
+            )
+            .await?;
+            return Ok(parse_chapter_types(&raw));
+        }
         let user = self.render_chunk(ch, chapter_no, window_text, window_index, window_total)?;
         let raw = stream_collect(
             self.provider.as_ref(),

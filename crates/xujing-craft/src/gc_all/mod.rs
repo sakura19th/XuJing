@@ -1,7 +1,9 @@
 //! `/gc run all`：点名角色 + 八域顺序/并行编排（全书同款切窗，无优例筛选）。
 
 mod domains;
+pub(crate) mod prompt;
 mod roster;
+mod chunk_run;
 
 use crate::chapter_outline::{default_templates_dir, prepare_run_dir, ChapterOutlineExtractor};
 use crate::character_case::CharacterCaseExtractor;
@@ -418,6 +420,8 @@ async fn run_global_all_in_dir(
     };
     cp.roster = roster_names.clone();
     cp.stage = "domains".into();
+    // 全量按装箱对齐：强制不切窗，便于同箱共享正文前缀缓存
+    cp.window_tokens = Some(0);
     write_all_checkpoint(&parent_dir, &cp)?;
 
     if cancelled(&input.cancel) {
@@ -425,6 +429,9 @@ async fn run_global_all_in_dir(
     }
 
     let focus = roster_focus_string(&roster_names);
+    let mut input = input;
+    input.window_tokens = Some(0);
+    input.gc_all_prefix_cache = true;
     run_domains(
         extractors,
         &input,
@@ -462,9 +469,8 @@ pub async fn resume_global_all(
     if input.chunk_tokens.is_none() {
         input.chunk_tokens = cp.chunk_tokens;
     }
-    if input.window_tokens.is_none() {
-        input.window_tokens = cp.window_tokens;
-    }
+    input.window_tokens = Some(0);
+    input.gc_all_prefix_cache = true;
     input.project_root = input.project_root.or_else(|| {
         parent_dir
             .parent()
@@ -562,6 +568,8 @@ mod tests {
             existing_global_effects_summary: None,
             focus_character: None,
             unit_indices: None,
+            gc_all_prefix_cache: false,
+            gc_all_defer_finalize: false,
             window_tokens: Some(0),
         };
         let result = run_global_all(
@@ -648,6 +656,8 @@ mod tests {
             existing_global_effects_summary: None,
             focus_character: None,
             unit_indices: None,
+            gc_all_prefix_cache: false,
+            gc_all_defer_finalize: false,
             window_tokens: Some(0),
         };
         let result = run_global_all(
@@ -779,6 +789,8 @@ mod tests {
             existing_global_effects_summary: None,
             focus_character: None,
             unit_indices: None,
+            gc_all_prefix_cache: false,
+            gc_all_defer_finalize: false,
             window_tokens: None,
         };
         let result = resume_global_all(provider, &extractors, input, parent.clone())
@@ -858,6 +870,8 @@ mod tests {
             existing_global_effects_summary: None,
             focus_character: None,
             unit_indices: None,
+            gc_all_prefix_cache: false,
+            gc_all_defer_finalize: false,
             window_tokens: None,
         };
         let result = resume_global_all(provider, &extractors, input, parent.clone())
@@ -1090,6 +1104,8 @@ mod tests {
             existing_global_effects_summary: None,
             focus_character: None,
             unit_indices: None,
+            gc_all_prefix_cache: false,
+            gc_all_defer_finalize: false,
             window_tokens: None,
         };
         let result = resume_global_all(provider, &extractors, input, parent.clone())

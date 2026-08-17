@@ -77,6 +77,8 @@ async fn run(project_root: PathBuf, run_dir: PathBuf) -> anyhow::Result<()> {
         existing_global_effects_summary: None,
         focus_character: None,
             unit_indices: None,
+            gc_all_prefix_cache: false,
+            gc_all_defer_finalize: false,
     };
 
     let extractor = ShuangdianGcExtractor::new(provider);

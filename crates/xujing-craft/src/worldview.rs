@@ -7,7 +7,7 @@ use crate::chapter_outline::{
 use crate::checkpoint::{load_checkpoint, write_checkpoint, ExtractCheckpoint, ExtractStage};
 use crate::chunk::{analysis_windows, build_gc_analysis_units, derive_window_chars, ChunkOptions};
 use crate::failed_units::{load_failed_unit_nos, should_process_unit, write_failed_unit_labels};
-use crate::gc_meta::{gc_unit_base, load_gc_run_meta, write_gc_run_meta, GcRunMeta};
+use crate::gc_meta::{gc_unit_base, load_gc_run_meta, unit_index_included, write_gc_run_meta, GcRunMeta};
 use crate::paragraph_effect::{PeAutoCommitTotals, ParagraphEffectExtractResult};
 use crate::strategy::stream_json_object_with_retry;
 use crate::writing_style::read_novel_file;
@@ -289,6 +289,9 @@ impl WorldviewExtractor {
             ) {
                 continue;
             }
+            if !unit_index_included(&input.unit_indices, ci) {
+                continue;
+            }
 
             if ch.text.trim().is_empty() {
                 if let Some(ref dir) = run_dir {
@@ -321,7 +324,16 @@ impl WorldviewExtractor {
             let window_total = windows.len().max(1);
             for (wi, wtext) in windows.iter().enumerate() {
                 match self
-                    .analyze_window(chapter_no, wtext, wi + 1, window_total, &input)
+                    .analyze_window(
+                        chapter_no,
+                        wtext,
+                        wi + 1,
+                        window_total,
+                        &input,
+                        ci + 1,
+                        unit_total,
+                        &ch.title,
+                    )
                     .await?
                 {
                     Some(d) => match &mut unit_delta {
@@ -361,7 +373,18 @@ impl WorldviewExtractor {
             units_analyzed += 1;
         }
         if let Some(ref dir) = run_dir {
-            write_failed_unit_labels(dir, "wv_failed_units.json", &failed_units);
+            if input.unit_indices.is_some() {
+                let processed: Vec<i64> = input
+                    .unit_indices
+                    .as_ref()
+                    .unwrap()
+                    .iter()
+                    .map(|ci| (chapter_base + *ci) as i64)
+                    .collect();
+                crate::failed_units::merge_failed_unit_labels(dir, "wv_failed_units.json", &processed, &failed_units);
+            } else {
+                write_failed_unit_labels(dir, "wv_failed_units.json", &failed_units);
+            }
         }
         if !failed_units.is_empty() {
             emit_progress(
@@ -377,6 +400,30 @@ impl WorldviewExtractor {
 
         if let Some(ref dir) = run_dir {
             write_wv_pool(dir, pool.as_ref())?;
+        }
+
+        if input.gc_all_defer_finalize {
+            return Ok(ParagraphEffectExtractResult {
+                paragraphs_analyzed: units_analyzed.max(chapters.len()),
+                chapters_analyzed: units_analyzed.max(chapters.len()),
+                pending: PendingGlobalEffectsUpdate {
+                    source_path: normalize_extract_source(&path_str),
+                    source_title: Path::new(&path_str)
+                        .file_stem()
+                        .and_then(|s| s.to_str())
+                        .unwrap_or("novel")
+                        .to_string(),
+                    effects: vec![],
+                    paragraphs: vec![],
+                    run_checkpoint_path: run_dir
+                        .as_ref()
+                        .map(|p| p.display().to_string())
+                        .unwrap_or_default(),
+                    committed: false,
+                },
+                run_dir,
+                auto_commit: PeAutoCommitTotals::default(),
+            });
         }
 
         let source_title = Path::new(&path_str)
@@ -487,7 +534,41 @@ impl WorldviewExtractor {
         window_index: usize,
         window_total: usize,
         input: &EvolutionInput,
+        unit_index: usize,
+        unit_total: usize,
+        chapter_title: &str,
     ) -> Result<Option<Value>, EvolutionError> {
+        if input.gc_all_prefix_cache {
+            let eng = self.templates.as_ref().ok_or_else(|| {
+                EvolutionError::Message("全量前缀缓存布局需要模板引擎".into())
+            })?;
+            let ch = crate::chunk::ChapterSpan {
+                title: chapter_title.to_string(),
+                text: window_text.to_string(),
+                start_char: 0,
+                end_char: window_text.chars().count(),
+            };
+            let msgs = crate::gc_all::prompt::build_analyze_messages(
+                eng,
+                xujing_core::CraftExtractKind::Worldview,
+                &ch,
+                chapter_no,
+                unit_index,
+                unit_total,
+                window_text,
+                &serde_json::json!({}),
+            )?;
+            return crate::strategy::stream_json_object_with_retry_messages(
+                self.provider.as_ref(),
+                input.chunk_llm(),
+                msgs,
+                &input.progress,
+                input.cancel.as_ref(),
+                "世界观分析",
+                Some(&|v: &Value| v.is_object()),
+            )
+            .await;
+        }
         let user = self.render_chunk(chapter_no, window_text, window_index, window_total)?;
         stream_json_object_with_retry(
             self.provider.as_ref(),
@@ -1195,6 +1276,8 @@ mod tests {
             existing_global_effects_summary: None,
             focus_character: None,
             unit_indices: None,
+            gc_all_prefix_cache: false,
+            gc_all_defer_finalize: false,
             window_tokens: None,
         }
     }
