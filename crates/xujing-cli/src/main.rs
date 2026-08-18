@@ -547,6 +547,15 @@ fn build_run_params(p: SessionPrelude) -> Result<tui::RunParams> {
         wb_cfg.system_prompt_template = "worldbuild_system.jinja".into();
         wb_cfg.role_definition =
             "虚静建设定助手：用多轮对话把用户脑洞收成可写库、可约束叙事的世界观包（开书最小集）。按五阶段补洞与审计，确认后写入世界状态；不做小说正文，不做完整大纲，不开场场面。".into();
+        wb_cfg.tools = vec![
+            "db_query".into(),
+            "worldbuild_progress".into(),
+            "worldbuild_audit".into(),
+            "generate_earth_names".into(),
+            "reference_read".into(),
+            "global_crafts_list".into(),
+            "global_crafts_get".into(),
+        ];
     }
     let (_, wb_prov) =
         llm_setup::resolve_agent_llm(&llm, "worldbuild", &mut wb_cfg, &mut provider_cache)?;
@@ -562,6 +571,15 @@ fn build_run_params(p: SessionPrelude) -> Result<tui::RunParams> {
         outline_cfg.system_prompt_template = "outline_system.jinja".into();
         outline_cfg.role_definition =
             "虚静大纲助手：整理方向级纲领（开场 scene→总纲→卷纲→章纲；细纲可选）；O1 定开场，第1章落地；只定主旨与方向，正文主导；除非用户点名不主动审计；不做小说正文，不做总调度，不做成书逆向。".into();
+        outline_cfg.tools = vec![
+            "db_query".into(),
+            "outline_progress".into(),
+            "outline_audit".into(),
+            "generate_earth_names".into(),
+            "reference_read".into(),
+            "global_crafts_list".into(),
+            "global_crafts_get".into(),
+        ];
     }
     let (_, ol_prov) =
         llm_setup::resolve_agent_llm(&llm, "outline", &mut outline_cfg, &mut provider_cache)?;
@@ -577,6 +595,15 @@ fn build_run_params(p: SessionPrelude) -> Result<tui::RunParams> {
         body_cfg.system_prompt_template = "body_system.jinja".into();
         body_cfg.role_definition =
             "虚静正文助手：正文主导；纲领只定方向；写可发表章节，确认后入库并同步世界状态；偏差可事后回改纲领。".into();
+        body_cfg.tools = vec![
+            "db_query".into(),
+            "writing_progress".into(),
+            "craft_lookup".into(),
+            "reference_read".into(),
+            "global_crafts_list".into(),
+            "global_crafts_get".into(),
+            "body_audit".into(),
+        ];
     }
     let (_, body_prov) =
         llm_setup::resolve_agent_llm(&llm, "body", &mut body_cfg, &mut provider_cache)?;
@@ -612,6 +639,9 @@ fn build_run_params(p: SessionPrelude) -> Result<tui::RunParams> {
             "db_query".into(),
             "craft_lookup".into(),
             "generate_earth_names".into(),
+            "reference_read".into(),
+            "global_crafts_list".into(),
+            "global_crafts_get".into(),
         ];
     }
     let (_, ch_prov) =
@@ -628,7 +658,13 @@ fn build_run_params(p: SessionPrelude) -> Result<tui::RunParams> {
         shuangdian_cfg.system_prompt_template = "shuangdian_system.jinja".into();
         shuangdian_cfg.role_definition =
             "虚静爽点助手：设计本书卷/章爽点节点与节奏约束；确认后写入 outline 爽点字段。".into();
-        shuangdian_cfg.tools = vec!["db_query".into(), "craft_lookup".into()];
+        shuangdian_cfg.tools = vec![
+            "db_query".into(),
+            "craft_lookup".into(),
+            "reference_read".into(),
+            "global_crafts_list".into(),
+            "global_crafts_get".into(),
+        ];
     }
     let (_, sd_prov) =
         llm_setup::resolve_agent_llm(&llm, "shuangdian", &mut shuangdian_cfg, &mut provider_cache)?;
@@ -689,6 +725,7 @@ fn build_run_params(p: SessionPrelude) -> Result<tui::RunParams> {
             "db_query".into(),
             "writing_progress".into(),
             "craft_lookup".into(),
+            "reference_read".into(),
             "global_crafts_list".into(),
             "global_crafts_get".into(),
             "body_audit".into(),

@@ -66,13 +66,25 @@
 | worldbuild | `db_query` `worldbuild_progress` `worldbuild_audit` `generate_earth_names` `reference_read` `global_crafts_list` `global_crafts_get` |
 | outline | `db_query` `outline_progress` `outline_audit` `generate_earth_names` `reference_read` `global_crafts_list` `global_crafts_get` |
 | body | `db_query` `writing_progress` `craft_lookup` `reference_read` `global_crafts_list` `global_crafts_get` `body_audit`（**无** goal 工具；自由写） |
-| drive | 配置同 body + `drive_beats_audit`；**运行时按 `DriveRuntime.allowed_tools` 求交**：细纲 gen=`global_crafts_*`+lookup+`reference_read`+query+progress；细纲 revise=仅 `db_query`+`reference_read`（**禁技法选型**）；细纲 audit=`drive_beats_audit`(+query)；**正文 gen/revise=`db_query`+`reference_read`（查设定核对硬锁，禁技法选型）**；章级正文 audit=`body_audit`(full)；采纳=空。**审计与改稿分轮**：审计只出建议；改稿另轮（正文用 `drive_prose`） |
+| drive | 配置同 body + `drive_beats_audit`；**运行时按 `DriveRuntime.allowed_tools` 求交**：Clarify=`db_query`+`reference_read`+`writing_progress`（**禁技法**）；细纲 gen=`global_crafts_*`+lookup+`reference_read`+query+progress；细纲 revise=仅 `db_query`+`reference_read`（**禁技法选型**）；细纲 audit=`drive_beats_audit`(+query)；**正文 gen/revise=`db_query`+`reference_read`（查设定核对硬锁，禁技法选型）**；章级正文 audit=`body_audit`(full)；采纳=空。系统提示 `tools_guidance` 与本轮有效 tool 同步。**审计与改稿分轮**：审计只出建议；改稿另轮（正文用 `drive_prose`） |
 | maintain | `db_query` `maintain_audit` |
 | character | `db_query` `craft_lookup` `generate_earth_names` `reference_read` `global_crafts_list` `global_crafts_get` |
 | shuangdian | `db_query` `craft_lookup` `reference_read` `global_crafts_list` `global_crafts_get` |
 | editor | `db_query` `editor_audit` `request_user_input` |
 | polish | `craft_lookup` `global_crafts_list` `global_crafts_get` `polish_chapter` |
 
+#### Agent → 全局技法 domain（生成侧 list→get）
+
+| Agent | 点名 domain |
+|-------|-------------|
+| worldbuild | `worldview` |
+| outline | `chapter_outline` / `worldview` / `shuangdian` / `volume_outline` / `foreshadowing` |
+| body | `paragraph_effect` / `chapter_outline` / `character_case` / `shuangdian` / `writing_style`（`foreshadowing` 按需） |
+| drive | **仅细纲 gen**：`paragraph_effect` / `chapter_outline` / `character_case` / `shuangdian` / `foreshadowing`（`worldview` 按需）；**不**消费全局 `writing_style`（靠 style_reference）；正文/改稿/澄清禁选型 |
+| character | `character_case`（`worldview` 按需） |
+| shuangdian | `shuangdian`；S2 加 `volume_outline` |
+| polish | 重排时 `paragraph_effect`（可辅 `chapter_outline`/`character_case`/`writing_style`） |
+| narrative / editor / maintain | 不选型 |
 ### Main 协作委派（非 Goal）
 
 - **定位**：`/agent main`（narrative）结对导演：会话/澄清/编排/汇报；**禁止亲自写正文或【本轮拟写入】**；一切创作/写库 → `spawn_agent` → `wait_agent`/`list_agents`。**不**替代 `/goal` 长链路 checklist。
@@ -115,7 +127,7 @@
 1. 项目根 `style_reference.txt`（硬加载·最高）
 2. 项目 `reference/` 参考文档（世界观/设定/时间线等，支持 txt/md/html；仅注入目录清单，**按需 `reference_read` 读全文**；涉设定核对时硬约束，不凭空猜测）
 3. 全局技法八类（生成侧优先 list→get 选型；本章首次 list **禁 `q`**、`limit=200`；get 单次可点名 1～8 张卡，选 **1 张主卡**定主 structure + 1~3 张辅卡取局部手法组合，禁机械拼装多套 structure；返回含各卡 `profile_json` 结构化参考，仅作结构/节奏参考，禁止照搬专名或原文）
-   - **文风**：`style_reference.txt` > 全局 `writing_style` > 项目 `crafts_writing_styles`；body 自由写强制 list/get 主文风卡；Drive 正文仍禁技法选型
+   - **文风**：`style_reference.txt` > 全局 `writing_style` > 项目 `crafts_writing_styles`；body 自由写强制 list/get 主文风卡；**Drive 不消费全局 writing_style 卡**（靠 style_reference 注入），正文仍禁技法选型
    - **伏笔**：全局 `foreshadowing` 为可换皮节奏卡；outline 起草 `foreshadow_json` 前与 Drive 细纲强制；不落地项目 `/extract`
 4. 项目 `crafts_*`（辅助）
 5. 内置中国网文默认（`config/default_cn_web_novel_style.txt`）

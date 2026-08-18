@@ -94,17 +94,7 @@ impl NarrativeAgent {
         let context_truncated = ctx.truncated;
         let context_note = ctx.trimmed_note.clone();
 
-        let system = build_system_prompt(&ctx, &cfg, Some(self.project_root.as_path()));
-        let near_nudge = body_near_nudge(&cfg.agent_id, history, user_input);
-        let history_chars: usize = history.iter().map(|m| m.content.chars().count()).sum();
-        let nudge_chars = near_nudge.as_ref().map(|s| s.chars().count()).unwrap_or(0);
-        let prompt_tokens_est = ((system.chars().count()
-            + history_chars
-            + nudge_chars
-            + user_input.chars().count())
-            / 4) as u32;
-        let messages = build_turn_messages(&system, history, user_input, near_nudge.as_deref());
-
+        // 与 specs_for 同一份有效列表：Drive 阶段白名单求交后，系统提示 tools_guidance 也只列本轮可用 tool
         let effective_tools: Vec<String> = match tool_allowlist {
             Some(allow) if allow.is_empty() => Vec::new(),
             Some(allow) => cfg
@@ -115,6 +105,19 @@ impl NarrativeAgent {
                 .collect(),
             None => cfg.tools.clone(),
         };
+        let mut prompt_cfg = cfg.clone();
+        prompt_cfg.tools = effective_tools.clone();
+        let system = build_system_prompt(&ctx, &prompt_cfg, Some(self.project_root.as_path()));
+        let near_nudge = body_near_nudge(&cfg.agent_id, history, user_input);
+        let history_chars: usize = history.iter().map(|m| m.content.chars().count()).sum();
+        let nudge_chars = near_nudge.as_ref().map(|s| s.chars().count()).unwrap_or(0);
+        let prompt_tokens_est = ((system.chars().count()
+            + history_chars
+            + nudge_chars
+            + user_input.chars().count())
+            / 4) as u32;
+        let messages = build_turn_messages(&system, history, user_input, near_nudge.as_deref());
+
         let tool_specs = tools.specs_for(&effective_tools);
         let mut tool_summaries = Vec::new();
 

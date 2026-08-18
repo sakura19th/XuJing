@@ -92,7 +92,7 @@ pub(crate) fn start_generation(
         chapter_no: None,
         outline_near: outline_near_for_thread(params),
     };
-    // Drive：按运行时白名单与 agent tools 求交（正文 gen 仅 db_query；AuditProse→body_audit 整章审）
+    // Drive：按运行时白名单与 agent tools 求交（正文 gen/revise=`db_query`+`reference_read`；AuditProse→body_audit 整章审）
     let tool_allowlist: Option<Vec<String>> =
         if params.status.agent_thread == "drive" {
             params.session_meta.drive.as_ref().map(|d| {

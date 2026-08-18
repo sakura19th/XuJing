@@ -58,6 +58,68 @@ mod tests {
     }
 
     #[test]
+    fn tools_guidance_follows_effective_tools_list() {
+        let mut with_gc = AgentConfig::default();
+        with_gc.tools = vec![
+            "db_query".into(),
+            "global_crafts_list".into(),
+            "global_crafts_get".into(),
+        ];
+        let g = tools_guidance_block(&with_gc);
+        assert!(g.contains("global_crafts_list"));
+        assert!(g.contains("只 list 本线程工作方式点名的 domain"));
+
+        let mut no_gc = with_gc.clone();
+        no_gc.tools = vec!["db_query".into(), "reference_read".into()];
+        let g2 = tools_guidance_block(&no_gc);
+        assert!(!g2.contains("global_crafts_list"));
+        assert!(g2.contains("reference_read") || g2.contains("db_query"));
+    }
+
+    #[test]
+    fn drive_system_hides_forced_crafts_when_tools_disabled() {
+        let ctx = AssembledContext {
+            system_prompt: String::new(),
+            writing_block: "第1章".into(),
+            current_chapter_block: "章纲".into(),
+            crafts_block: "".into(),
+            style_reference_block: "范文".into(),
+            project_instructions: "".into(),
+            ..Default::default()
+        };
+        let mut cfg = AgentConfig::default();
+        cfg.agent_id = "drive".into();
+        cfg.system_prompt_template = "drive_system.jinja".into();
+        cfg.role_definition = "drive".into();
+        // 模拟正文/改稿轮：有效 tool 无 global_crafts_*
+        cfg.tools = vec!["db_query".into(), "reference_read".into()];
+        let prompt = build_system_prompt(&ctx, &cfg, None);
+        assert!(
+            prompt.contains("本轮未开放技法 tool") || prompt.contains("未开放技法"),
+            "drive system without global_crafts_list must say crafts tools are closed"
+        );
+        assert!(
+            !prompt.contains("技法选型仅在细纲生成轮"),
+            "must not show forced list/get selection when crafts tools disabled"
+        );
+
+        cfg.tools = vec![
+            "db_query".into(),
+            "global_crafts_list".into(),
+            "global_crafts_get".into(),
+            "reference_read".into(),
+            "writing_progress".into(),
+            "craft_lookup".into(),
+        ];
+        let prompt_gen = build_system_prompt(&ctx, &cfg, None);
+        assert!(
+            prompt_gen.contains("技法选型仅在细纲生成轮"),
+            "GenBeats effective tools must keep forced crafts selection"
+        );
+        assert!(!prompt_gen.contains("本轮未开放技法 tool"));
+    }
+
+    #[test]
     fn worldbuild_system_has_write_block_format_and_confirm_turn_rules() {
         let ctx = AssembledContext {
             system_prompt: String::new(),

@@ -97,7 +97,7 @@ impl DriveStage {
         }
     }
 
-    /// 细纲阶段（可调全局技法）。
+    /// 细纲工作阶段（含改稿/审计/等待）；**仅 GenBeats** 开放全局技法 tool。
     pub fn is_beats_work(self) -> bool {
         matches!(
             self,

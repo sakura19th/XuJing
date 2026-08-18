@@ -367,6 +367,7 @@ mod tests {
             "style_reference_block",
             "deai_block",
             "tools_guidance",
+            "enabled_tools",
             "schema_card",
             "worldbuild_block",
             "scene_description",
