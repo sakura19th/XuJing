@@ -178,10 +178,12 @@
 xujing init | run | serve [--host|--port] | launcher | unlock | secrets set|clear | llm-check | exec [--gate auto|dsh] …
 ```
 
+启动器关窗口会停网页服务（PID：`~/.xujing/serve.pid`）；「停止网页」可关后台。
+
 ```
 项目/.xujing/{world.db,cli.lock,sessions/,snapshots/,compare_runs/,extractor_runs/}
 项目/{extractor/,reference/,style_reference.txt}
-~/.xujing/{llm.toml,global_crafts.db,credentials.enc,AGENTS.md}
+~/.xujing/{llm.toml,global_crafts.db,credentials.enc,AGENTS.md,serve.pid}
 仓库/{config/*_agent.json,templates/,web/,typecho/XujingCompare/}
 ```
 
@@ -214,7 +216,7 @@ Web API 权威：[`crates/xujing-web/src/routes/`](crates/xujing-web/src/routes/
 |----|----------------|
 | craft 同构提取 | `paragraph_effect/`（已拆 tests）、`volume_outline`、`worldview`/`character_case`/`shuangdian`/`foreshadowing`/`reverse` |
 | db | `repo/mod`、`migrate`、`body_repo`/`maintain_repo`/`outline_repo`/`global_crafts`/`crafts` |
-| cli / agent / core | `complete`、`tui/editor`、`goal.rs`、`tool_loop`、`continue_loop`、`generation`、`launcher` |
+| cli / agent / core | `complete`、`tui/editor`、`goal.rs`、`tool_loop`、`continue_loop`、`generation`、`launcher/` |
 | web | `web/src/styles/app.css`、`GlobalCraftsPane.tsx` |
 
 不计债：`docs/codex-main/**`、研究文档、lockfile、static 打包产物。优先收益：craft 公共 pipeline。

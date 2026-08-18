@@ -2,20 +2,22 @@
 //!
 //! 作为 `xujing` 的一个模式（默认无参数即进入）。「继续写作 / 网页查看 / 新建」会以
 //! 子进程方式重新调用当前 exe 的 `run` / `serve` / `init` 子命令；「模型设置」直接读写
-//! 全局 `~/.xujing/llm.toml`（复用 xujing-core 的 `LlmSection`）。
+//! 全局 `~/.xujing/llm.toml`（复用 xujing-core 的 `LlmSection`）。网页进程生命周期见 `serve`。
+
+mod serve;
 
 use eframe::egui;
 use std::path::PathBuf;
-use std::process::{Child, Command, Stdio};
+use std::process::Command;
 use xujing_core::{load_llm_config_at, save_llm_config, LlmProfile, LlmSection};
+
+use self::serve::ServeHandle;
 
 #[cfg(windows)]
 use std::os::windows::process::CommandExt;
 
 #[cfg(windows)]
 const CREATE_NEW_CONSOLE: u32 = 0x0000_0010;
-#[cfg(windows)]
-const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
 /// 思考强度选项（0=不设置；1..3 = low/medium/high，写入 `extra_body.reasoning_effort`）。
 const REASONING_OPTIONS: &[&str] = &["无", "low", "medium", "high"];
@@ -59,8 +61,8 @@ pub fn run_launcher() -> eframe::Result {
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title("虚静")
-            .with_inner_size([540.0, 500.0])
-            .with_min_inner_size([460.0, 420.0]),
+            .with_inner_size([620.0, 500.0])
+            .with_min_inner_size([520.0, 420.0]),
         ..Default::default()
     };
     eframe::run_native(
@@ -92,9 +94,7 @@ struct App {
     project_dir: String,
     port: String,
     status: String,
-    serve_child: Option<Child>,
-    // serve spawn 后的启动观察窗：满 1.2s 仍未退出视为启动成功，替代 UI 线程 sleep
-    serve_started: Option<std::time::Instant>,
+    serve: ServeHandle,
     show_settings: bool,
     llm: LlmSection,
     settings_status: String,
@@ -124,12 +124,14 @@ impl App {
         } else {
             "http://127.0.0.1:7890".into()
         };
+        let status = serve::leftover_status().unwrap_or_else(|| {
+            "就绪。请先选择或新建一个小说目录。".into()
+        });
         Self {
             project_dir: state.project_dir,
             port: state.port,
-            status: "就绪。请先选择或新建一个小说目录。".into(),
-            serve_child: None,
-            serve_started: None,
+            status,
+            serve: ServeHandle::new(),
             show_settings: false,
             llm,
             settings_status: String::new(),
@@ -245,22 +247,7 @@ impl App {
         }
     }
 
-    fn toggle_web(&mut self) {
-        if self.serve_child.is_some() {
-            if let Some(mut child) = self.serve_child.take() {
-                let _ = child.kill();
-                let _ = child.wait();
-            }
-            self.serve_started = None;
-            self.status = "网页已停止。".into();
-            return;
-        }
-
-        let dir = self.project_dir.trim().to_string();
-        if dir.is_empty() {
-            self.status = "请先选择或新建一个小说目录。".into();
-            return;
-        }
+    fn start_web(&mut self) {
         let port = match parse_web_port(&self.port) {
             Ok(p) => p,
             Err(e) => {
@@ -271,68 +258,39 @@ impl App {
         self.port = port.to_string();
         self.persist();
 
-        let log = state_dir().join("serve.log");
-        let logf = match std::fs::File::create(&log) {
-            Ok(f) => f,
-            Err(e) => {
-                self.status = format!("无法写日志文件 {}：{e}", log.display());
-                return;
-            }
-        };
-        let Ok(logf2) = logf.try_clone() else {
-            self.status = "无法复制日志句柄".into();
+        if self.serve.our_serve_on_port(port) {
+            let url = format!("http://127.0.0.1:{port}");
+            open_browser(&url);
+            self.status = format!("网页已在运行：{url}");
             return;
-        };
+        }
 
-        let exe = Self::self_exe();
-        let mut cmd = Command::new(&exe);
-        cmd.args([
-            "serve",
-            "--project",
-            dir.as_str(),
-            "--host",
-            "127.0.0.1",
-            "--port",
-            self.port.as_str(),
-        ]);
-        cmd.stdout(Stdio::from(logf2));
-        cmd.stderr(Stdio::from(logf));
-        #[cfg(windows)]
-        cmd.creation_flags(CREATE_NO_WINDOW);
+        let dir = self.project_dir.trim().to_string();
+        if dir.is_empty() {
+            self.status = "请先选择或新建一个小说目录。".into();
+            return;
+        }
 
-        match cmd.spawn() {
-            Ok(child) => {
-                self.serve_child = Some(child);
-                self.serve_started = Some(std::time::Instant::now());
+        match self
+            .serve
+            .start(&Self::self_exe(), &dir, port, &state_dir())
+        {
+            Ok(()) => {
                 let url = format!("http://127.0.0.1:{port}");
                 open_browser(&url);
-                self.status = format!("网页已启动：{url}（点「停止网页」可关闭）");
+                self.status = format!("网页已启动：{url}（点「停止网页」或关启动器可关闭）");
             }
-            Err(e) => self.status = format!("启动失败：{e}"),
+            Err(e) => self.status = e,
         }
     }
 
-    /// serve 启动观察窗到期检查：早期退出（端口占用等）报错，否则确认启动成功。
+    fn stop_web(&mut self) {
+        self.status = self.serve.stop();
+    }
+
     fn check_serve_startup(&mut self) {
-        let Some(started) = self.serve_started else { return };
-        if started.elapsed() < std::time::Duration::from_millis(1200) {
-            return;
-        }
-        self.serve_started = None;
-        let exited = self
-            .serve_child
-            .as_mut()
-            .and_then(|c| c.try_wait().ok().flatten());
-        if let Some(status) = exited {
-            if !status.success() {
-                self.serve_child = None;
-                let log = state_dir().join("serve.log");
-                self.status = format!(
-                    "网页启动失败（退出码 {:?}），详见 {}",
-                    status.code(),
-                    log.display()
-                );
-            }
+        if let Some(msg) = self.serve.check_startup() {
+            self.status = msg;
         }
     }
 
@@ -712,13 +670,15 @@ impl eframe::App for App {
                 if ui.button("✍ 继续写作（TUI）").clicked() {
                     self.start_writing();
                 }
-                let web_label = if self.serve_child.is_some() {
-                    "■ 停止网页"
-                } else {
-                    "🌐 网页查看"
-                };
-                if ui.button(web_label).clicked() {
-                    self.toggle_web();
+                if ui.button("🌐 网页查看").clicked() {
+                    self.start_web();
+                }
+                let stoppable = self.serve.is_stoppable();
+                if ui
+                    .add_enabled(stoppable, egui::Button::new("■ 停止网页"))
+                    .clicked()
+                {
+                    self.stop_web();
                 }
                 if ui.button("⚙ 模型设置").clicked() {
                     self.show_settings = true;
@@ -737,19 +697,20 @@ impl eframe::App for App {
         self.settings_ui(ctx);
 
         // 拉模型列表 / serve 启动观察期：定时请求重绘，结果到达不依赖鼠标键盘输入
-        if self.fetch_rx.is_some() || self.serve_started.is_some() {
+        if self.fetch_rx.is_some() || self.serve.observing_startup() {
             ctx.request_repaint_after(std::time::Duration::from_millis(200));
         }
+    }
+
+    fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
+        let _ = self.serve.stop();
     }
 }
 
 impl Drop for App {
     /// 窗口关闭时带走 serve 子进程，避免留下不可见的后台进程占住端口。
     fn drop(&mut self) {
-        if let Some(mut child) = self.serve_child.take() {
-            let _ = child.kill();
-            let _ = child.wait();
-        }
+        let _ = self.serve.stop();
     }
 }
 

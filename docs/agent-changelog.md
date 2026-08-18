@@ -7,6 +7,7 @@
 
 | 日期 | 变更 |
 |------|------|
+| 2026-08-18 | **启动器网页启停**：`launcher/` 拆出 `serve.rs`；PID 落 `~/.xujing/serve.pid`；「网页查看」先停旧再开；独立「停止网页」；关窗口走 `on_exit`/`Drop` 停服务 |
 | 2026-08-18 | **审阅修补**：Web `outline_*` 只读（删/改走 CLI）；启动器 port 仅 u16；`extractor.dir` 项目内相对路径；`/gc run all` 复用正文 excerpt+catalog/checkpoint 缓存；migrate v20 热表索引；物品状态一次 JOIN；拆 `paragraph_effect/`；删死代码 extract_legacy outline/body、`NovelImport`、`api.lock`；精简 agent.md || 2026-08-17 | **Agent↔全局技法对齐**：`run_turn` 用有效 tool 渲染 `tools_guidance`+`enabled_tools`；Drive 非 GenBeats 禁强制 list；改稿/正文 nudge 与白名单同步；必检 domain 收窄；fallback tools 与 JSON 对齐；agent.md 补 Clarify 与 domain 消费表 |
 | 2026-08-17 | **`/gc all` run_meta 防污染**：按箱 ephemeral `unit_indices` 不落盘；`gc_all_prefix_cache` 时 `apply_to_input` 不恢复；有 `*_failed_units` 时 `record_ok` 不标 Done |
 | 2026-08-17 | **`/gc run all` 前缀缓存 + 按箱对齐**：分析轮三 message（共享正文前缀+域任务后缀）；强制不切窗；外层按装箱循环、同箱最多 `max_parallel` 路；单域提示词顺序不变；`unit_indices`/`gc_all_defer_finalize`/`merge_failed_unit_labels` 支撑调度 |
