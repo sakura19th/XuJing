@@ -21,7 +21,7 @@ use tower_http::services::{ServeDir, ServeFile};
 use xujing_core::{
     format_session_time, load_config, load_llm_config, save_app_config, set_llm_http_proxy,
     set_llm_profile_sampling, AppConfig, CliLockInfo, JsonlSessionStore, ProjectLock, SessionStore,
-    INSTRUCTION_BYTE_LIMIT,
+    INSTRUCTION_BYTE_LIMIT, resolve_extractor_root,
 };
 use xujing_db::{
     delete_row, display_chapter_heading, editable_columns, get_row_as_json, insert_row,

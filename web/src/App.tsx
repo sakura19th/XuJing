@@ -31,6 +31,9 @@ export default function App() {
     () => Number(localStorage.getItem(RIGHT_KEY)) || 300,
   );
   const drag = useRef<"left" | "right" | null>(null);
+  const appRef = useRef<HTMLDivElement>(null);
+  const leftWRef = useRef(leftW);
+  const rightWRef = useRef(rightW);
 
   const applySelection = useCallback((sel: Selection) => {
     setSelection(sel);
@@ -70,19 +73,32 @@ export default function App() {
   }, []);
 
   useEffect(() => {
+    leftWRef.current = leftW;
+    rightWRef.current = rightW;
+  }, [leftW, rightW]);
+
+  useEffect(() => {
     const onMove = (e: MouseEvent) => {
       if (!drag.current) return;
+      const el = appRef.current;
       if (drag.current === "left") {
         const w = Math.min(420, Math.max(180, e.clientX));
-        setLeftW(w);
-        localStorage.setItem(LEFT_KEY, String(w));
+        leftWRef.current = w;
+        el?.style.setProperty("--left-w", `${w}px`);
       } else {
         const w = Math.min(420, Math.max(180, window.innerWidth - e.clientX));
-        setRightW(w);
-        localStorage.setItem(RIGHT_KEY, String(w));
+        rightWRef.current = w;
+        el?.style.setProperty("--right-w", `${w}px`);
       }
     };
     const onUp = () => {
+      if (drag.current === "left") {
+        setLeftW(leftWRef.current);
+        localStorage.setItem(LEFT_KEY, String(leftWRef.current));
+      } else if (drag.current === "right") {
+        setRightW(rightWRef.current);
+        localStorage.setItem(RIGHT_KEY, String(rightWRef.current));
+      }
       drag.current = null;
       document.body.style.cursor = "";
       document.body.style.userSelect = "";
@@ -107,6 +123,7 @@ export default function App() {
 
   return (
     <div
+      ref={appRef}
       className="app"
       style={
         {

@@ -1,6 +1,8 @@
 # 虚静 PRD
 
 > 「陶钧文思，贵在虚静。」—— 刘勰《文心雕龙·神思》
+>
+> **本文是 2026-07-15 产品愿景稿，不是实现 SSOT。** 当前行为以 [README.md](README.md) 与 [agent.md](agent.md) 为准。历史上的 `/import` / `NovelImport` 已落地为 `/extract`（项目库）与 `/gc`（全局技法库）。
 
 | 字段 | 内容 |
 |------|------|
@@ -164,7 +166,7 @@ SQL 数据库是唯一真相来源（single source of truth）。用户输入、
 
 能仿 Codex 的予以对齐（如 `/status`、`/compact`、`/resume`、`/fork`、审批相关）；领域指令示例：
 
-- `/scene` `/character` `/craft`（叙事技法）`/import` `/model` `/save` `/history` `/mode` 等
+- `/scene` `/character` `/craft`（叙事技法）`/extract` `/gc` `/model` `/save` `/history` `/mode` 等
 - 支持自定义指令库扩展
 
 #### Web
@@ -242,7 +244,7 @@ SQL 数据库是唯一真相来源（single source of truth）。用户输入、
 | 输出日志 | P1 | 时间倒序；场景/时间筛选 |
 | 成果阅读 | P1 | 章节/场景导航、搜索 |
 | 运行锁定 | P0 | CLI 运行中仅查看 |
-| 手动编辑 | P2 | 空闲时可改；记操作日志；可撤销（细节待决） |
+| 手动编辑 | P2 | 空闲时可改；记操作日志；无通用 undo（章节 revision 可恢复） |
 | DB 浏览器 | P2 | 只读查询，行数限制 |
 
 #### 7.2.5 Agent 系统与组装规范（P0）
@@ -308,11 +310,11 @@ Agent 负责：收指令 → 装上下文 → 调模型 → 工具调用 → 处
 
 | 功能点 | 优先级 | 说明 |
 |--------|--------|------|
-| 小说导入 | P1 | `/import novel <path>`；.txt/.md；大小与编码限制；实现为 `NovelImport` 策略，不塞进 Agent 核心 |
+| 小说导入 | P1 | **历史名 `/import` / `NovelImport`**；现为 `/extract`（项目库）与 `/gc`（全局技法库）；`.txt/.md`；大小与编码限制 |
 | 技法提取 | P1 | 维度以 **种子数据/配置** 维护（如角色塑造、场景描写、对话节奏、转折、氛围等），允许用户扩展类型，禁止仅靠 Rust 穷举枚举封死 |
 | 技法库更新 | P1 | 同类型版本升级；用户确认后再写入（推荐） |
 | 技法应用 | P1 | 组装时注入；Token 上限裁剪；宜元数据常驻、正文按需（渐进披露思路） |
-| 进化扩展 | 预留 | `EvolutionStrategy` trait：`NovelImport` 为首实现；后续评估反馈等只加实现 |
+| 进化扩展 | 预留 | `EvolutionStrategy` trait：`WritingStyleExtractor` 为首实现；后续评估反馈等只加实现 |
 
 #### 7.2.8 模板系统（P0）
 
@@ -384,9 +386,9 @@ CLI 与 Web 共享后端与库；**CLI 运行时 Web 只读锁**。多 CLI 同�
 | Agent | `AgentDefinition` + 工厂 | `narrative` | JSON/TOML 声明 + 注册表，禁止只认 `narrative_agent_v1` 字符串分支 |
 | 工具 Tool | `Tool`（name/schema/invoke） | `db_query` / `db_write` / `craft_lookup` | 注册进 `ToolRegistry`；MCP 日后挂同一注册表 |
 | 上下文组装 | `ContextAssembler` | `SqlTemplateAssembler` | 预留 `AiAutoExtractAssembler`；策略名来自配置 |
-| 技法进化 | `EvolutionStrategy` | `NovelImport` | 新增策略实现并注册，不改组装主路径 |
+| 技法进化 | `EvolutionStrategy` | `WritingStyleExtractor` | 新增策略实现并注册，不改组装主路径 |
 | 评估 | `Evaluator` | noop / stub | 后续评估集实现替换 stub |
-| Slash 指令 | `SlashCommand` | `/status` `/compact` `/import` … | 指令表注册；支持用户自定义指令库目录加载 |
+| Slash 指令 | `SlashCommand` | `/status` `/compact` `/extract` `/gc` … | 指令表注册；支持用户自定义指令库目录加载 |
 | 输出解析 | `OutputHandler` | 叙事可见 + sidechannel 状态 | 可替换解析策略，不绑死「尾部 JSON」一种 |
 | 会话存储 | `SessionStore` | JSONL/transcript 文件 | 可换存储后端而不改 resume/fork API |
 

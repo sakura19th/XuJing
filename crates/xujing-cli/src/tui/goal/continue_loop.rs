@@ -550,7 +550,7 @@ pub(crate) fn resolve_goal_source_path(params: &RunParams, source: &str) -> Resu
     if direct.is_file() {
         return Ok(direct);
     }
-    let extractor_root = params.project_root.join(&params.extractor_dir);
+    let extractor_root = extractor_root_of(params)?;
     resolve_extract_target(&extractor_root, source)
 }
 

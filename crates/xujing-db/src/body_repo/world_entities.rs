@@ -14,26 +14,32 @@ impl ProjectRepo<'_> {
         before_chapter_no: Option<i64>,
     ) -> Result<Vec<ItemWithState>, DbError> {
         let state_filter = if before_chapter_no.is_some() {
-            "AND (s.source_chapter_no IS NULL OR s.source_chapter_no = 0 OR s.source_chapter_no < ?2)"
+            "AND (source_chapter_no IS NULL OR source_chapter_no = 0 OR source_chapter_no < ?2)"
         } else {
             ""
         };
         let sql = format!(
             "SELECT i.id, i.project_id, i.name, i.item_type, i.description, i.owner_character_id,
                     i.meta_json,
-                    COALESCE((SELECT current_state FROM item_states s WHERE s.item_id=i.id
-                              {state_filter}
-                              ORDER BY seq_no DESC, updated_at DESC LIMIT 1), ''),
-                    COALESCE((SELECT location_note FROM item_states s WHERE s.item_id=i.id
-                              {state_filter}
-                              ORDER BY seq_no DESC, updated_at DESC LIMIT 1), ''),
-                    COALESCE((SELECT label FROM item_states s WHERE s.item_id=i.id
-                              {state_filter}
-                              ORDER BY seq_no DESC, updated_at DESC LIMIT 1), ''),
-                    (SELECT source_chapter_no FROM item_states s WHERE s.item_id=i.id
-                              {state_filter}
-                              ORDER BY seq_no DESC, updated_at DESC LIMIT 1)
-             FROM items i WHERE i.project_id=?1 ORDER BY i.name"
+                    COALESCE(s.current_state, ''),
+                    COALESCE(s.location_note, ''),
+                    COALESCE(s.label, ''),
+                    s.source_chapter_no
+             FROM items i
+             LEFT JOIN (
+               SELECT item_id, current_state, location_note, label, source_chapter_no
+               FROM (
+                 SELECT item_id, current_state, location_note, label, source_chapter_no,
+                        ROW_NUMBER() OVER (
+                          PARTITION BY item_id
+                          ORDER BY seq_no DESC, updated_at DESC
+                        ) AS rn
+                 FROM item_states
+                 WHERE 1=1 {state_filter}
+               ) ranked
+               WHERE rn = 1
+             ) s ON s.item_id = i.id
+             WHERE i.project_id=?1 ORDER BY i.name"
         );
         let mut stmt = self.conn.prepare(&sql)?;
         let map_row = |row: &rusqlite::Row<'_>| -> rusqlite::Result<ItemWithState> {

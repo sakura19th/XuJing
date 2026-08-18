@@ -7,21 +7,50 @@ use super::domains::{
 use super::*;
 use crate::checkpoint::{load_checkpoint, ExtractStage};
 use crate::failed_units::{failed_units_filename, load_failed_unit_nos};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use tokio::sync::Semaphore;
 
-fn domain_needs_unit(dir: &Path, kind: CraftExtractKind, chapter_no: i64) -> bool {
-    if let Some(fname) = failed_units_filename(kind) {
-        if load_failed_unit_nos(dir, fname).contains(&chapter_no) {
-            return true;
-        }
-    }
+struct DomainUnitIndex {
+    failed_nos: HashSet<i64>,
+    next_chunk_index: Option<usize>,
+    done: bool,
+}
+
+fn preload_domain_unit_index(dir: &Path, kind: CraftExtractKind) -> DomainUnitIndex {
+    let failed_nos = failed_units_filename(kind)
+        .map(|fname| load_failed_unit_nos(dir, fname))
+        .unwrap_or_default();
     match load_checkpoint(dir) {
-        Ok(Some(cp)) if cp.stage == ExtractStage::Done => false,
-        Ok(Some(cp)) => (chapter_no as usize) >= cp.next_chunk_index.max(1),
-        _ => true,
+        Ok(Some(cp)) if cp.stage == ExtractStage::Done => DomainUnitIndex {
+            failed_nos,
+            next_chunk_index: None,
+            done: true,
+        },
+        Ok(Some(cp)) => DomainUnitIndex {
+            failed_nos,
+            next_chunk_index: Some(cp.next_chunk_index.max(1)),
+            done: false,
+        },
+        _ => DomainUnitIndex {
+            failed_nos,
+            next_chunk_index: None,
+            done: false,
+        },
+    }
+}
+
+fn domain_needs_unit(idx: &DomainUnitIndex, chapter_no: i64) -> bool {
+    if idx.failed_nos.contains(&chapter_no) {
+        return true;
+    }
+    if idx.done {
+        return false;
+    }
+    match idx.next_chunk_index {
+        Some(next) => (chapter_no as usize) >= next,
+        None => true,
     }
 }
 
@@ -105,6 +134,12 @@ pub(super) async fn run_domains_chunk_aligned(
         .map(|(k, d, r)| (domain_key(k).to_string(), (k, d, r)))
         .collect();
 
+    let catalogs = Arc::new(catalog_map_for_kinds(&pending_kinds));
+    let unit_index: HashMap<String, DomainUnitIndex> = job_map
+        .iter()
+        .map(|(key, (kind, dir, _))| (key.clone(), preload_domain_unit_index(dir, *kind)))
+        .collect();
+
     let path_str = cp.source_path.clone();
     let text = if let Some(ref excerpt) = base.text_excerpt {
         excerpt.clone()
@@ -112,6 +147,7 @@ pub(super) async fn run_domains_chunk_aligned(
         read_novel_file(Path::new(&path_str))?
     };
     let mut base = base.clone();
+    base.text_excerpt = Some(text.clone());
     base.window_tokens = Some(0);
     base.gc_all_prefix_cache = true;
 
@@ -176,8 +212,8 @@ pub(super) async fn run_domains_chunk_aligned(
                 if domain_hard_err.contains_key(key) {
                     return false;
                 }
-                let (_, dir, _) = job_map.get(key).expect("job");
-                domain_needs_unit(dir, *k, chapter_no)
+                let idx = unit_index.get(key).expect("job");
+                domain_needs_unit(idx, chapter_no)
             })
             .collect();
         if wave_kinds.is_empty() {
@@ -208,6 +244,7 @@ pub(super) async fn run_domains_chunk_aligned(
                 let progress = spawn_progress_proxy_pub(&base.progress, tag);
                 let input = make_unit_input(&base, kind, &focus, ci, true, progress);
                 let cancel = base.cancel.clone();
+                let catalogs = catalogs.clone();
                 handles.push(tokio::spawn(async move {
                     if cancelled(&cancel) {
                         return (
@@ -215,7 +252,15 @@ pub(super) async fn run_domains_chunk_aligned(
                             Err(EvolutionError::Message("已取消提取".into())),
                         );
                     }
-                    let r = run_one_domain(&extractors, kind, input, run_dir, use_resume).await;
+                    let r = run_one_domain(
+                        &extractors,
+                        kind,
+                        input,
+                        run_dir,
+                        use_resume,
+                        catalogs.as_ref(),
+                    )
+                    .await;
                     (kind, r)
                 }));
             }
@@ -258,6 +303,7 @@ pub(super) async fn run_domains_chunk_aligned(
         let input = make_unit_input(&base, kind, &focus, 0, false, progress);
         let cancel = base.cancel.clone();
         let sem = sem.clone();
+        let catalogs = catalogs.clone();
         fin_handles.push(tokio::spawn(async move {
             let _permit = match sem.acquire_owned().await {
                 Ok(p) => p,
@@ -274,7 +320,7 @@ pub(super) async fn run_domains_chunk_aligned(
                     Err(EvolutionError::Message("已取消提取".into())),
                 );
             }
-            let r = run_one_domain(&extractors, kind, input, run_dir, true).await;
+            let r = run_one_domain(&extractors, kind, input, run_dir, true, catalogs.as_ref()).await;
             (kind, r)
         }));
     }

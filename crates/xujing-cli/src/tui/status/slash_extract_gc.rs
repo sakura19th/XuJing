@@ -79,7 +79,13 @@ pub(crate) async fn handle_slash_extract_gc(
                 return true;
             }
         };
-        let extractor_root = params.project_root.join(&params.extractor_dir);
+        let extractor_root = match extractor_root_of(params) {
+            Ok(p) => p,
+            Err(e) => {
+                lines.push(err(e));
+                return true;
+            }
+        };
         let path = match resolve_extract_target(&extractor_root, &file_part) {
             Ok(p) => p,
             Err(e) => {
@@ -181,7 +187,13 @@ pub(crate) async fn handle_slash_extract_gc(
                         return true;
                     }
                 };
-            let extractor_root = params.project_root.join(&params.extractor_dir);
+            let extractor_root = match extractor_root_of(params) {
+                Ok(p) => p,
+                Err(e) => {
+                    lines.push(err(e));
+                    return true;
+                }
+            };
             let path = match resolve_extract_target(&extractor_root, &file_part) {
                 Ok(p) => p,
                 Err(e) => {
@@ -286,7 +298,13 @@ pub(crate) async fn handle_slash_extract_gc(
             )));
             return true;
         }
-        let extractor_root = params.project_root.join(&params.extractor_dir);
+        let extractor_root = match extractor_root_of(params) {
+            Ok(p) => p,
+            Err(e) => {
+                lines.push(err(e));
+                return true;
+            }
+        };
         let path = match resolve_extract_target(&extractor_root, &file_part) {
             Ok(p) => p,
             Err(e) => {

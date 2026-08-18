@@ -23,7 +23,6 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 
 export const api = {
   meta: () => request<import("./types").Meta>("/api/meta"),
-  lock: () => request<import("./types").LockInfo>("/api/lock"),
   outputs: (q?: string) => {
     const qs = q ? `?q=${encodeURIComponent(q)}` : "";
     return request<import("./types").OutputItem[]>(`/api/outputs${qs}`);

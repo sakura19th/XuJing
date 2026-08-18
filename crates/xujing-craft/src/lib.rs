@@ -83,6 +83,3 @@ pub use writing_style::{
     MAX_IMPORT_BYTES,
 };
 pub use writing_style_case::WritingStyleGcExtractor;
-
-/// 兼容旧名。
-pub type NovelImport = WritingStyleExtractor;

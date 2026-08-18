@@ -54,7 +54,7 @@ use xujing_core::{
     GoalConfirm, DRIVE_MAX_AUDIT_FIX_ROUNDS, DRIVE_MAX_PRECHECK_FIX_ROUNDS, GoalItemStatus,
     GoalPhase, GoalPlanItem, GoalStatus, JsonlSessionStore, PendingCraftUpdate, PendingWriteback,
     ReverseKind, SessionMeta, SessionStore, ThreadGoal, ThreadGoalRuntime, TranscriptEvent,
-    TranscriptKind, WorldSnapshotStore, WriteOpKind, WritebackDecision,
+    TranscriptKind, WorldSnapshotStore, WriteOpKind, WritebackDecision, resolve_extractor_root,
 };
 use xujing_craft::{
     audit_report_summary_for, default_craft_types, latest_incomplete_run_where,

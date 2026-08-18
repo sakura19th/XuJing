@@ -960,6 +960,29 @@ CREATE TABLE IF NOT EXISTS {name} (
         current = 19;
     }
 
+    // v20: 热表 project_id 索引 + 按名解析
+    if current < 20 {
+        conn.execute_batch(
+            r#"
+            CREATE INDEX IF NOT EXISTS idx_scenes_project ON scenes(project_id);
+            CREATE INDEX IF NOT EXISTS idx_scenes_project_name ON scenes(project_id, name);
+            CREATE INDEX IF NOT EXISTS idx_characters_project ON characters(project_id);
+            CREATE INDEX IF NOT EXISTS idx_characters_project_name ON characters(project_id, name);
+            CREATE INDEX IF NOT EXISTS idx_events_project ON events(project_id);
+            CREATE INDEX IF NOT EXISTS idx_lore_entries_project ON lore_entries(project_id);
+            CREATE INDEX IF NOT EXISTS idx_items_project ON items(project_id);
+            CREATE INDEX IF NOT EXISTS idx_items_project_name ON items(project_id, name);
+            CREATE INDEX IF NOT EXISTS idx_chapters_project ON chapters(project_id);
+            "#,
+        )
+        .map_err(|e| DbError::Migrate(e.to_string()))?;
+        conn.execute(
+            "INSERT OR IGNORE INTO schema_migrations (version) VALUES (20)",
+            [],
+        )?;
+        current = 20;
+    }
+
     let _ = current;
     Ok(())
 }
@@ -1108,5 +1131,32 @@ mod tests {
             )
             .unwrap();
         assert_eq!(n, 1);
+    }
+
+    #[test]
+    fn migrate_v20_adds_project_indexes() {
+        let dir = tempdir().unwrap();
+        let path = dir.path().join("test.db");
+        let conn = open_db(&path).unwrap();
+        for name in [
+            "idx_scenes_project",
+            "idx_scenes_project_name",
+            "idx_characters_project",
+            "idx_characters_project_name",
+            "idx_events_project",
+            "idx_lore_entries_project",
+            "idx_items_project",
+            "idx_items_project_name",
+            "idx_chapters_project",
+        ] {
+            let n: i32 = conn
+                .query_row(
+                    "SELECT COUNT(*) FROM sqlite_master WHERE type='index' AND name=?1",
+                    [name],
+                    |row| row.get(0),
+                )
+                .unwrap();
+            assert_eq!(n, 1, "missing index {name}");
+        }
     }
 }

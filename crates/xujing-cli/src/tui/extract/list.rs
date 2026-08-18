@@ -1,8 +1,12 @@
 //! extract sub-module
 use super::*;
 
+pub(crate) fn extractor_root_of(params: &RunParams) -> Result<PathBuf, String> {
+    resolve_extractor_root(&params.project_root, &params.extractor_dir).map_err(|e| e.to_string())
+}
+
 pub(crate) fn list_gc_summary(params: &RunParams) -> Result<String, String> {
-    let extractor_root = params.project_root.join(&params.extractor_dir);
+    let extractor_root = extractor_root_of(params)?;
     let list = list_extractor_novels(&extractor_root).map_err(|e| e.to_string())?;
     let mut lines = vec![
         "全局技法提取 /gc（别名 /global-crafts）→ ~/.xujing/global_crafts.db".into(),
@@ -173,7 +177,7 @@ pub(crate) fn resolve_extract_target(extractor_root: &Path, file_arg: &str) -> R
 }
 
 pub(crate) fn list_extractor_summary(params: &RunParams) -> Result<String, String> {
-    let dir = params.project_root.join(&params.extractor_dir);
+    let dir = extractor_root_of(params)?;
     if !dir.is_dir() {
         return Ok(format!(
             "参考目录不存在：{}。可用 xujing init 创建，或手动新建后放入 .txt/.md。\n用法：/extract run [文件名]",

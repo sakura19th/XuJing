@@ -924,7 +924,10 @@ fn extract_novel_items(
     extractor_dir: &str,
     prefix: &str,
 ) -> Vec<CompletionItem> {
-    let dir = project_root.join(extractor_dir);
+    let dir = match xujing_core::resolve_extractor_root(project_root, extractor_dir) {
+        Ok(p) => p,
+        Err(_) => return Vec::new(),
+    };
     let Ok(list) = xujing_craft::list_extractor_novels(&dir) else {
         return Vec::new();
     };

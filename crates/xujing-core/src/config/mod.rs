@@ -15,6 +15,8 @@ mod llm_io;
 pub use llm_io::*;
 mod project_io;
 pub use project_io::*;
+mod extractor_dir;
+pub use extractor_dir::*;
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -655,5 +657,49 @@ name = "无extractor"
         let on_disk = fs::read_to_string(dir.path().join("xujing.toml")).unwrap();
         assert!(on_disk.contains("[extractor]"), "missing [extractor]: {on_disk}");
         assert!(on_disk.contains("window_tokens = 80000"));
+    }
+
+    #[test]
+    fn extractor_dir_rejects_traversal_and_absolute() {
+        assert!(validate_extractor_dir("extractor").is_ok());
+        assert!(validate_extractor_dir("extractor/novels").is_ok());
+        assert!(validate_extractor_dir("../secret").is_err());
+        assert!(validate_extractor_dir("foo/../bar").is_err());
+        assert!(validate_extractor_dir("").is_err());
+        assert!(validate_extractor_dir(".").is_err());
+        #[cfg(windows)]
+        assert!(validate_extractor_dir(r"C:\Windows").is_err());
+        #[cfg(not(windows))]
+        assert!(validate_extractor_dir("/etc").is_err());
+    }
+
+    #[test]
+    fn resolve_extractor_root_stays_in_project() {
+        let dir = tempdir().unwrap();
+        let inside = dir.path().join("extractor");
+        fs::create_dir_all(&inside).unwrap();
+        let got = resolve_extractor_root(dir.path(), "extractor").unwrap();
+        assert_eq!(got, inside.canonicalize().unwrap());
+        assert!(resolve_extractor_root(dir.path(), "../outside").is_err());
+    }
+
+    #[test]
+    fn load_config_rejects_dirty_extractor_dir() {
+        let dir = tempdir().unwrap();
+        fs::write(
+            dir.path().join("xujing.toml"),
+            r#"
+[project]
+name = "脏"
+[extractor]
+dir = "../escape"
+"#,
+        )
+        .unwrap();
+        let err = load_config(dir.path()).unwrap_err();
+        assert!(
+            err.to_string().contains("穿越") || err.to_string().contains("extractor.dir"),
+            "{err}"
+        );
     }
 }

@@ -223,6 +223,16 @@ fn catalog_for(domain: &str) -> String {
     }
 }
 
+/// 一次 `run_global_all` 内按 domain 预取 catalog，避免每箱每域重复开库。
+pub(super) fn catalog_map_for_kinds(kinds: &[CraftExtractKind]) -> HashMap<String, String> {
+    let mut m = HashMap::new();
+    for k in kinds {
+        let d = domain_key(*k).to_string();
+        m.entry(d.clone()).or_insert_with(|| catalog_for(&d));
+    }
+    m
+}
+
 fn domains_all_done(cp: &GcAllCheckpoint) -> bool {
     GC_ALL_DOMAIN_ORDER.iter().all(|k| {
         matches!(

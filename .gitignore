@@ -23,7 +23,8 @@ dsh-plugin/node_modules/
 *.db-wal
 *.db-shm
 .xujing/world.db
-/docs/
+/docs/*
+!/docs/agent-changelog.md
 /extractor/*.txt
 /extractor/*.md
 !/extractor/README.txt

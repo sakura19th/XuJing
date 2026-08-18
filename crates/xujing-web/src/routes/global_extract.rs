@@ -6,7 +6,8 @@ pub(super) async fn api_global_extractor_novels(
     State(state): State<AppState>,
 ) -> Result<Json<JsonValue>, Response> {
     let cfg = load_config(&state.project_root).unwrap_or_else(|_| AppConfig::default());
-    let root = state.project_root.join(&cfg.extractor.dir);
+    let root = resolve_extractor_root(&state.project_root, &cfg.extractor.dir)
+        .map_err(|e| err_json(StatusCode::BAD_REQUEST, e))?;
     let list = list_extractor_novels(&root).map_err(|e| err_json(StatusCode::BAD_REQUEST, e))?;
     let novels: Vec<JsonValue> = list
         .iter()
@@ -124,7 +125,8 @@ pub(super) async fn api_global_extract_start(
     let chunk_tokens = cfg.extractor.clamped_chunk_tokens();
     let prefer_chapter = cfg.extractor.prefer_chapter_boundary;
     let window_tokens = cfg.extractor.clamped_window_tokens();
-    let extractor_root = state.project_root.join(&cfg.extractor.dir);
+    let extractor_root = resolve_extractor_root(&state.project_root, &cfg.extractor.dir)
+        .map_err(|e| err_json(StatusCode::BAD_REQUEST, e))?;
     // Web：只允许 extractor/ 下纯文件名，禁绝对路径与 ../ 穿越。
     let path = xujing_craft::resolve_extractor_file(&extractor_root, &file, false)
         .map_err(|e| err_json(StatusCode::BAD_REQUEST, e))?;

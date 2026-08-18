@@ -21,12 +21,6 @@ pub const EDITABLE_TABLES: &[&str] = &[
     "crafts_custom",
     "outputs",
     "lore_entries",
-    "outline_docs",
-    "outline_master",
-    "outline_volumes",
-    "outline_chapters",
-    "outline_beats",
-    "outline_refs",
     "chapters",
     "items",
     "item_states",
@@ -303,14 +297,13 @@ pub fn editable_columns(table: &str) -> Option<&'static [&'static str]> {
             "owner_character_id",
             "meta_json",
         ]),
-        "outline_docs" | "outline_master" | "outline_volumes" | "outline_chapters"
-        | "outline_beats" | "outline_refs" => None, // 走专用列清单或只读浏览
         _ => None,
     }
 }
 
+/// 可写表：白名单且有列清单。大纲结构表只读浏览，改动走 CLI `/outline` 拟写入。
 pub fn is_editable_table(table: &str) -> bool {
-    EDITABLE_TABLES.contains(&table)
+    EDITABLE_TABLES.contains(&table) && editable_columns(table).is_some()
 }
 
 pub fn update_row(
@@ -416,6 +409,9 @@ pub fn insert_row(
 pub fn delete_row(conn: &Connection, table: &str, id: &str) -> Result<(), DbError> {
     if !is_editable_table(table) || !is_safe_ident(table) {
         return Err(DbError::Message(format!("table {table} not editable")));
+    }
+    if editable_columns(table).is_none() {
+        return Err(DbError::Message(format!("no editable columns for {table}")));
     }
     let before = get_row_as_json(conn, table, id)?;
     let key_col = table_row_key_column(conn, table)?;
@@ -568,5 +564,54 @@ mod tests {
             .unwrap();
         delete_row(&conn, "crafts_writing_styles", &id).unwrap();
         assert!(get_row_as_json(&conn, "crafts_writing_styles", &id).is_err());
+    }
+
+    #[test]
+    fn outline_tables_are_browse_only() {
+        for table in [
+            "outline_docs",
+            "outline_master",
+            "outline_volumes",
+            "outline_chapters",
+            "outline_beats",
+            "outline_refs",
+        ] {
+            assert!(
+                !is_editable_table(table),
+                "{table} should not be Web-editable"
+            );
+            assert!(editable_columns(table).is_none());
+        }
+
+        let dir = tempdir().unwrap();
+        let conn = open_db(&dir.path().join("t.db")).unwrap();
+        migrate(&conn).unwrap();
+        let repo = ProjectRepo::new(&conn);
+        let p = repo.create_project("t", ".").unwrap();
+        conn.execute(
+            "INSERT INTO outline_docs (id, project_id, kind, title, status) VALUES (?1,?2,'full','测','draft')",
+            rusqlite::params!["doc-1", p.id],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO outline_chapters (id, doc_id, volume_id, chapter_no, title, core_event)
+             VALUES (?1,?2,NULL,1,'开场','摘要')",
+            rusqlite::params!["ch-1", "doc-1"],
+        )
+        .unwrap();
+
+        let mut fields = Map::new();
+        fields.insert("title".into(), json!("改名"));
+        let upd = update_row(&conn, "outline_chapters", "ch-1", &fields).unwrap_err();
+        assert!(
+            upd.to_string().contains("not editable") || upd.to_string().contains("no editable"),
+            "{upd}"
+        );
+        let del = delete_row(&conn, "outline_chapters", "ch-1").unwrap_err();
+        assert!(
+            del.to_string().contains("not editable") || del.to_string().contains("no editable"),
+            "{del}"
+        );
+        assert!(get_row_as_json(&conn, "outline_chapters", "ch-1").is_ok());
     }
 }

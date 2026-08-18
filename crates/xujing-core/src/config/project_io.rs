@@ -5,7 +5,7 @@ use super::*;
 pub fn load_config(project_root: &Path) -> Result<AppConfig> {
     ensure_global_dir()?;
     let path = project_root.join("xujing.toml");
-    let cfg = if path.exists() {
+    let mut cfg = if path.exists() {
         let text = fs::read_to_string(&path)?;
         // 旧文件可能仍含 [llm]，serde 默认忽略未知字段；缺 [goal] 新键时 toml_edit 补缺写回
         let mut doc: DocumentMut = text
@@ -22,6 +22,7 @@ pub fn load_config(project_root: &Path) -> Result<AppConfig> {
     } else {
         AppConfig::default()
     };
+    cfg.extractor.dir = validate_extractor_dir(&cfg.extractor.dir)?;
     Ok(cfg)
 }
 
@@ -111,8 +112,10 @@ pub(super) fn patch_xujing_document(doc: &mut DocumentMut) -> bool {
 
 /// 将项目配置写入 `xujing.toml`（不含 [llm]）。
 pub fn save_app_config(project_root: &Path, cfg: &AppConfig) -> Result<()> {
+    let mut cfg = cfg.clone();
+    cfg.extractor.dir = validate_extractor_dir(&cfg.extractor.dir)?;
     let path = project_root.join("xujing.toml");
-    let text = toml::to_string_pretty(cfg).context("serialize xujing.toml")?;
+    let text = toml::to_string_pretty(&cfg).context("serialize xujing.toml")?;
     fs::write(&path, text).with_context(|| format!("write {}", path.display()))?;
     Ok(())
 }

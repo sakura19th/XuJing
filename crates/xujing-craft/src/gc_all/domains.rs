@@ -164,9 +164,15 @@ pub(super) async fn run_one_domain(
     mut input: EvolutionInput,
     run_dir: PathBuf,
     resume: bool,
+    catalogs: &HashMap<String, String>,
 ) -> Result<ParagraphEffectExtractResult, EvolutionError> {
     let domain = domain_key(kind);
-    input.existing_global_effects_summary = Some(catalog_for(domain));
+    input.existing_global_effects_summary = Some(
+        catalogs
+            .get(domain)
+            .cloned()
+            .unwrap_or_else(|| catalog_for(domain)),
+    );
     if resume {
         match kind {
             CraftExtractKind::ChapterOutline => {

@@ -171,7 +171,9 @@ impl App {
         }
         let st = LauncherState {
             project_dir: self.project_dir.clone(),
-            port: self.port.clone(),
+            port: parse_web_port(&self.port)
+                .map(|p| p.to_string())
+                .unwrap_or_else(|_| default_port()),
         };
         if let Ok(text) = serde_json::to_string_pretty(&st) {
             let _ = std::fs::write(path, text);
@@ -259,14 +261,14 @@ impl App {
             self.status = "请先选择或新建一个小说目录。".into();
             return;
         }
-        let port = {
-            let p = self.port.trim();
-            if p.is_empty() {
-                "7878".to_string()
-            } else {
-                p.to_string()
+        let port = match parse_web_port(&self.port) {
+            Ok(p) => p,
+            Err(e) => {
+                self.status = e;
+                return;
             }
         };
+        self.port = port.to_string();
         self.persist();
 
         let log = state_dir().join("serve.log");
@@ -291,7 +293,7 @@ impl App {
             "--host",
             "127.0.0.1",
             "--port",
-            port.as_str(),
+            self.port.as_str(),
         ]);
         cmd.stdout(Stdio::from(logf2));
         cmd.stderr(Stdio::from(logf));
@@ -847,6 +849,19 @@ fn default_port() -> String {
     "7878".into()
 }
 
+/// 网页端口只接受 1..=65535；拒绝空串以外的脏值，避免拼进 `cmd /C start`。
+fn parse_web_port(raw: &str) -> Result<u16, String> {
+    let s = raw.trim();
+    let s = if s.is_empty() { "7878" } else { s };
+    let port: u16 = s
+        .parse()
+        .map_err(|_| format!("网页端口须为 1–65535 的数字，当前：{raw}"))?;
+    if port == 0 {
+        return Err("网页端口不能为 0".into());
+    }
+    Ok(port)
+}
+
 fn state_dir() -> PathBuf {
     dirs::home_dir().unwrap_or_default().join(".xujing")
 }
@@ -878,4 +893,23 @@ fn open_browser(url: &str) {
     let _ = Command::new("open").arg(url).spawn();
     #[cfg(all(unix, not(target_os = "macos")))]
     let _ = Command::new("xdg-open").arg(url).spawn();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parse_web_port_accepts_default_and_number() {
+        assert_eq!(parse_web_port("").unwrap(), 7878);
+        assert_eq!(parse_web_port(" 7878 ").unwrap(), 7878);
+        assert_eq!(parse_web_port("8080").unwrap(), 8080);
+    }
+
+    #[test]
+    fn parse_web_port_rejects_injection() {
+        for dirty in ["7878&calc", "80;notepad", "http://evil", "65536", "0", "-1"] {
+            assert!(parse_web_port(dirty).is_err(), "{dirty}");
+        }
+    }
 }

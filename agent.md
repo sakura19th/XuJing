@@ -34,7 +34,7 @@
 6. **写回**：生成 → 提取 `state_changes` → pending → 审批 → 事务 commit；Esc/失败默认不 commit。读库可用 **Tool Loop**；写库**不**经模型 `db_write`，统一 Phase2 / 拟写入块。
 7. **CLI 不直接写 SQL / 拼 Prompt**；Web **禁止**复制 Agent 逻辑；Web 写库须经 `xujing-db` 白名单 API。
 8. 领域枚举以 **DB / 配置种子** 为权威；Rust 侧开放字符串或可扩展枚举。
-9. **借鉴 Codex**：新交互/Agent/Tool 先查 [`docs/codex-main`](docs/codex-main)；协议可缩到 Chat Completions；写库仍守 pending。
+9. **借鉴 Codex**：新交互/Agent/Tool 可参考本地 `docs/codex-main`（研究目录，不入库、非必读）；协议可缩到 Chat Completions；写库仍守 pending。
 10. **说明要通俗易懂**：文档/关键注释/用户可见说明用通俗中文；术语先人话再点名；讲清「为什么」和「会看到什么」。
 
 ---
@@ -48,14 +48,14 @@
 | Web | `xujing-web`：axum + React SPA（`web/`）；默认 `127.0.0.1:7878` |
 | CLI 锁 | `.xujing/cli.lock`；`run` 获取、退出释放；`xujing unlock` 强制清除 |
 | Web 写门闩 | **仅** `ProjectLock` 未持有时可写；持锁浏览只读、写 API **403「CLI 占用」** |
-| 可写表白名单 | `scenes` `characters` `character_states` `events` `crafts_writing_styles` `crafts_shuangdian` `crafts_character` `crafts_foreshadowing` `crafts_outline_master` `crafts_outline_volume_chapter` `crafts_outline_beats` `crafts_custom` `outputs` `lore_entries` `outline_docs` `outline_master` `outline_volumes` `outline_chapters` `outline_beats` `outline_refs` `chapters` `items` `item_states` `faction_states` `relationships` `reverse_custom`（禁改 migrations / `*_state` 手改 / sessions 元数据；**`reverse_runs`/`reverse_payloads` 只读**） |
+| 可写表白名单 | `scenes` `characters` `character_states` `events` `crafts_writing_styles` `crafts_shuangdian` `crafts_character` `crafts_foreshadowing` `crafts_outline_master` `crafts_outline_volume_chapter` `crafts_outline_beats` `crafts_custom` `outputs` `lore_entries` `chapters` `items` `item_states` `faction_states` `relationships` `reverse_custom`（禁改 migrations / `*_state` 手改 / sessions 元数据；**`reverse_runs`/`reverse_payloads` 只读**；**`outline_*` 结构表只读浏览**，改动走 CLI `/outline` 拟写入） |
 | Web 编辑 | 单行 CRUD + 二次确认；审计 `web_edit_logs`；无通用 undo。正文例外：`chapter_body_revisions` 可预览/恢复 |
 | 大纲标题 | 卷/章人眼「第N卷/章 {短名}」；`title` 存短名 |
 | Tool Loop | 流式+续轮；有正文定稿禁扔掉重问；写库仍 Phase2 |
 | LLM | `stub` / `openai_compatible`；profiles 在 `~/.xujing/llm.toml`；Key：环境变量 → profile `api_key` →（可选）`credentials.enc`；无 key 报错不静默 stub；示例见 [`config/llm.toml.example`](config/llm.toml.example) |
 | `/model` | 只切 **default** profile；routing 钉死的用途不受影响；`drive_prose` 空时先跟 `drive` 再 default |
 | `drive_prose` | Drive **正文 gen/revise（含按审计改稿）** 专用 routing；细纲 gen/改/审计编排与采纳用 `drive`；嵌套 audit 用 `body_audit`/`drive_beats_audit` |
-| Schema | 迁移权威见 [`crates/xujing-db/src/migrate.rs`](crates/xujing-db/src/migrate.rs)（当前至 **v19**：v16 `plot_enrichment`、v17 `project_goal`、v18 技法样本/人物声音/场景氛围时间、v19 `character_states(character_id, seq_no)` 索引） |
+| Schema | 迁移权威见 [`crates/xujing-db/src/migrate.rs`](crates/xujing-db/src/migrate.rs)（当前至 **v20**：v16 `plot_enrichment`、v17 `project_goal`、v18 技法样本/人物声音/场景氛围时间、v19 `character_states(character_id, seq_no)`、v20 热表 `project_id` / `(project_id, name)` 索引） |
 | 预留 stub | `AiAutoExtractAssembler`、`NoopMcpBridge`、`NoopCollaborationHub`、`NoopEvaluator` |
 
 ### Agent tools（`db_write` 注册但不暴露给模型）
@@ -97,16 +97,14 @@
 ### Goal（不可破）
 
 - 入口：`/goal` = Assist（全部门闩用户卡片）；`/goal-auto` = Unattended（LLM 代确认，非静默 Auto）。确认档写入 `ThreadGoal.confirm`。
-- 流程：`planning`（主模型 checklist）→ `executing`（派发域 Agent）→ 全勾后 `verifying` → complete / 重计划。**每次设目标新建 Goal**（清计划/运行时，不清世界库）。
+- 流程：`planning` → `executing`（派发域 Agent）→ 全勾后 `verifying` → complete / 重计划。**每次设目标新建 Goal**（清计划/运行时，不清世界库）。
 - **派发隔离**：域 Agent 无总目标、空 transcript；指令仅本项 title/brief/章号。`get_goal`/`update_goal` **仅 narrative**。
-- **打勾**：动作发生后 Goal LLM 对照项标题判断；黄灯可完成；禁仅凭绿灯/已有正文秒勾；not_done+retry ≤2；审计红灯/无总评硬覆盖 `done=false`。
-- **写章默认 `drive.chapter`**（`/write <章号> [要求]` 同）：**人手**先效果澄清（Clarify：铰链提问或【效果】草案→用户确认）→细纲 gen→AuditBeats（**只建议**）→红则改细纲（≤2）→非红 **整章一次生成正文**（`drive_prose`，约 2500–3500 字，不再按拍分镜）→铁律预检→`body_audit`(full) 整章审→红则改正文（≤2）→采纳。**Unattended（`/goal-auto`）跳过效果澄清**直接细纲。fallback 与 `goal_plan` 对齐：每章只排 `drive.chapter`（闭环已含审+采纳），**不再强制** `body.audit`。`body.set_chapter` 仅用户明确自由写。`body.audit` **按章**就绪。
-- **交付门闩**：拟写入未闭合/空响应/无拟写入/铁律自检失败，同项最多重试 2 次后暂停。
-- **审计红灯闭环**：ForceAudit 须文末 `总评：红灯|黄灯|绿灯`；红灯 → 域 Agent 修补写库 → 再 ForceAudit（`max_audit_fix_rounds`，默认 2）。`audit_mode`：`minimal` 只修致命红；`strict` 红+黄同修。修补轮定点改句、禁整章换皮；**须跨 entity 一致性**（同规则多实体引用用 `db_query` 逐一同步）。修补摘录保【矛盾定点】/清单红项/总评。**同一红项跨轮重复（签名重叠）判 stalled 直接转用户介入，不再空转**。Unattended 修补写回直接入库再复审。用尽仍红默认暂停；`auto_accept_audit_exhaust` 或 Unattended+仅文风红可采纳。**修补写库 title/name 沿用原条目原名，禁「（审计修补版）」等后缀**（upsert 按 entry_type+title/name 精确匹配，后缀会新建双源条目）；**数值/公式改动须与全库其它引用处常量自洽**（如校准后灵觉 1→5 需 4 属性点=40 积分，非 1 属性点）。
-- **Drive 审计闭环**：细纲/正文审计后编排层优先取审计 tool 完整输出（含标准 `总评：` 行）作灯色依据，模型复述作回退；nudge 强制复述保留总评行。`DRIVE_MAX_AUDIT_FIX_ROUNDS`（默认 2）内**仅红灯**自动改稿；**黄灯（含无人值守）不强制改稿**，直接进采纳门闩；无人值守时门闩由 LLM 代确认（与 Goal 一致）。正文修补轮用尽后：**仅文风类红灯（`ai_smell`/`style_taboo`）且无人值守 → 默认采纳**，避免「改不完的 AI 味」死循环；**报号连排（`roster_cadence`）非文风类**，用尽仍红不默认采纳。灯色解析失败保守视为未通过，绝不误放行。**采纳写正文**：编排层从会话【正文】草稿确定性拆出纯正文（`split_prose_draft`）注入 `chapter_body`，不依赖模型抄写整章；`body: |` 多行解析按 literal 处理，正文内 `title:`/`---` 不截断 body。**章短名**：正文短名取 `parse_drive_title`（正文 `title:` 优先、细纲回退），`split_prose_draft` 拆出纯正文 body，禁止 `title:`/`---` 混入 body。**交付门闩**：拟写入含 `chapter_body` 但写库失败（过短/解析空/缺 outline_chapter_id）→ 禁止 `DriveStage::Done`、禁止「已采纳入库」，计入 Goal 交付失败（≤2 后暂停）。**event/character_state 场景引用**：`scene_id` 为中文名或 `scene_name` 时按名查 `scenes` 解析为 UUID，找不到落空（不写中文名当 FK 导致整条失败）。**锁字保真**：细纲 `lock_terms:` 块抽锁字清单注入正文/改稿 prompt（块止于顶层字段或 `【细纲结束】`，禁吞结束标记）；`body_audit` 传 `beats_ref` 以细纲原文核对锁字原字兑现，近义改写红灯。**细纲人物温度**：半数以上拍摘要仅为核验步骤、无对照/内心/反常 → `beat_temperature` 红。**结构门闩**：细纲须含【细纲】块+编号 beats+`ending_hook` 行，gen/revise 输出无效直接另开改稿轮（计 fix_count），审计非红但结构无效也强制改稿。**幂等**：已写章无人值守自动跳过（planner 置 Done 不重派）；手动 `/drive` 对已有正文弹重写确认。
-- **修订/仿写**：须 nudge∧commit 才就绪；禁交付线/已有正文秒勾；重写计划禁先审旧稿。Goal **不**排 extract/reverse。
-- maintain delete/merge **不**经 Goal。落盘：`ThreadGoal` + `runtime` 进 SessionMeta；`/resume` 恢复编排、**不覆盖 world.db**。
-- 配置：`[goal]`；模板 `goal_*.jinja`；细节在 `xujing-agent/src/goal/` + `xujing-core/src/goal.rs`。
+- **打勾**：动作发生后对照项标题判断；黄灯可完成；禁仅凭绿灯/已有正文秒勾；not_done+retry ≤2；审计红灯/无总评硬覆盖 `done=false`。
+- **写章默认 `drive.chapter`**（`/write <章号> [要求]` 同）：人手先效果澄清 → 细纲 → 审细纲（只建议，仅红改 ≤2）→ **整章一次正文**（`drive_prose`）→ 铁律预检 → `body_audit`(full) → 红则改正文（≤2）→ 采纳。`/goal-auto` **跳过澄清**。fallback 每章只排 `drive.chapter`（闭环已含审+采纳），不再强制 `body.audit`。`body.set_chapter` 仅用户明确自由写。
+- **交付门闩**：拟写入未闭合/空响应/无拟写入/铁律自检失败，同项最多重试 2 次后暂停。拟写入含 `chapter_body` 但写库失败 → 禁止 `DriveStage::Done`。
+- **审计红灯**：须文末 `总评：红灯|黄灯|绿灯`；红灯修补再审（默认 ≤2）；`minimal` 只修致命红、`strict` 红+黄同修；同一红项跨轮重复判 stalled 转用户；修补 **title/name 沿用原名**（禁「审计修补版」后缀）。Drive：**仅红灯**自动改稿，黄灯进采纳门闩；无人值守且仅文风红（`ai_smell`/`style_taboo`）用尽可默认采纳；`roster_cadence` 非文风、用尽不默认采纳。灯色解析失败视为未通过。
+- **修订/仿写**：须 nudge∧commit 才就绪。Goal **不**排 extract/reverse。maintain delete/merge **不**经 Goal。`/resume` 恢复编排、**不覆盖 world.db**。
+- 配置：`[goal]`；模板 `goal_*.jinja`；实现 `xujing-agent/src/goal/` + `xujing-core/src/goal.rs`。
 
 ### `/extract` 与 `/gc`（互斥边界）
 
@@ -119,8 +117,9 @@
 | resume | 无参只选**项目**最新未完成；全局 run 自动分流 `/gc` | 无参只选**全局**最新未完成 |
 | 消费 | `craft_lookup` / 归属槽注入 | `global_crafts_list` / `global_crafts_get` |
 
-切分：`--chapters` / `--chunks`（范围 N 或 A-B）；`/gc` 另有 `--chapter`/`--chunk` 互斥；`[extractor].window_tokens`（0=不切窗；**单域** `/gc` TokenChunk 超阈值时 `analysis_windows`/`soft_windows`）；`[extractor].max_parallel`（默认 4，`/gc run all` **同箱**并行域数上限）。UTF-8 失败回退 GBK。细则：`xujing-craft` + `templates/extractor_*`。`/gc wv|cc` 全书 LLM 合并失败时用累积 `worldview_pool`/`character_case_pool` 确定性入库（不写空壳卡；cc 含专名待人工去专名，TUI/Web 收尾提示降级警告）。八域单窗 LLM 失败记 `*_failed_units.json`、保留已成功窗；`resume` 在 Done 且名单非空时整单元补跑（wsg 先清对应 partials）。pe/co 续跑仍尊重 `run_meta.unit_indices`（旧 scout 子集），新 all 显式清空。
-`/gc run all`：八类按 pe→co→wv→cc→sd→vo→ws→fh；**默认 chunk**；先点名主角+4 人再提 cc；**强制不切窗**；**按装箱外层对齐并行**（同箱最多 `max_parallel` 路；分析轮三 message：共享 system+正文前缀 + 域任务后缀，利于前缀缓存；单域仍「任务在前、正文在后」）；`--sequential` 同箱串行；父 run 前缀 `all_`（`all_checkpoint.json` + 通用 `checkpoint.json`）；**八域产物嵌套**在 `all_*/pe|co|wv|cc|sdc|vo|wsg|fh/`。调度用 ephemeral `unit_indices` + `gc_all_prefix_cache` + `gc_all_defer_finalize`（按箱只落盘再全书 finalize；**不**把按箱 `unit_indices` 写入 `run_meta`，finalize 也不从 meta 恢复）。启动域即写 `Running`+`run_id`；失败**保留** `run_id`；仍有 `*_failed_units.json` 时域不标 Done。未完成不标 done；`/gc resume`（无参或 `all_*`）对未完成域走各提取器 **`resume_run`**，禁止整域 `run_full` 开新目录；旧平级 `wv_*` 等按 source 兼容续跑。旧停在 scout 的 checkpoint 跳过挑选直接 domains。
+切分：`--chapters` / `--chunks`（范围 N 或 A-B）；`/gc` 另有 `--chapter`/`--chunk` 互斥；`[extractor].window_tokens`（0=不切窗）；`[extractor].max_parallel`（默认 4，`/gc run all` 同箱并行域数上限）。`[extractor].dir` 须为项目内相对路径。UTF-8 失败回退 GBK。细则：`xujing-craft` + `templates/extractor_*`。
+
+`/gc run all`：八类 pe→co→wv→cc→sd→vo→ws→fh；默认 chunk、点名主角+4、强制不切窗、按箱对齐并行（`--sequential` 串行）；父 run 前缀 `all_`；失败保留 `run_id`；`/gc resume` 对未完成域走 `resume_run`，禁止整域 `run_full` 开新目录。单窗 LLM 失败记 `*_failed_units.json`。`wv|cc` 全书 merge 失败用累积 pool 确定性入库（不写空壳卡）。
 
 ### 写作与技法优先级
 
@@ -190,7 +189,7 @@ Web API 权威：[`crates/xujing-web/src/routes/`](crates/xujing-web/src/routes/
 
 正文配置（项目 `xujing.toml`）：`[writing] prev_chapters` / `inject_full_world_delta`；`[extractor] chunk_tokens` / `window_tokens` 等。写第 N 章时世界增量按章截断到开写前。
 
-里程碑 M1–M5 及主 Agent 已完成；明确不做见 [`待深化项.md`](待深化项.md)。
+里程碑 M1–M5 及主 Agent 已完成；未实现能力以代码为准，不另维护仓外清单。
 
 ---
 
@@ -213,7 +212,7 @@ Web API 权威：[`crates/xujing-web/src/routes/`](crates/xujing-web/src/routes/
 
 | 簇 | 代表（约行） |
 |----|----------------|
-| craft 同构提取 | `paragraph_effect`、`volume_outline`、`worldview`/`character_case`/`shuangdian`/`foreshadowing`/`reverse` |
+| craft 同构提取 | `paragraph_effect/`（已拆 tests）、`volume_outline`、`worldview`/`character_case`/`shuangdian`/`foreshadowing`/`reverse` |
 | db | `repo/mod`、`migrate`、`body_repo`/`maintain_repo`/`outline_repo`/`global_crafts`/`crafts` |
 | cli / agent / core | `complete`、`tui/editor`、`goal.rs`、`tool_loop`、`continue_loop`、`generation`、`launcher` |
 | web | `web/src/styles/app.css`、`GlobalCraftsPane.tsx` |
@@ -243,14 +242,7 @@ crates/
 cargo test --workspace
 cd web && npm install && npm run build   # 改了前端时
 install.bat                              # 推荐 release 安装
-package.bat                              # Windows 发布 zip
-# macOS：在 Mac 上 ./package-mac.sh（Windows 上 package-mac.bat 仅提示）
-# CI：.github/workflows/package.yml（手动或 git push tag v*）
-xujing init --name 试作 --path ./my-novel
-xujing run --project ./my-novel
-xujing serve --project ./my-novel
-xujing unlock --project ./my-novel
-xujing llm-check --project ./my-novel
+# 用户向命令见 README.md
 ```
 
 ---

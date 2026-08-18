@@ -33,6 +33,7 @@ pub use config::{
     write_default_llm_toml_at, AgentSection, AppConfig, ContextSection, ExtractorSection,
     GoalSection, LlmProfile, LlmProfileSampling, LlmSection, ProjectSection, SecuritySection,
     UsageSection, WritingSection, CURRENT_LLM_SCHEMA, DEFAULT_LLM_TOML,
+    resolve_extractor_root, validate_extractor_dir,
 };
 pub use craft::{
     craft_diff_summary, CraftExtractKind, CraftProfileRow, PendingCraftUpdate, WritingStyleCraft,

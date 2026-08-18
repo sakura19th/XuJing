@@ -155,7 +155,7 @@ xujing serve --project ./my-novel
 
 | 指令 | 作用 |
 |------|------|
-| `/agent …` | 切换线程：`main` / `worldbuild` / `outline` / `body` / `drive` / `character` / `shuangdian` / `polish` / `maintain` / `editor` |
+| `/agent …` | 切换线程：`main` / `worldbuild` / `outline` / `body` / `drive` / `character` / `shuangdian` / `polish` / `maintain` / `editor` / `lore` |
 | `/write <章号> [要求]` | **默认写章**：Drive 先确认效果→细纲→整章一次正文→整章审计→待你采纳 |
 | `/style-sample` | 开篇锚样定调；满意后 `save` 写入 `style_reference.txt` |
 | `/new` | 新开会话 |
