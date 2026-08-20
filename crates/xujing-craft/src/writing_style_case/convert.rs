@@ -3,7 +3,9 @@
 use serde_json::{json, Value};
 use xujing_db::{GcEffectInput, GcVariantInput, DOMAIN_WRITING_STYLE};
 
-use crate::writing_style::profile_to_writing_style_row;
+use crate::writing_style::{
+    infer_style_path_from_text, normalize_style_path, profile_to_writing_style_row,
+};
 
 /// 把 StyleProfile 转成一书一文风指纹卡。
 pub fn profile_to_writing_style_effect(
@@ -17,11 +19,9 @@ pub fn profile_to_writing_style_effect(
     } else {
         row.one_liner.clone()
     };
-    let style_path = if row.style_path.trim().is_empty() {
-        "混合型".to_string()
-    } else {
-        row.style_path.clone()
-    };
+    let style_path = normalize_style_path(&row.style_path)
+        .or_else(|| infer_style_path_from_text(&row.one_liner))
+        .unwrap_or_else(|| "混合型".into());
     let name = if one.starts_with("文风·") {
         format!("{source_title}·{one}")
     } else {
@@ -30,6 +30,7 @@ pub fn profile_to_writing_style_effect(
     let when_to_use = format!("需要贴近「{style_path}」气质时");
     let mut profile_obj = profile.clone();
     if let Some(map) = profile_obj.as_object_mut() {
+        map.insert("style_path".into(), Value::String(style_path.clone()));
         let note = format!("来源：《{source_title}》");
         let existing = map
             .get("notes")

@@ -18,8 +18,8 @@ use crate::gc_meta::{gc_unit_base, load_gc_run_meta, unit_index_included, write_
 use crate::paragraph_effect::{PeAutoCommitTotals, ParagraphEffectExtractResult};
 use crate::strategy::stream_collect;
 use crate::writing_style::{
-    build_chunk_prompt, build_merge_prompt, default_craft_types, parse_style_profile,
-    read_novel_file,
+    apply_resolved_style_path, build_chunk_prompt, build_merge_prompt, default_craft_types,
+    parse_style_profile, read_novel_file,
 };
 use crate::{
     emit_progress, EvolutionError, EvolutionInput, EvolutionStrategy, ExtractProgress,
@@ -564,6 +564,11 @@ impl WritingStyleGcExtractor {
                     .filter(|p| p.get("prompt_block").is_some() || p.get("dimensions").is_some())
             })
         };
+
+        let profile = profile.map(|mut p| {
+            apply_resolved_style_path(&mut p, &partials);
+            p
+        });
 
         let mut effects = match profile {
             Some(p) => vec![profile_to_writing_style_effect(&p, &source_title, &forced_slug)],

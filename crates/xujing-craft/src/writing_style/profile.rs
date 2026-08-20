@@ -30,6 +30,109 @@ pub(super) fn pick_sample_chapter(chapters: &[ChapterSpan], seed_key: &str) -> (
     (pool[idx].title.clone(), pool[idx].text.clone())
 }
 
+/// 文风路径合法枚举（与提取模板一致）。
+pub const STYLE_PATH_LABELS: &[&str] = &[
+    "修辞密集型",
+    "克制留白型",
+    "节奏驱动型",
+    "中国网文型",
+    "混合型",
+];
+
+/// 规范化模型输出的 style_path；非法或照抄 `|` 枚举串时返回 None。
+pub fn normalize_style_path(raw: &str) -> Option<String> {
+    let t = raw.trim();
+    if t.is_empty() {
+        return None;
+    }
+    for p in STYLE_PATH_LABELS {
+        if t == *p {
+            return Some((*p).into());
+        }
+    }
+    // 模型常把「A|B|C」整段抄进字段
+    if t.contains('|') {
+        return None;
+    }
+    for p in STYLE_PATH_LABELS {
+        if t.contains(p) {
+            return Some((*p).into());
+        }
+    }
+    None
+}
+
+/// 从 one_liner / 描述里猜主型（仅作合并回退，不替代模型主判）。
+pub fn infer_style_path_from_text(text: &str) -> Option<String> {
+    let t = text.trim();
+    if t.is_empty() {
+        return None;
+    }
+    if t.contains("中国网文") || t.contains("网文") {
+        return Some("中国网文型".into());
+    }
+    if t.contains("克制留白") || (t.contains("留白") && t.contains("克制")) {
+        return Some("克制留白型".into());
+    }
+    if t.contains("修辞密集") || t.contains("章回") || t.contains("说书") || t.contains("半文半白")
+    {
+        return Some("修辞密集型".into());
+    }
+    if t.contains("节奏驱动") || t.contains("快节奏") {
+        return Some("节奏驱动型".into());
+    }
+    None
+}
+
+/// 合并结果若是「混合型」/非法，优先用分段众数（排除混合型），再试 one_liner 启发式。
+pub fn resolve_style_path(merged: &Value, partials: &[Value]) -> String {
+    let from_merge = merged
+        .get("style_path")
+        .and_then(|v| v.as_str())
+        .and_then(normalize_style_path);
+
+    if let Some(ref p) = from_merge {
+        if p != "混合型" {
+            return p.clone();
+        }
+    }
+
+    let mut counts: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
+    for p in partials {
+        if p.get("one_liner").and_then(|x| x.as_str()) == Some("解析失败") {
+            continue;
+        }
+        if let Some(sp) = p
+            .get("style_path")
+            .and_then(|v| v.as_str())
+            .and_then(normalize_style_path)
+        {
+            if sp != "混合型" {
+                *counts.entry(sp).or_default() += 1;
+            }
+        }
+    }
+    if let Some((best, _)) = counts.into_iter().max_by_key(|(_, c)| *c) {
+        return best;
+    }
+
+    if let Some(one) = merged.get("one_liner").and_then(|v| v.as_str()) {
+        if let Some(h) = infer_style_path_from_text(one) {
+            return h;
+        }
+    }
+
+    from_merge.unwrap_or_else(|| "混合型".into())
+}
+
+/// 把 resolved style_path 写回 profile JSON。
+pub fn apply_resolved_style_path(profile: &mut Value, partials: &[Value]) {
+    let resolved = resolve_style_path(profile, partials);
+    if let Some(map) = profile.as_object_mut() {
+        map.insert("style_path".into(), Value::String(resolved));
+    }
+}
+
 pub fn parse_style_profile(raw: &str) -> Option<Value> {
     let v = parse_json_value(raw)?;
     // 兼容旧 crafts 格式
@@ -108,8 +211,14 @@ pub fn profile_to_writing_style_row(profile: &Value, source_path: &str) -> Writi
     let style_path = profile
         .get("style_path")
         .and_then(|v| v.as_str())
-        .unwrap_or("混合型")
-        .to_string();
+        .and_then(normalize_style_path)
+        .or_else(|| {
+            profile
+                .get("one_liner")
+                .and_then(|v| v.as_str())
+                .and_then(infer_style_path_from_text)
+        })
+        .unwrap_or_else(|| "混合型".into());
     let mut prompt_block = profile
         .get("prompt_block")
         .and_then(|v| v.as_str())

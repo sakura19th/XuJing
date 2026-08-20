@@ -117,7 +117,7 @@
 | resume | 无参只选**项目**最新未完成；全局 run 自动分流 `/gc` | 无参只选**全局**最新未完成 |
 | 消费 | `craft_lookup` / 归属槽注入 | `global_crafts_list` / `global_crafts_get` |
 
-切分：`--chapters` / `--chunks`（范围 N 或 A-B）；`/gc` 另有 `--chapter`/`--chunk` 互斥；`[extractor].window_tokens`（0=不切窗）；`[extractor].max_parallel`（默认 4，`/gc run all` 同箱并行域数上限）。`[extractor].dir` 须为项目内相对路径。UTF-8 失败回退 GBK。细则：`xujing-craft` + `templates/extractor_*`。
+切分：`--chapters` / `--chunks`（范围 N 或 A-B）；`/gc` 另有 `--chapter`/`--chunk` 互斥；`[extractor].window_tokens`（0=不切窗）；`[extractor].max_parallel`（默认 4，`/gc run all` 同箱并行域数上限）。`[extractor].dir` 须为项目内相对路径。UTF-8 失败回退 GBK。细则：`xujing-craft` + `templates/extractor_*`。**文风 `style_path`**：五选一主型（修辞密集/克制留白/节奏驱动/中国网文/混合）；`混合型` 仅无主型时用；合并后非法或全「混合」时按分段众数与 one_liner 回退纠正。
 
 `/gc run all`：八类 pe→co→wv→cc→sd→vo→ws→fh；默认 chunk、点名主角+4、强制不切窗、按箱对齐并行（`--sequential` 串行）；父 run 前缀 `all_`；失败保留 `run_id`；`/gc resume` 对未完成域走 `resume_run`，禁止整域 `run_full` 开新目录。单窗 LLM 失败记 `*_failed_units.json`。`wv|cc` 全书 merge 失败用累积 pool 确定性入库（不写空壳卡）。
 

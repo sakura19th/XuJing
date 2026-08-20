@@ -308,6 +308,7 @@ impl WritingStyleExtractor {
             }
             parse_style_profile(&merge_raw).unwrap_or_else(|| fallback_style_profile(&partials))
         };
+        apply_resolved_style_path(&mut profile, &partials);
 
         if let Some(ref dir) = run_dir {
             write_json(dir.join("style_profile.json"), &profile)?;

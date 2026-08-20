@@ -98,10 +98,44 @@ mod tests {
         });
         let c = profile_to_writing_style_row(&profile, "extractor/sample.txt");
         assert!(c.title.contains("克制短句"));
+        assert_eq!(c.style_path, "克制留白型");
         assert_eq!(c.source_path, "extractor/sample.txt");
         assert!(c.prompt_block.contains("用短句"));
         assert!(c.profile_json.contains("人类指纹") || c.profile_json.contains("human_signatures"));
         assert!(c.profile_json.contains("仿佛"));
+    }
+
+    #[test]
+    fn resolve_style_path_prefers_majority_over_mixed() {
+        let merged = json!({
+            "one_liner": "市井口语、密集吐槽的快节奏中国网文风格",
+            "style_path": "混合型",
+        });
+        let partials = vec![
+            json!({"style_path": "中国网文型", "one_liner": "a"}),
+            json!({"style_path": "中国网文型", "one_liner": "b"}),
+            json!({"style_path": "节奏驱动型", "one_liner": "c"}),
+            json!({"style_path": "混合型", "one_liner": "d"}),
+        ];
+        assert_eq!(resolve_style_path(&merged, &partials), "中国网文型");
+    }
+
+    #[test]
+    fn normalize_rejects_pipe_enum_copy() {
+        assert!(normalize_style_path("修辞密集型|克制留白型|节奏驱动型|混合型|中国网文型").is_none());
+        assert_eq!(
+            normalize_style_path("克制留白型").as_deref(),
+            Some("克制留白型")
+        );
+    }
+
+    #[test]
+    fn resolve_falls_back_to_one_liner_hint() {
+        let merged = json!({
+            "one_liner": "轻松幽默、克制留白的稳健布局流",
+            "style_path": "混合型",
+        });
+        assert_eq!(resolve_style_path(&merged, &[]), "克制留白型");
     }
 
     #[test]
