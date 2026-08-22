@@ -350,6 +350,56 @@ mod tests {
         }
     }
 
+    #[test]
+    fn system_templates_include_preamble() {
+        let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../templates");
+        let eng = TemplateEngine::from_dir(&dir).expect("load templates");
+        let ctx = system_template_ctx();
+        for name in [
+            "body_system.jinja",
+            "drive_system.jinja",
+            "narrative_system.jinja",
+            "outline_system.jinja",
+            "worldbuild_system.jinja",
+            "character_system.jinja",
+            "shuangdian_system.jinja",
+            "polish_system.jinja",
+            "maintain_system.jinja",
+            "editor_system.jinja",
+        ] {
+            let out = eng.render(name, &ctx).unwrap_or_else(|e| panic!("{name}: {e}"));
+            assert!(out.contains("系统前导"), "{name} missing preamble");
+            assert!(out.contains("不可让渡底线"), "{name} missing preamble bottomline");
+        }
+    }
+
+    #[test]
+    fn body_drive_use_shared_generation_blocks() {
+        let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../templates");
+        let eng = TemplateEngine::from_dir(&dir).expect("load templates");
+        let mut obj = system_template_ctx()
+            .as_object()
+            .cloned()
+            .expect("system_template_ctx is object");
+        obj.insert(
+            "deai_generation_block".into(),
+            serde_json::json!("【DEAI_MARKER】"),
+        );
+        let ctx = serde_json::Value::Object(obj);
+        for name in ["body_system.jinja", "drive_system.jinja"] {
+            let out = eng.render(name, &ctx).unwrap_or_else(|e| panic!("{name}: {e}"));
+            assert!(out.contains("【DEAI_MARKER】"), "{name} missing deai_generation_block");
+            assert!(out.contains("写作参考优先级"), "{name} missing style_priority_block");
+            assert!(out.contains("paragraph_effect"), "{name} missing eight classes");
+            assert!(out.contains("正文前置确定性自检"), "{name} missing generation_precheck");
+            // 防回归：旧的内联去AI块（含其名称）不应再出现
+            assert!(
+                !out.contains("去AI味硬约束"),
+                "{name} 仍含旧内联去AI块名"
+            );
+        }
+    }
+
     fn system_template_ctx() -> serde_json::Value {
         let mut map = serde_json::Map::new();
         for key in [
@@ -366,6 +416,7 @@ mod tests {
             "crafts_block",
             "style_reference_block",
             "deai_block",
+            "deai_generation_block",
             "tools_guidance",
             "enabled_tools",
             "schema_card",

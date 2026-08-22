@@ -12,8 +12,9 @@ pub use body_nudge::{
     is_body_commit_confirm, render_body_revise_nudge, should_inject_body_revise_nudge,
 };
 pub use deai::{
-    banned_words_seed_text, load_deai_rules, render_deai_block, render_deai_iron_nudge,
-    render_iron_scan_block, scan_iron_violations, DeaiRules, IronScanReport, IronViolation,
+    banned_words_seed_text, load_deai_rules, render_deai_block, render_deai_generation_block,
+    render_deai_iron_nudge, render_iron_scan_block, scan_iron_violations, DeaiRules,
+    IronScanReport, IronViolation,
 };
 pub use engine::TemplateEngine;
 pub use error::TemplateError;

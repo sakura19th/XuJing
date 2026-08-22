@@ -196,6 +196,96 @@ pub fn render_deai_iron_nudge(project_root: Option<&Path>) -> String {
     }
 }
 
+/// 生成侧轻量降AI硬约束（body/drive 注入）：数据来自 `body_deai_rules.json`（SSOT），
+/// 只取高杠杆条目；检测与定点修正仍由 `body_audit` 把关，不重复全量规则。
+pub fn render_deai_generation_block(project_root: Option<&Path>) -> String {
+    match load_deai_rules(project_root) {
+        Ok(rules) => {
+            let mut lines = Vec::new();
+            lines.push(
+                "【降低AI率 · 硬约束（生成前尽力落实；检测与定点修正由 body_audit 把关）】".to_string(),
+            );
+            for r in &rules.iron_rules {
+                let t = r.trim();
+                if !t.is_empty() {
+                    lines.push(format!("- {t}"));
+                }
+            }
+
+            lines.push("【信息边界 · 防全知】".to_string());
+            for r in &rules.epistemic_rules {
+                let t = r.trim();
+                if !t.is_empty() {
+                    lines.push(format!("- {t}"));
+                }
+            }
+
+            pick_into(&mut lines, &rules.density_rules, &["句长须自然长短交替", "语境敏感副词"], "【密度与节奏】");
+            pick_into(&mut lines, &rules.metaphor_rules, &["常见景象直接白描", "五个段落内至多"], "【比喻】");
+            pick_into(
+                &mut lines,
+                &rules.dialogue_rules,
+                &["对白为主通道", "千人千面", "对白只靠内容体现语气", "连续两次干净完整回答后"],
+                "【对白】",
+            );
+            pick_into(&mut lines, &rules.body_register_rules, &["皮肤层", "指节泛白"], "【身体描写（皮肤层）】");
+            pick_into(
+                &mut lines,
+                &rules.positive_rules,
+                &["叙述句像河", "情绪落到身体", "章首禁裸时间词", "章末是截断", "禁填充式未发生腔"],
+                "【正向写法（节选）】",
+            );
+
+            let seed = rules.banned_words_seed();
+            if !seed.is_empty() {
+                let sample: Vec<&str> = seed.iter().take(8).map(|s| s.as_str()).collect();
+                lines.push("【高频套话禁词】正文须改动作/感官（全量检测由 body_audit 负责）：".to_string());
+                lines.push(format!("{}。", sample.join("、")));
+            }
+
+            lines.push(
+                "白名单与冲突：对白「是不是」、金句「不是一个X」、范文已现句式不改；与 style_reference 冲突时听参考，勿为删禁词把句子改碎。"
+                    .to_string(),
+            );
+            lines.join("\n")
+        }
+        Err(_) => fallback_deai_generation_block(),
+    }
+}
+
+/// 按关键词选取规则条目（命中任一关键词即入选，保序）。
+fn pick_rules<'a>(rules: &'a [String], keywords: &[&str]) -> Vec<&'a str> {
+    rules
+        .iter()
+        .filter(|r| keywords.iter().any(|k| r.contains(k)))
+        .map(|r| r.trim())
+        .filter(|r| !r.is_empty())
+        .collect()
+}
+
+/// 把选中的规则条目按「分节 + 列表」写入 lines。
+fn pick_into(lines: &mut Vec<String>, rules: &[String], keywords: &[&str], section: &str) {
+    let chosen = pick_rules(rules, keywords);
+    if chosen.is_empty() {
+        return;
+    }
+    lines.push(section.to_string());
+    for r in chosen {
+        lines.push(format!("- {r}"));
+    }
+}
+
+fn fallback_deai_generation_block() -> String {
+    "【降低AI率 · 硬约束】\n\
+     - 先否后肯句式删否定半句，只留陈述。\n\
+     - 句子写完整，残句碎片并入前后句。\n\
+     - 比喻常见白描，五段至多一喻；同类套话全章至多1处。\n\
+     - 对白口语完整、千人千面、无语气标签字幕；信息边界；皮肤层身体描写。\n\
+     - 白名单与冲突：对白「是不是」、金句「不是一个X」、范文已现句式不改；与 style_reference 冲突听参考。\n\
+     （降AI规则未加载，使用内置精简约束；检测与定点修正以 body_audit 为准。）"
+        .into()
+}
+
 fn render_deai_block_inner(project_root: Option<&Path>) -> Result<String, TemplateError> {
     let rules = load_deai_rules(project_root)?;
     let Some(dir) = resolve_templates_dir() else {
@@ -671,6 +761,47 @@ mod tests {
         assert!(nudge.contains("本轮写作铁律"));
         assert!(nudge.contains("先否后肯") || nudge.contains("套话"));
         assert!(nudge.lines().count() <= 20);
+    }
+
+    #[test]
+    fn deai_generation_block_is_compact_and_ssot_derived() {
+        let block = render_deai_generation_block(None);
+        assert!(block.contains("降低AI率"));
+        assert!(block.contains("信息边界"));
+        assert!(block.contains("先否后肯"));
+        assert!(block.contains("亲历") || block.contains("独立知识状态"));
+        assert!(block.contains("皮肤层"));
+        assert!(block.contains("白名单与冲突"));
+        // 保持「轻量」：分节 + 精选条目，行数有上限。
+        assert!(
+            block.lines().count() <= 60,
+            "generation block 过长: {}",
+            block.lines().count()
+        );
+
+        // 漂移护栏：生成侧关键条目必须能在 SSOT（body_deai_rules.json）中溯源。
+        let rules = load_deai_rules(None).unwrap();
+        let all = [
+            rules.iron_rules,
+            rules.epistemic_rules,
+            rules.density_rules,
+            rules.metaphor_rules,
+            rules.dialogue_rules,
+            rules.body_register_rules,
+            rules.positive_rules,
+        ]
+        .concat();
+        for needle in [
+            "先否后肯",
+            "信息只沿可见路径流动",
+            "句长须自然长短交替",
+            "五个段落内至多",
+            "对白只靠内容体现语气",
+            "皮肤层",
+            "叙述句像河",
+        ] {
+            assert!(all.iter().any(|r| r.contains(needle)), "SSOT 缺条目：{needle}");
+        }
     }
 
     #[test]

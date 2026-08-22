@@ -11,7 +11,6 @@ impl ContextAssembler for StubAssembler {
 
     async fn assemble(&self, req: AssembleRequest) -> Result<AssembledContext, ContextError> {
         Ok(AssembledContext {
-            system_prompt: "你是虚静的叙事引擎：只输出叙事正文。".into(),
             scene_description: "（stub 场景）尚未从 SQL 装载。".into(),
             characters_block: "（stub）无角色。".into(),
             events_block: "（stub）无近期事件。".into(),

@@ -501,7 +501,6 @@ impl ContextAssembler for SqlTemplateAssembler {
         let polish_mode = req.agent_id == "polish";
         let none_slot = "（本线程不注入）";
         let mut ctx = AssembledContext {
-            system_prompt: "你是虚静的叙事引擎：陶钧文思，贵在虚静。只依据所给世界状态与技法推进叙事。".into(),
             scene_description: if polish_mode {
                 none_slot.into()
             } else {

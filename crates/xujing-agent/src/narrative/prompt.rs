@@ -118,7 +118,7 @@ pub(super) fn build_turn_messages(
 
 /// body 非回改轮近端提示：按 style_reference 与技法写，抗AI由审计把关。
 pub const BODY_STYLE_NEAR_NUDGE: &str =
-    "【本轮写作提示】按上方 style_reference 文风参考与技法写作，贴合参考文风；简易抗AI十条尽力即可，检测与修正由 body_audit 把关。";
+    "【本轮写作提示】按上方 style_reference 文风参考与技法写作，贴合参考文风；降AI硬约束尽力即可，检测与修正由 body_audit 把关。";
 
 /// body：审计后回改轮注入 revise nudge；否则注入写作提示；其它 agent 无近端块。
 pub(super) fn body_near_nudge(
@@ -161,11 +161,15 @@ pub fn render_system_prompt(
         ctx.project_instructions.as_str()
     };
     let tools_guidance = tools_guidance_block(config);
-    // 仅 polish 保留完整 body_deai 兜底；body/drive 生成侧已不再注入抗AI硬约束。
+    // 仅 polish 保留完整 body_deai 兜底；body/drive 生成侧注入轻量降AI硬约束（SSOT 派生）。
     let deai_block = if config.agent_id == "polish" {
         xujing_templates::render_deai_block(project_root)
     } else {
         String::new()
+    };
+    let deai_generation_block = match config.agent_id.as_str() {
+        "body" | "drive" => xujing_templates::render_deai_generation_block(project_root),
+        _ => String::new(),
     };
     let style_ref = if ctx.style_reference_block.trim().is_empty() {
         "（无文风参考块）"
@@ -195,6 +199,7 @@ pub fn render_system_prompt(
         "shuangdian": ctx.shuangdian,
         "schema_card": ctx.schema_card,
         "deai_block": deai_block,
+        "deai_generation_block": deai_generation_block,
         "tools_guidance": tools_guidance,
         // 本轮有效 tool 名（Drive 阶段求交后）；模板可分支技法选型是否开放
         "enabled_tools": config.tools.clone(),

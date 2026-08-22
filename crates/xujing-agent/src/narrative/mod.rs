@@ -24,7 +24,6 @@ mod tests {
     #[test]
     fn system_prompt_uses_template_or_fallback() {
         let ctx = AssembledContext {
-            system_prompt: String::new(),
             scene_description: "酒馆".into(),
             characters_block: "艾伦".into(),
             events_block: "无".into(),
@@ -77,7 +76,6 @@ mod tests {
     #[test]
     fn drive_system_hides_forced_crafts_when_tools_disabled() {
         let ctx = AssembledContext {
-            system_prompt: String::new(),
             writing_block: "第1章".into(),
             current_chapter_block: "章纲".into(),
             crafts_block: "".into(),
@@ -120,7 +118,6 @@ mod tests {
     #[test]
     fn worldbuild_system_has_write_block_format_and_confirm_turn_rules() {
         let ctx = AssembledContext {
-            system_prompt: String::new(),
             scene_description: "酒馆".into(),
             characters_block: "艾伦".into(),
             events_block: "无".into(),
@@ -154,7 +151,6 @@ mod tests {
     #[test]
     fn body_system_includes_simple_anti_ai_self_check() {
         let ctx = AssembledContext {
-            system_prompt: String::new(),
             writing_block: "第1章".into(),
             current_chapter_block: "章纲".into(),
             prev_chapters_block: "上章".into(),
@@ -171,8 +167,8 @@ mod tests {
         cfg.tools = vec!["db_query".into(), "body_audit".into()];
         let prompt = build_system_prompt(&ctx, &cfg, None);
         assert!(
-            prompt.contains("简易抗AI") || prompt.contains("仿佛"),
-            "body system must inject simple anti-AI self check"
+            prompt.contains("降低AI率") || prompt.contains("先否后肯"),
+            "body system must inject anti-AI generation block"
         );
         assert!(
             prompt.contains("style_reference") || prompt.contains("文风参考"),

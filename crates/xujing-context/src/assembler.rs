@@ -10,7 +10,6 @@ pub enum ContextError {
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct AssembledContext {
-    pub system_prompt: String,
     pub scene_description: String,
     pub characters_block: String,
     pub events_block: String,
@@ -65,7 +64,6 @@ impl AssembledContext {
     pub fn estimate_tokens(&self) -> usize {
         estimate_tokens(
             &[
-                self.system_prompt.as_str(),
                 self.scene_description.as_str(),
                 self.characters_block.as_str(),
                 self.events_block.as_str(),
@@ -291,7 +289,6 @@ mod budget_tests {
             characters_block: "角".repeat(100),
             scene_description: "景".repeat(100),
             project_instructions: "令".repeat(100),
-            system_prompt: "sys".into(),
             ..Default::default()
         };
         let before = ctx.estimate_tokens();
@@ -311,7 +308,6 @@ mod budget_tests {
             current_chapter_block: "本章纲必须保留".into(),
             world_delta_block: "世界状态必须保留".into(),
             writing_block: "写作进度".into(),
-            system_prompt: "sys".into(),
             ..Default::default()
         };
         apply_token_budget_for(&mut ctx, 800, true);
