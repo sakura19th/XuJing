@@ -16,9 +16,9 @@ use ratatui::{
     style::{Color, Modifier, Style},
     text::{Line, Span},
     widgets::{
-        Block, Borders, Paragraph, Scrollbar, ScrollbarOrientation, ScrollbarState, Wrap,
+        Block, Borders, Clear, Paragraph, Scrollbar, ScrollbarOrientation, ScrollbarState, Wrap,
     },
-    Terminal,
+    Frame, Terminal,
 };
 use rusqlite::Connection;
 use std::collections::{HashMap, VecDeque};
@@ -100,6 +100,7 @@ mod chat_util;
 mod gen_pump;
 mod frame;
 mod input;
+mod jump;
 mod types;
 
 pub(crate) use render::*;
@@ -116,6 +117,7 @@ pub(crate) use chat_util::*;
 pub(crate) use gen_pump::*;
 pub(crate) use frame::*;
 pub(crate) use input::*;
+pub(crate) use jump::*;
 pub(crate) use types::*;
 
 pub async fn run(mut params: RunParams) -> Result<()> {
@@ -230,11 +232,14 @@ async fn run_loop(
     let mut last_chat_area = Rect::default();
     let mut last_thinking_area = Rect::default();
     let mut last_thinking_max_scroll: u16 = 0;
+    let mut last_chat_inner_w: u16 = 1;
+    let mut last_chat_inner_h: u16 = 1;
     let mut thinking_panel = ThinkingPanel {
         follow_bottom: true,
         stream_to_chat: true,
         ..ThinkingPanel::default()
     };
+    let mut jump_list = JumpListState::default();
     let mut ui_mode = UiMode::Idle;
     let mut extract_preview = ExtractPreviewState::default();
     let mut queue: VecDeque<String> = VecDeque::new();
@@ -329,7 +334,10 @@ async fn run_loop(
                 &mut last_chat_area,
                 &mut last_thinking_area,
                 &mut last_thinking_max_scroll,
+                &mut last_chat_inner_w,
+                &mut last_chat_inner_h,
                 &mut thinking_panel,
+                &mut jump_list,
                 goal_dock_tick,
                 generating,
                 confirming,
@@ -337,6 +345,8 @@ async fn run_loop(
                 picking_rewind,
                 &queue,
             )?;
+            let list_visible = jump_list.list_area.width > 0 || jump_list.expanded;
+            sync_jump_mouse_motion(terminal.backend_mut(), &mut jump_list, list_visible);
             needs_draw = false;
         }
 
@@ -352,12 +362,15 @@ async fn run_loop(
             &mut queue,
             &mut extract_preview,
             &mut thinking_panel,
+            &mut jump_list,
             &mut follow_bottom,
             &mut scroll,
             last_chat_max_scroll,
             last_chat_area,
             last_thinking_area,
             last_thinking_max_scroll,
+            last_chat_inner_w,
+            last_chat_inner_h,
             &mut scrollbar_dragging,
             &mut turn,
             generating,

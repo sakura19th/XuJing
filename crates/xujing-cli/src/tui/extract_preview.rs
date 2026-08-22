@@ -49,19 +49,15 @@ pub(crate) fn thinking_dots(frame: u8) -> &'static str {
 }
 
 pub(crate) fn refresh_thinking_line(lines: &mut Vec<ChatLine>, frame: u8) {
-    let text = format!("【思维链输出中】{}", thinking_dots(frame));
+    let text = format!("思考中 {}", thinking_dots(frame));
     if let Some(last) = lines.last_mut() {
-        if matches!(last.kind, LineKind::ExtractPreview)
-            && last.text.starts_with("【思维链输出中】")
-        {
+        if matches!(last.kind, LineKind::Thinking) {
             last.set_text(text);
             return;
         }
     }
-    lines.retain(|l| {
-        !(matches!(l.kind, LineKind::ExtractPreview) && l.text.starts_with("【思维链输出中】"))
-    });
-    lines.push(ChatLine::new(LineKind::ExtractPreview, text));
+    lines.retain(|l| !matches!(l.kind, LineKind::Thinking));
+    lines.push(ChatLine::new(LineKind::Thinking, text));
 }
 
 pub(crate) fn tick_extract_thinking(lines: &mut Vec<ChatLine>, preview: &mut ExtractPreviewState) {
@@ -180,16 +176,17 @@ pub(crate) fn apply_extract_progress(
                 touch_domain_buf(preview, &stage);
             }
             thinking.append_domain(&key, &text);
+            // 思维链正文只进侧栏；主聊最多一行动效（不写 ExtractPreview 墙）
             if is_focus && thinking.stream_to_chat {
-                lines.retain(|l| {
-                    !(matches!(l.kind, LineKind::ExtractPreview)
-                        && l.text.starts_with("【思维链输出中】"))
-                });
                 if let Some(buf) = preview.focused_mut() {
-                    buf.thinking = false;
+                    buf.thinking = true;
                     buf.stage = format!("思维链 · {stage}");
                 }
-                refresh_extract_preview_lines(lines, thinking.domain_text(&key));
+                // 高频 delta 下不动 think_frame，交给 100ms tick 推进动画
+                refresh_thinking_line(lines, preview
+                    .focused()
+                    .map(|b| b.think_frame)
+                    .unwrap_or(0));
             }
             refresh_parallel_status_line(lines, preview);
         }
@@ -215,10 +212,7 @@ pub(crate) fn apply_extract_progress(
                 buf.thinking = false;
                 buf.acc.push_str(&text);
             }
-            lines.retain(|l| {
-                !(matches!(l.kind, LineKind::ExtractPreview)
-                    && l.text.starts_with("【思维链输出中】"))
-            });
+            lines.retain(|l| !matches!(l.kind, LineKind::Thinking));
             if let Some(buf) = preview.focused() {
                 refresh_extract_preview_lines(lines, &buf.acc);
             }
@@ -242,7 +236,10 @@ pub(crate) fn apply_extract_progress(
                     buf.stage = label;
                 }
                 if waiting_llm && preview.focus.as_deref() == Some(key.as_str()) {
-                    refresh_thinking_line(lines, 0);
+                    refresh_thinking_line(lines, preview
+                        .focused()
+                        .map(|b| b.think_frame)
+                        .unwrap_or(0));
                 }
                 refresh_parallel_status_line(lines, preview);
             }
@@ -259,6 +256,8 @@ pub(crate) fn finalize_extract_preview_inner(
     lines: &mut Vec<ChatLine>,
     preview: &mut ExtractPreviewState,
 ) {
+    // 动效状态行不保留到终态（含 Esc 中断等 acc 为空的路径）
+    lines.retain(|l| !matches!(l.kind, LineKind::Thinking));
     let Some(buf) = preview.focused() else {
         return;
     };

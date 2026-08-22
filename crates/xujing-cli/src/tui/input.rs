@@ -26,12 +26,15 @@ pub(crate) async fn handle_input_tick(
     queue: &mut VecDeque<String>,
     _extract_preview: &mut ExtractPreviewState,
     thinking_panel: &mut ThinkingPanel,
+    jump_list: &mut JumpListState,
     follow_bottom: &mut bool,
     scroll: &mut u16,
     last_chat_max_scroll: u16,
     last_chat_area: Rect,
     last_thinking_area: Rect,
     last_thinking_max_scroll: u16,
+    last_chat_inner_w: u16,
+    last_chat_inner_h: u16,
     scrollbar_dragging: &mut bool,
     turn: &mut u32,
     _generating: bool,
@@ -43,6 +46,25 @@ if !event::poll(std::time::Duration::from_millis(50))? {
 }
 let ev = event::read()?;
 if let Event::Mouse(mouse) = ev {
+    let (consumed, redraw) = handle_jump_mouse(
+        jump_list,
+        mouse.kind,
+        mouse.column,
+        mouse.row,
+        lines,
+        last_chat_inner_w,
+        last_chat_inner_h,
+        scroll,
+        follow_bottom,
+        last_chat_max_scroll,
+    );
+    if consumed {
+        return Ok(if redraw {
+            InputTick::Event
+        } else {
+            InputTick::Idle
+        });
+    }
     if thinking_panel.visible()
         && rect_contains(last_thinking_area, mouse.column, mouse.row)
     {
@@ -87,30 +109,44 @@ if key.code == KeyCode::Char('c') && key.modifiers.contains(KeyModifiers::CONTRO
     return Ok(InputTick::Exit);
 }
 
-// 侧栏翻阅：PgUp/PgDn；可选 Alt+↑/↓（避免与主聊历史 ↑↓ 冲突）
-if thinking_panel.visible() {
-    let handled = match key.code {
-        KeyCode::PageUp => {
-            thinking_scroll_by(-8, thinking_panel, last_thinking_max_scroll);
-            true
-        }
-        KeyCode::PageDown => {
-            thinking_scroll_by(8, thinking_panel, last_thinking_max_scroll);
-            true
-        }
-        KeyCode::Up if key.modifiers.contains(KeyModifiers::ALT) => {
-            thinking_scroll_by(-1, thinking_panel, last_thinking_max_scroll);
-            true
-        }
-        KeyCode::Down if key.modifiers.contains(KeyModifiers::ALT) => {
-            thinking_scroll_by(1, thinking_panel, last_thinking_max_scroll);
-            true
-        }
-        _ => false,
-    };
-    if handled {
+// 回合浮层展开时：↑↓ Enter Esc。仅 Idle 抢键：
+// 生成中 Esc=中断、Enter=纠偏，选择器/问答卡片各有 ↑↓EnterEsc 语义，不可被浮层劫持
+if matches!(ui_mode, UiMode::Idle)
+    && handle_jump_keys(
+        jump_list,
+        key.code,
+        lines,
+        last_chat_inner_w,
+        last_chat_inner_h,
+        scroll,
+        follow_bottom,
+        last_chat_max_scroll,
+    )
+{
+    return Ok(InputTick::Event);
+}
+
+// PgUp/PgDn：主聊翻页；思维链用 Alt+↑/↓ 或悬停滚轮
+match key.code {
+    KeyCode::PageUp => {
+        let step = last_chat_inner_h.max(1) as i32;
+        chat_scroll_by(-step, scroll, follow_bottom, last_chat_max_scroll);
         return Ok(InputTick::Event);
     }
+    KeyCode::PageDown => {
+        let step = last_chat_inner_h.max(1) as i32;
+        chat_scroll_by(step, scroll, follow_bottom, last_chat_max_scroll);
+        return Ok(InputTick::Event);
+    }
+    KeyCode::Up if key.modifiers.contains(KeyModifiers::ALT) && thinking_panel.visible() => {
+        thinking_scroll_by(-1, thinking_panel, last_thinking_max_scroll);
+        return Ok(InputTick::Event);
+    }
+    KeyCode::Down if key.modifiers.contains(KeyModifiers::ALT) && thinking_panel.visible() => {
+        thinking_scroll_by(1, thinking_panel, last_thinking_max_scroll);
+        return Ok(InputTick::Event);
+    }
+    _ => {}
 }
 
 // 会话选择器

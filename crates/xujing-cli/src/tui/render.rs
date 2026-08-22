@@ -1,5 +1,6 @@
 //! 渲染与展示：聊天行渲染、Goal 坞、滚动与鼠标。提取进度见 `extract_preview.rs`。
 use super::*;
+use std::io::Write;
 
 pub(crate) fn build_input_lines(
     text: &str,
@@ -82,9 +83,26 @@ pub(crate) fn build_input_lines(
     }
     lines
 }
-pub(crate) fn chat_line_to_ratatui(l: &ChatLine, wrap_width: u16) -> Vec<Line<'static>> {
+pub(crate) fn chat_line_to_ratatui(
+    l: &ChatLine,
+    wrap_width: u16,
+    assistant_block_start: bool,
+) -> Vec<Line<'static>> {
     match l.kind {
-        LineKind::Narrative => markdown_view::markdown_to_lines(&l.text, wrap_width),
+        LineKind::Narrative => {
+            let mut out = Vec::new();
+            if assistant_block_start {
+                out.push(Line::from(""));
+                out.push(Line::from(Span::styled(
+                    "▌ 虚静",
+                    Style::default()
+                        .fg(Color::Green)
+                        .add_modifier(Modifier::BOLD),
+                )));
+            }
+            out.extend(markdown_view::markdown_to_lines(&l.text, wrap_width));
+            out
+        }
         LineKind::System => vec![Line::from(Span::styled(
             format!("· {}", l.text),
             Style::default().fg(Color::DarkGray),
@@ -93,12 +111,26 @@ pub(crate) fn chat_line_to_ratatui(l: &ChatLine, wrap_width: u16) -> Vec<Line<'s
             format!("› {}", l.text),
             Style::default().fg(Color::Cyan),
         ))],
-        LineKind::User => vec![Line::from(Span::styled(
-            format!("你: {}", l.text),
-            Style::default()
-                .fg(Color::Yellow)
-                .add_modifier(Modifier::BOLD),
-        ))],
+        LineKind::User => {
+            let mut out = Vec::new();
+            out.push(Line::from(""));
+            out.push(Line::from(Span::styled(
+                "▌ 你",
+                Style::default()
+                    .fg(Color::Yellow)
+                    .add_modifier(Modifier::BOLD),
+            )));
+            let body_w = wrap_width.saturating_sub(2).max(1);
+            for row in InputState::wrap_to_display_lines(l.text.trim_end(), body_w) {
+                out.push(Line::from(Span::styled(
+                    format!("│ {row}"),
+                    Style::default()
+                        .fg(Color::Yellow)
+                        .add_modifier(Modifier::BOLD),
+                )));
+            }
+            out
+        }
         LineKind::Error => vec![Line::from(Span::styled(
             format!("! {}", l.text),
             Style::default().fg(Color::Red),
@@ -113,24 +145,37 @@ pub(crate) fn chat_line_to_ratatui(l: &ChatLine, wrap_width: u16) -> Vec<Line<'s
             format!("  {}", l.text),
             Style::default().fg(Color::Gray),
         ))],
+        LineKind::Thinking => vec![Line::from(Span::styled(
+            format!("⋯ {}", l.text),
+            Style::default()
+                .fg(Color::Magenta)
+                .add_modifier(Modifier::ITALIC),
+        ))],
         LineKind::CraftCheck => {
-            // 按行渲染技法自检块，标题加粗
-            l.text
-                .lines()
-                .map(|row| {
-                    let is_marker = row.trim() == CRAFT_CHECK_START || row.trim() == CRAFT_CHECK_END;
-                    Line::from(Span::styled(
-                        format!("✦ {row}"),
-                        if is_marker {
-                            Style::default()
-                                .fg(Color::Magenta)
-                                .add_modifier(Modifier::BOLD)
-                        } else {
-                            Style::default().fg(Color::LightMagenta)
-                        },
-                    ))
-                })
-                .collect()
+            let mut out = Vec::new();
+            if assistant_block_start {
+                out.push(Line::from(""));
+                out.push(Line::from(Span::styled(
+                    "▌ 虚静",
+                    Style::default()
+                        .fg(Color::Green)
+                        .add_modifier(Modifier::BOLD),
+                )));
+            }
+            for row in l.text.lines() {
+                let is_marker = row.trim() == CRAFT_CHECK_START || row.trim() == CRAFT_CHECK_END;
+                out.push(Line::from(Span::styled(
+                    format!("✦ {row}"),
+                    if is_marker {
+                        Style::default()
+                            .fg(Color::Magenta)
+                            .add_modifier(Modifier::BOLD)
+                    } else {
+                        Style::default().fg(Color::LightMagenta)
+                    },
+                )));
+            }
+            out
         }
     }
 }
@@ -515,6 +560,9 @@ pub(crate) fn handle_chat_mouse(
 }
 
 pub(crate) fn restore_terminal(terminal: &mut Terminal<CrosstermBackend<Stdout>>) -> Result<()> {
+    // 关掉 all-motion，避免退出后终端仍刷 Moved
+    let _ = write!(terminal.backend_mut(), "\x1b[?1003l");
+    let _ = std::io::Write::flush(terminal.backend_mut());
     disable_raw_mode()?;
     execute!(
         terminal.backend_mut(),

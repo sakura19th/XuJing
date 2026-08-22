@@ -25,15 +25,11 @@ while let Ok(msg) = gen_rx.try_recv() {
     got_msg = true;
     match msg {
         GenMsg::Chunk(delta) => {
-            // 主叙事开始：停主区思维链尾窗（侧栏全文保留）
             thinking_panel.stop_chat_stream();
             if let Some(buf) = extract_preview.focused_mut() {
                 if buf.thinking && buf.acc.is_empty() {
                     buf.thinking = false;
-                    lines.retain(|l| {
-                        !(matches!(l.kind, LineKind::ExtractPreview)
-                            && l.text.starts_with("【思维链输出中】"))
-                    });
+                    lines.retain(|l| !matches!(l.kind, LineKind::Thinking));
                 }
             }
             apply_narrative_chunk(lines, &delta);

@@ -15,7 +15,10 @@ pub(crate) fn draw_frame(
     last_chat_area: &mut Rect,
     last_thinking_area: &mut Rect,
     last_thinking_max_scroll: &mut u16,
+    last_chat_inner_w: &mut u16,
+    last_chat_inner_h: &mut u16,
     thinking_panel: &mut ThinkingPanel,
+    jump_list: &mut JumpListState,
     goal_dock_tick: u8,
     generating: bool,
     confirming: bool,
@@ -67,31 +70,75 @@ let chunks = Layout::default()
     ])
     .split(f.area());
 
+let _ = jump_refresh_turns(jump_list, lines);
+let turn_n = jump_list.turns.len();
+let jump_side_w = jump_list_side_width(chunks[0].width, turn_n, jump_list.expanded);
 let panel_w = if thinking_panel.visible() {
-    thinking_panel_width(chunks[0].width)
+    thinking_panel_width(chunks[0].width.saturating_sub(jump_side_w))
 } else {
     0
 };
-let (chat_area, thinking_area) = if panel_w > 0 {
+
+let (jump_area, chat_area, thinking_area) = {
+    let mut constraints = Vec::new();
+    if jump_side_w > 0 {
+        constraints.push(Constraint::Length(jump_side_w));
+    }
+    constraints.push(Constraint::Min(16));
+    if panel_w > 0 {
+        constraints.push(Constraint::Length(panel_w));
+    }
     let row = Layout::default()
         .direction(Direction::Horizontal)
-        .constraints([Constraint::Min(16), Constraint::Length(panel_w)])
+        .constraints(constraints)
         .split(chunks[0]);
-    (row[0], row[1])
-} else {
-    (chunks[0], Rect::default())
+    let mut idx = 0usize;
+    let ja = if jump_side_w > 0 {
+        let a = row[idx];
+        idx += 1;
+        a
+    } else {
+        Rect::default()
+    };
+    let ca = row[idx];
+    idx += 1;
+    let ta = if panel_w > 0 {
+        row[idx]
+    } else {
+        Rect::default()
+    };
+    (ja, ca, ta)
 };
 *last_thinking_area = thinking_area;
 
+if jump_side_w > 0 {
+    // 侧栏常驻：浮层收起（防止窄屏展开后加宽终端，键盘仍被浮层抢走）
+    jump_list.expanded = false;
+    render_jump_list(f, jump_area, jump_list);
+    jump_list.title_hit = Rect::default();
+} else {
+    jump_list.list_area = Rect::default();
+    jump_list.visible_hits.clear();
+    jump_list.inner_y = 0;
+    let show_title = turn_n > 0;
+    jump_list.title_hit = jump_title_hit_rect(chat_area, show_title);
+}
+
 let chat_inner_w = chat_area.width.saturating_sub(2).max(1);
 let chat_inner_h = chat_area.height.saturating_sub(2).max(1);
+*last_chat_inner_w = chat_inner_w;
+*last_chat_inner_h = chat_inner_h;
 
 // 渲染缓存 + 前缀和：每条行数（软折行）逐条缓存，与渲染同源
+let block_starts: Vec<bool> = (0..lines.len())
+    .map(|i| is_assistant_block_start(lines, i))
+    .collect();
 let mut row_prefix: Vec<usize> = Vec::with_capacity(lines.len() + 1);
 row_prefix.push(0usize);
 let mut chat_rows: usize = 0;
-for l in lines.iter_mut() {
-    chat_rows = chat_rows.saturating_add(l.get_or_render(chat_inner_w).row_count as usize);
+for (i, l) in lines.iter_mut().enumerate() {
+    chat_rows = chat_rows
+        .saturating_add(l.get_or_render(chat_inner_w, block_starts[i]).row_count as usize);
     row_prefix.push(chat_rows);
 }
 let max_scroll = chat_rows.saturating_sub(chat_inner_h as usize) as u16;
@@ -106,6 +153,7 @@ if *follow_bottom {
     .content_length(max_scroll as usize)
     .position((*scroll) as usize);
 
+let jump_hint = jump_title_hint(turn_n, jump_side_w, jump_list.expanded);
 let title: String = if picking_session {
     "虚静 · 选择会话 ↑↓ Enter确认 Esc取消".into()
 } else if picking_rewind {
@@ -130,8 +178,10 @@ let title: String = if picking_session {
             "虚静 · 状态提取中 (Esc中断 / Enter排队)".into()
         }
     }
+} else if turn_n > 0 && jump_side_w == 0 {
+    format!("回合 · 虚静 · Tab补全 ↑↓选择{jump_hint}")
 } else {
-    "虚静 · Tab补全 ↑↓选择".into()
+    format!("虚静 · Tab补全 ↑↓选择{jump_hint}")
 };
 // 只裁剪可见 ChatLine 区间渲染，避免每帧全量软折行
 let (lo, hi, scroll_offset) = visible_chat_slice(&row_prefix, *scroll, chat_inner_h);
@@ -175,10 +225,14 @@ if panel_w > 0 && thinking_area.width > 0 {
             .block(
                 Block::default()
                     .borders(Borders::ALL)
-                    .title("思维链")
-                    .border_style(Style::default().fg(Color::DarkGray)),
+                    .title("思维链 · 不入库")
+                    .border_style(Style::default().fg(Color::Magenta)),
             )
-            .style(Style::default().fg(Color::DarkGray))
+            .style(
+                Style::default()
+                    .fg(Color::DarkGray)
+                    .add_modifier(Modifier::ITALIC),
+            )
             .wrap(Wrap { trim: false })
             .scroll((thinking_panel.scroll, 0)),
         thinking_area,
@@ -186,6 +240,10 @@ if panel_w > 0 && thinking_area.width > 0 {
 } else {
     *last_thinking_max_scroll = 0;
 }
+
+// 窄终端浮层列表 + 悬停缩略（盖在主区之上）
+render_jump_overlay_list(f, chunks[0], jump_list);
+render_jump_hover_preview(f, jump_list, lines, chunks[0]);
 
 // Goal 进度固定坞（主窗下方）
 if goal_h > 0 {

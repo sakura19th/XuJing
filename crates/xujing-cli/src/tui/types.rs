@@ -406,6 +406,8 @@ pub(crate) enum LineKind {
     ExtractPreview,
     /// Agent【技法】自检块（独立分色）。
     CraftCheck,
+    /// 思维链进行中状态行（主聊仅一行动效，正文在侧栏）。
+    Thinking,
 }
 
 #[derive(Clone)]
@@ -423,6 +425,8 @@ pub(crate) struct RenderedCache {
     pub(crate) wrap_width: u16,
     /// 计算时行文本字节数；不一致则重算（兜底失效）。
     pub(crate) text_len: usize,
+    /// 是否带「▌ 虚静」块首（影响行数）。
+    pub(crate) assistant_block_start: bool,
     /// 解析出的逻辑行（Narrative 为 Markdown 行，其余单行）。
     pub(crate) lines: Vec<Line<'static>>,
     /// 逻辑行在 `wrap_width` 下的软折行总行数（与渲染同源）。
@@ -444,19 +448,32 @@ impl ChatLine {
     }
 
     /// 缓存有效则复用，否则重算并回填；返回缓存引用。
-    pub(crate) fn get_or_render(&mut self, wrap_width: u16) -> &RenderedCache {
+    pub(crate) fn get_or_render(
+        &mut self,
+        wrap_width: u16,
+        assistant_block_start: bool,
+    ) -> &RenderedCache {
         let invalid = match &self.rendered {
-            Some(c) => c.wrap_width != wrap_width || c.text_len != self.text.len(),
+            Some(c) => {
+                c.wrap_width != wrap_width
+                    || c.text_len != self.text.len()
+                    || c.assistant_block_start != assistant_block_start
+            }
             None => true,
         };
         if invalid {
-            let rendered = chat_line_to_ratatui(self, wrap_width);
-            let row_count = Paragraph::new(rendered.clone())
-                .wrap(Wrap { trim: false })
-                .line_count(wrap_width) as u16;
+            let rendered = chat_line_to_ratatui(self, wrap_width, assistant_block_start);
+            // User / Thinking 已按显示宽度预折行，勿再 WordWrap；其余仍走 Paragraph 软折
+            let row_count = match self.kind {
+                LineKind::User | LineKind::Thinking => rendered.len() as u16,
+                _ => Paragraph::new(rendered.clone())
+                    .wrap(Wrap { trim: false })
+                    .line_count(wrap_width) as u16,
+            };
             self.rendered = Some(RenderedCache {
                 wrap_width,
                 text_len: self.text.len(),
+                assistant_block_start,
                 lines: rendered,
                 row_count,
             });

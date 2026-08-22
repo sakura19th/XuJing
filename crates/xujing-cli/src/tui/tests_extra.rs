@@ -1255,6 +1255,9 @@ mod extract_preview_domain_tests {
         assert!(!preview.by_domain.contains_key("思维链"));
         assert_eq!(thinking.domain_text("pe"), "pe想");
         assert!(!thinking.text.contains("──"));
+        // 思维链正文不上主聊 ExtractPreview，仅状态行
+        assert!(!lines.iter().any(|l| l.text.contains("pe想")));
+        assert!(lines.iter().any(|l| matches!(l.kind, super::LineKind::Thinking)));
 
         apply_extract_progress(
             &mut lines,
@@ -1272,5 +1275,213 @@ mod extract_preview_domain_tests {
         assert!(thinking.text.contains("── pe ──"));
         assert!(thinking.text.contains("── wv ──"));
         assert!(!lines.iter().any(|l| l.text.starts_with("【并行】") && l.text.contains("思维链:")));
+    }
+}
+
+#[cfg(test)]
+mod jump_list_tests {
+    use super::{
+        chat_line_to_ratatui, collect_jump_turns, handle_jump_keys, is_assistant_block_start,
+        jump_hit_from_state, jump_list_side_width, ChatLine, JumpListState, LineKind,
+        JUMP_NARROW_THRESHOLD,
+    };
+    use crossterm::event::KeyCode;
+    use ratatui::layout::Rect;
+
+    fn user(t: &str) -> ChatLine {
+        ChatLine::new(LineKind::User, t.into())
+    }
+    fn nar(t: &str) -> ChatLine {
+        ChatLine::new(LineKind::Narrative, t.into())
+    }
+    fn sys(t: &str) -> ChatLine {
+        ChatLine::new(LineKind::System, t.into())
+    }
+
+    #[test]
+    fn collect_groups_user_and_following_reply() {
+        let lines = vec![
+            sys("hi"),
+            user("第一问"),
+            nar("答一"),
+            nar("答一续"),
+            user("第二问"),
+            ChatLine::new(LineKind::CraftCheck, "技法".into()),
+            nar("答二"),
+            sys("尾"),
+        ];
+        let turns = collect_jump_turns(&lines);
+        assert_eq!(turns.len(), 2);
+        assert_eq!(turns[0].user_line_idx, 1);
+        assert_eq!(turns[0].reply_line_idx, Some(2));
+        assert_eq!(turns[1].user_line_idx, 4);
+        assert_eq!(turns[1].reply_line_idx, Some(5));
+    }
+
+    #[test]
+    fn hit_index_maps_row_with_scroll() {
+        // jump_hit_from_state 依赖绘制帧写入的 visible_hits（见 visible_hits_map_screen_row_to_turn），
+        // 此处验证列表区外的点击不命中
+        let mut state = JumpListState::default();
+        state.list_area = Rect {
+            x: 0,
+            y: 0,
+            width: 20,
+            height: 6,
+        };
+        state.inner_y = 1;
+        state.visible_hits = vec![0];
+        assert_eq!(jump_hit_from_state(&state, 1, 1), Some(0)); // 内区首行
+        assert_eq!(jump_hit_from_state(&state, 1, 0), None); // 边框
+        assert_eq!(jump_hit_from_state(&state, 30, 1), None); // 列表区外
+    }
+
+    #[test]
+    fn visible_hits_map_screen_row_to_turn() {
+        let mut state = JumpListState::default();
+        state.list_area = Rect {
+            x: 0,
+            y: 2,
+            width: 22,
+            height: 8,
+        };
+        state.inner_y = 3; // 边框下一行
+        state.visible_hits = vec![2, 3, 4]; // scroll 后可见
+        // 点内区第 0 行 → turn 2
+        assert_eq!(jump_hit_from_state(&state, 1, 3), Some(2));
+        assert_eq!(jump_hit_from_state(&state, 1, 4), Some(3));
+        assert_eq!(jump_hit_from_state(&state, 1, 5), Some(4));
+        assert_eq!(jump_hit_from_state(&state, 1, 6), None);
+        assert_eq!(jump_hit_from_state(&state, 1, 2), None); // 边框
+    }
+
+    #[test]
+    fn truncate_display_width_cjk_fits_cols() {
+        let s = super::truncate_display_width("一二三四五六七八九十", 8);
+        // 每字 2 列，8 列最多 4 字或 3 字+…
+        let w: u16 = s
+            .chars()
+            .map(|c| super::InputState::display_width(c).max(1))
+            .sum();
+        assert!(w <= 8, "got {s:?} width {w}");
+        assert!(s.contains('…') || s.chars().count() <= 4);
+    }
+
+    #[test]
+    fn cjk_preview_one_line_no_wrap_needed() {
+        // 模拟窄列表内宽：mark 2 + 预览不得超过内宽
+        let preview = super::truncate_display_width("这是一段很长的中文用户输入内容", 18);
+        let label = format!("  {preview}");
+        let w: u16 = label
+            .chars()
+            .map(|c| super::InputState::display_width(c).max(1))
+            .sum();
+        assert!(w <= 20, "label too wide: {w} {label:?}");
+    }
+
+    #[test]
+    fn side_width_hidden_when_narrow_or_empty() {
+        assert_eq!(jump_list_side_width(120, 0, false), 0);
+        assert_eq!(jump_list_side_width(JUMP_NARROW_THRESHOLD - 1, 3, false), 0);
+        assert!(jump_list_side_width(120, 3, false) > 0);
+        assert_eq!(jump_list_side_width(JUMP_NARROW_THRESHOLD - 1, 3, true), 0); // 浮层不占侧栏
+    }
+
+    #[test]
+    fn hover_unchanged_is_noop_redraw() {
+        let mut state = JumpListState::default();
+        state.turns = collect_jump_turns(&[user("a"), nar("b")]);
+        state.list_area = Rect {
+            x: 0,
+            y: 0,
+            width: 22,
+            height: 10,
+        };
+        state.inner_y = 1;
+        state.visible_hits = vec![0, 1];
+        state.hover = Some(0);
+        let (consumed, redraw) = super::handle_jump_mouse(
+            &mut state,
+            crossterm::event::MouseEventKind::Moved,
+            1,
+            1,
+            &mut vec![user("a"), nar("b")],
+            40,
+            10,
+            &mut 0,
+            &mut true,
+            0,
+        );
+        assert!(consumed);
+        assert!(!redraw);
+        assert_eq!(state.hover, Some(0));
+    }
+
+    #[test]
+    fn assistant_block_start_only_first_of_run() {
+        let lines = vec![user("q"), nar("a"), nar("b"), sys("s"), nar("c")];
+        assert!(!is_assistant_block_start(&lines, 0));
+        assert!(is_assistant_block_start(&lines, 1));
+        assert!(!is_assistant_block_start(&lines, 2));
+        assert!(is_assistant_block_start(&lines, 4));
+    }
+
+    #[test]
+    fn user_render_wraps_hard_newline() {
+        let line = user("第一行\n第二行");
+        let rendered = chat_line_to_ratatui(&line, 40, false);
+        let texts: Vec<String> = rendered
+            .iter()
+            .map(|l| {
+                l.spans
+                    .iter()
+                    .map(|s| s.content.as_ref())
+                    .collect::<String>()
+            })
+            .collect();
+        assert!(texts.iter().any(|t| t.contains("▌ 你")));
+        assert!(texts.iter().any(|t| t.contains("第一行")));
+        assert!(texts.iter().any(|t| t.contains("第二行")));
+    }
+
+    #[test]
+    fn expanded_overlay_claims_keys() {
+        // 浮层展开（窄屏）时 ↑↓ Enter Esc 归列表；收起后不抢键
+        let mut state = JumpListState::default();
+        state.turns = collect_jump_turns(&[user("a"), nar("b"), user("c"), nar("d")]);
+        state.expanded = true;
+        let mut lines = vec![user("a"), nar("b"), user("c"), nar("d")];
+        let mut scroll = 0u16;
+        let mut follow = true;
+        assert!(handle_jump_keys(
+            &mut state,
+            KeyCode::Enter,
+            &mut lines,
+            40,
+            10,
+            &mut scroll,
+            &mut follow,
+            0
+        ));
+        state.expanded = false;
+        assert!(!handle_jump_keys(
+            &mut state,
+            KeyCode::Enter,
+            &mut lines,
+            40,
+            10,
+            &mut scroll,
+            &mut follow,
+            0
+        ));
+    }
+
+    #[test]
+    fn thinking_line_cleared_on_finalize() {
+        use super::{finalize_extract_preview, ExtractPreviewState};
+        let mut lines = vec![sys("开始"), ChatLine::new(LineKind::Thinking, "思考中 ·".into())];
+        let mut preview = ExtractPreviewState::default();
+        finalize_extract_preview(&mut lines, &mut preview);
+        assert!(!lines.iter().any(|l| matches!(l.kind, LineKind::Thinking)));
     }
 }

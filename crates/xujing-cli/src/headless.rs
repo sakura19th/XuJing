@@ -365,6 +365,7 @@ fn render_line(line: &ChatLine) -> String {
         LineKind::ExtractStage => "[extract] ",
         LineKind::ExtractPreview => "[preview] ",
         LineKind::CraftCheck => "[craft] ",
+        LineKind::Thinking => "[think] ",
     };
     format!("{prefix}{}", line.text.trim_end())
 }

@@ -28,6 +28,8 @@ impl SlashCommand for HelpCommand {
 /scene /character /model /history /save\n\
 /rewind：↑↓ 选择要改口的用户消息 · Enter 回到发送前并可改口重发 · Esc 取消\n\
 Idle：Shift+Enter 换行 · Tab 补全（↑↓ 预览栏 · Enter 确认）· 闪烁光标\n\
+左侧「回合」列表：悬停看你/虚静缩略 · 点击跳转到该轮（只滚不改口）· 窄屏点标题「回合」展开\n\
+PgUp/PgDn：主聊翻页 · 思维链：鼠标悬停侧栏滚轮或 Alt+↑/↓\n\
 生成中：Esc 中断 · Enter 纠偏（仅主输出）· Tab 排队\n\
 状态提取中：Esc 中断 · Enter/Tab 排队（提取完成后按序执行；不可纠偏)"
                 .into(),
