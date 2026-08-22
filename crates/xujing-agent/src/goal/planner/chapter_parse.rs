@@ -1,7 +1,6 @@
 //! chapter_parse
 use super::*;
 
-
 /// 从标题/报告中提取章号列表（区间、列举、中文数字）；无则空。
 pub fn parse_chapter_nos_from_text(text: &str) -> Vec<i64> {
     if let Some(nos) = parse_di_range_or_list(text) {

@@ -1,7 +1,6 @@
 //! db_edit
 use super::*;
 
-
 #[derive(Debug, Deserialize, Default)]
 pub(super) struct PageQuery {
     offset: Option<usize>,
@@ -29,7 +28,10 @@ pub(super) async fn api_db_table_page(
         .map(|row| {
             let mut obj = Map::new();
             for (i, col) in page.columns.iter().enumerate() {
-                obj.insert(col.clone(), JsonValue::String(row.get(i).cloned().unwrap_or_default()));
+                obj.insert(
+                    col.clone(),
+                    JsonValue::String(row.get(i).cloned().unwrap_or_default()),
+                );
             }
             JsonValue::Object(obj)
         })

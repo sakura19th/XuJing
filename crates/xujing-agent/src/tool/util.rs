@@ -1,7 +1,6 @@
 //! util
 use super::*;
 
-
 pub(super) fn clip(s: &str, max: usize) -> String {
     let n = s.chars().count();
     if n <= max {
@@ -12,7 +11,11 @@ pub(super) fn clip(s: &str, max: usize) -> String {
 }
 
 /// 自定义技法/逆向笔记摘要（title / brief / prompt 摘要）。
-pub(super) fn format_custom_notes_summary(scope: &str, rows: &[serde_json::Value], query: &str) -> String {
+pub(super) fn format_custom_notes_summary(
+    scope: &str,
+    rows: &[serde_json::Value],
+    query: &str,
+) -> String {
     let q = query.trim().to_ascii_lowercase();
     let lines: Vec<String> = rows
         .iter()

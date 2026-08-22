@@ -138,7 +138,9 @@ impl Tool for GlobalCraftsListTool {
             }
             Err(e) => {
                 return Ok(ToolResult {
-                    summary: format!("调用了 global_crafts_list · domain={domain} · 库不可读（{e}）"),
+                    summary: format!(
+                        "调用了 global_crafts_list · domain={domain} · 库不可读（{e}）"
+                    ),
                     data: serde_json::json!({
                         "domain": domain,
                         "total": 0,

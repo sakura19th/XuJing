@@ -1,7 +1,6 @@
 //! project_crafts
 use super::*;
 
-
 pub(super) async fn api_crafts_export(State(state): State<AppState>) -> Result<Response, Response> {
     let bundle = {
         let conn = state.conn.lock().unwrap();
@@ -11,10 +10,7 @@ pub(super) async fn api_crafts_export(State(state): State<AppState>) -> Result<R
     };
     let body = serde_json::to_string_pretty(&bundle)
         .map_err(|e| err_json(StatusCode::INTERNAL_SERVER_ERROR, e))?;
-    let filename = format!(
-        "{}-crafts.json",
-        sanitize_filename(&state.project_name)
-    );
+    let filename = format!("{}-crafts.json", sanitize_filename(&state.project_name));
     let mut headers = HeaderMap::new();
     headers.insert(
         header::CONTENT_TYPE,
@@ -35,7 +31,10 @@ pub(super) async fn api_crafts_import(
     if !bundle.format.is_empty() && bundle.format != "xujing.crafts.v1" {
         return Err(err_json(
             StatusCode::BAD_REQUEST,
-            format!("不支持的 format：{}（需要 xujing.crafts.v1）", bundle.format),
+            format!(
+                "不支持的 format：{}（需要 xujing.crafts.v1）",
+                bundle.format
+            ),
         ));
     }
     let n = {

@@ -1,7 +1,6 @@
 //! meta_lock
 use super::*;
 
-
 pub(super) async fn api_meta(State(state): State<AppState>) -> Json<JsonValue> {
     let lock = read_lock(&state);
     Json(json!({

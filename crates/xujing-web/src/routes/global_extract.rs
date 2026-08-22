@@ -1,7 +1,6 @@
 //! global_extract
 use super::*;
 
-
 pub(super) async fn api_global_extractor_novels(
     State(state): State<AppState>,
 ) -> Result<Json<JsonValue>, Response> {
@@ -74,8 +73,16 @@ pub(super) async fn api_global_extract_start(
     if file.is_empty() {
         return Err(err_json(StatusCode::BAD_REQUEST, "请选择参考小说"));
     }
-    let chapters_raw = body.chapters.as_deref().map(str::trim).filter(|s| !s.is_empty());
-    let chunks_raw = body.chunks.as_deref().map(str::trim).filter(|s| !s.is_empty());
+    let chapters_raw = body
+        .chapters
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+    let chunks_raw = body
+        .chunks
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
     if chapters_raw.is_some() && chunks_raw.is_some() {
         return Err(err_json(
             StatusCode::BAD_REQUEST,
@@ -108,12 +115,7 @@ pub(super) async fn api_global_extract_start(
         }
     } else {
         // 全量默认 chunk；单域默认按章
-        let kind_peek = body
-            .kind
-            .as_deref()
-            .unwrap_or("")
-            .trim()
-            .to_lowercase();
+        let kind_peek = body.kind.as_deref().unwrap_or("").trim().to_lowercase();
         if matches!(kind_peek.as_str(), "all" | "全部" | "全量") {
             (xujing_craft::ExtractUnitMode::TokenChunk, None, None)
         } else {
@@ -160,32 +162,40 @@ pub(super) async fn api_global_extract_start(
         (DOMAIN_PARAGRAPH_EFFECT, "全量")
     } else {
         match kind_raw.as_str() {
-        "" | "paragraph_effect" | "pe" | "段效" | "段落效果" => {
-            (DOMAIN_PARAGRAPH_EFFECT, "段落效果")
-        }
-        "chapter_outline" | "co" | "章纲" | "章纲技法" => (DOMAIN_CHAPTER_OUTLINE, "章纲技法"),
-        "worldview" | "wv" | "世界观" => (DOMAIN_WORLDVIEW, "世界观"),
-        "character_case" | "cc" | "人物案例" | "角色案例" => (DOMAIN_CHARACTER_CASE, "人物案例"),
-        "shuangdian_case" | "sdc" | "sd" | "爽点" | "爽点技法" => {
-            (DOMAIN_SHUANGDIAN, "爽点技法")
-        }
-        "volume_outline" | "vo" | "卷纲" | "卷纲技法" => (DOMAIN_VOLUME_OUTLINE, "卷纲技法"),
-        "writing_style" | "ws" | "wsg" | "文风" | "文风技法" | "writing_style_case" => {
-            (DOMAIN_WRITING_STYLE, "文风技法")
-        }
-        "foreshadowing" | "fh" | "伏笔" | "伏笔技法" => (DOMAIN_FORESHADOWING, "伏笔技法"),
-        other => {
-            return Err(err_json(
+            "" | "paragraph_effect" | "pe" | "段效" | "段落效果" => {
+                (DOMAIN_PARAGRAPH_EFFECT, "段落效果")
+            }
+            "chapter_outline" | "co" | "章纲" | "章纲技法" => {
+                (DOMAIN_CHAPTER_OUTLINE, "章纲技法")
+            }
+            "worldview" | "wv" | "世界观" => (DOMAIN_WORLDVIEW, "世界观"),
+            "character_case" | "cc" | "人物案例" | "角色案例" => {
+                (DOMAIN_CHARACTER_CASE, "人物案例")
+            }
+            "shuangdian_case" | "sdc" | "sd" | "爽点" | "爽点技法" => {
+                (DOMAIN_SHUANGDIAN, "爽点技法")
+            }
+            "volume_outline" | "vo" | "卷纲" | "卷纲技法" => {
+                (DOMAIN_VOLUME_OUTLINE, "卷纲技法")
+            }
+            "writing_style" | "ws" | "wsg" | "文风" | "文风技法" | "writing_style_case" => {
+                (DOMAIN_WRITING_STYLE, "文风技法")
+            }
+            "foreshadowing" | "fh" | "伏笔" | "伏笔技法" => {
+                (DOMAIN_FORESHADOWING, "伏笔技法")
+            }
+            other => {
+                return Err(err_json(
                 StatusCode::BAD_REQUEST,
                 format!("不支持的 extract kind：{other}（paragraph_effect|chapter_outline|worldview|character_case|shuangdian|volume_outline|writing_style|foreshadowing|all）"),
             ));
+            }
         }
-    }
     };
 
     let catalog = {
-        let conn = open_global_crafts_db()
-            .map_err(|e| err_json(StatusCode::INTERNAL_SERVER_ERROR, e))?;
+        let conn =
+            open_global_crafts_db().map_err(|e| err_json(StatusCode::INTERNAL_SERVER_ERROR, e))?;
         let repo = GlobalCraftsRepo::new(&conn);
         repo.effects_catalog_summary(domain, GLOBAL_CATALOG_FULL_LIMIT)
             .unwrap_or_else(|_| "（全局技法库为空）".into())
@@ -235,11 +245,7 @@ pub(super) async fn api_global_extract_start(
                     .to_string();
                 by_domain.insert(key, label.clone());
                 let summary = if by_domain.len() > 1 {
-                    by_domain
-                        .values()
-                        .cloned()
-                        .collect::<Vec<_>>()
-                        .join(" │ ")
+                    by_domain.values().cloned().collect::<Vec<_>>().join(" │ ")
                 } else {
                     label
                 };
@@ -275,8 +281,8 @@ pub(super) async fn api_global_extract_start(
                 existing_global_effects_summary: None,
                 focus_character: None,
                 unit_indices: None,
-            gc_all_prefix_cache: false,
-            gc_all_defer_finalize: false,
+                gc_all_prefix_cache: false,
+                gc_all_defer_finalize: false,
                 window_tokens: Some(window_tokens),
             };
             let opts = GcAllOpts {
@@ -481,8 +487,8 @@ pub(super) async fn api_global_extract_confirm(
             "无待确认结果（可能已写入或已丢弃）",
         ));
     };
-    let conn = open_global_crafts_db()
-        .map_err(|e| err_json(StatusCode::INTERNAL_SERVER_ERROR, e))?;
+    let conn =
+        open_global_crafts_db().map_err(|e| err_json(StatusCode::INTERNAL_SERVER_ERROR, e))?;
     let repo = GlobalCraftsRepo::new(&conn);
     let stats = repo
         .commit_pending(&pending)

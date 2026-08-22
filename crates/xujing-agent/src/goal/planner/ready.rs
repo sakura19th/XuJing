@@ -1,7 +1,6 @@
 //! ready
 use super::*;
 
-
 pub fn plan_next(goal: &ThreadGoal, snap: &DomainSnapshot) -> PlanStep {
     if !goal.status.allows_continue() {
         return PlanStep::Stop;
@@ -62,11 +61,7 @@ pub(super) fn plan_executing(goal: &ThreadGoal, snap: &DomainSnapshot) -> PlanSt
 }
 
 /// 本项相关动作是否已发生（可交 LLM 裁判）；**不**要求审计绿灯。
-pub fn item_ready_to_judge(
-    goal: &ThreadGoal,
-    item: &GoalPlanItem,
-    snap: &DomainSnapshot,
-) -> bool {
+pub fn item_ready_to_judge(goal: &ThreadGoal, item: &GoalPlanItem, snap: &DomainSnapshot) -> bool {
     if snap.force_reexec(&item.id) {
         return false;
     }
@@ -102,11 +97,9 @@ pub fn item_ready_to_judge(
                 snap.outline_required_complete || snap.nudge_done_for(&item.id)
             }
         }
-        CapabilityId::OutlineAudit => snap.audit_ready_to_judge(
-            &item.id,
-            snap.outline_audit_done,
-            snap.outline_audit_red,
-        ),
+        CapabilityId::OutlineAudit => {
+            snap.audit_ready_to_judge(&item.id, snap.outline_audit_done, snap.outline_audit_red)
+        }
         CapabilityId::BodySetChapter | CapabilityId::WritingProgress => {
             // 修订/重编：须 nudge∧commit，禁止「章已有旧正文」秒进裁判跳过重写
             if revise {
@@ -194,9 +187,7 @@ pub fn goal_wants_revision(goal: &ThreadGoal, item: &GoalPlanItem) -> bool {
         return true;
     }
     let hay = format!("{} {}", goal.objective, item.title);
-    REVISION_INTENT_KEYWORDS
-        .iter()
-        .any(|k| hay.contains(k))
+    REVISION_INTENT_KEYWORDS.iter().any(|k| hay.contains(k))
 }
 
 /// 计划项是逆向还是技法提取（二者 kind 名重叠）。

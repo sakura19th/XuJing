@@ -1,9 +1,11 @@
 //! fallback
 use super::*;
 
-
 /// 启发式回退：无主模型计划时，按旧 wb→outline→body 生成最小 items（TUI 可选调用）。
-pub fn fallback_items_from_heuristic(goal: &ThreadGoal, snap: &DomainSnapshot) -> Vec<GoalPlanItem> {
+pub fn fallback_items_from_heuristic(
+    goal: &ThreadGoal,
+    snap: &DomainSnapshot,
+) -> Vec<GoalPlanItem> {
     let mut items = Vec::new();
     let mut n = 1u32;
     let push = |items: &mut Vec<GoalPlanItem>,
@@ -112,4 +114,3 @@ pub fn fallback_items_from_heuristic(goal: &ThreadGoal, snap: &DomainSnapshot) -
     items.truncate(max);
     items
 }
-

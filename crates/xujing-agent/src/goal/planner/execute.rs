@@ -1,7 +1,6 @@
 //! execute
 use super::*;
 
-
 pub fn execute_item(goal: &ThreadGoal, item: &GoalPlanItem, snap: &DomainSnapshot) -> PlanStep {
     let Some(cap) = CapabilityId::parse(&item.capability) else {
         return PlanStep::Halt {

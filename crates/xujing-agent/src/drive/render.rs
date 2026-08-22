@@ -24,7 +24,12 @@ fn templates_dir(project_root: &Path) -> PathBuf {
     xujing_assets::templates_dir().unwrap_or_else(|| project_root.join("templates"))
 }
 
-fn render_named(project_root: &Path, name: &str, ctx: &serde_json::Value, fallback: String) -> String {
+fn render_named(
+    project_root: &Path,
+    name: &str,
+    ctx: &serde_json::Value,
+    fallback: String,
+) -> String {
     if let Ok(eng) = TemplateEngine::from_dir_cached(&templates_dir(project_root)) {
         if let Ok(s) = eng.render(name, ctx) {
             let t = s.trim();
@@ -458,4 +463,3 @@ mod tests {
         assert!(!s.contains("本拍"), "{s}");
     }
 }
-

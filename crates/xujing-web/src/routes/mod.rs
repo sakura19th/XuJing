@@ -16,31 +16,31 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value as JsonValue};
 use std::convert::Infallible;
 use std::path::PathBuf;
+use std::sync::atomic::AtomicBool;
+use std::sync::Arc;
 use std::time::Duration;
+use tokio::sync::mpsc;
 use tower_http::services::{ServeDir, ServeFile};
 use xujing_core::{
-    format_session_time, load_config, load_llm_config, save_app_config, set_llm_http_proxy,
-    set_llm_profile_sampling, AppConfig, CliLockInfo, JsonlSessionStore, ProjectLock, SessionStore,
-    INSTRUCTION_BYTE_LIMIT, resolve_extractor_root,
+    format_session_time, load_config, load_llm_config, resolve_extractor_root, save_app_config,
+    set_llm_http_proxy, set_llm_profile_sampling, AppConfig, CliLockInfo, JsonlSessionStore,
+    ProjectLock, SessionStore, INSTRUCTION_BYTE_LIMIT,
+};
+use xujing_craft::{
+    default_templates_engine, has_fallback_degraded, list_extractor_novels, propose_effects_merge,
+    run_global_all, ChapterOutlineExtractor, CharacterCaseExtractor, EvolutionInput,
+    ExtractProgress, ExtractSlice, ForeshadowingExtractor, GcAllExtractors, GcAllOpts,
+    ParagraphEffectExtractor, ShuangdianGcExtractor, StageLlm, VolumeOutlineExtractor,
+    WorldviewExtractor, WritingStyleGcExtractor,
 };
 use xujing_db::{
     delete_row, display_chapter_heading, editable_columns, get_row_as_json, insert_row,
     is_editable_table, list_user_tables, open_global_crafts_db, query_table_page,
     table_row_key_column, update_row, CraftsBundle, GcEffectPatch, GcMergePatch, GcVariantInput,
-    GcVariantPatch, GlobalCraftsRepo, ProjectRepo, DOMAIN_CHARACTER_CASE, DOMAIN_CHAPTER_OUTLINE,
+    GcVariantPatch, GlobalCraftsRepo, ProjectRepo, DOMAIN_CHAPTER_OUTLINE, DOMAIN_CHARACTER_CASE,
     DOMAIN_FORESHADOWING, DOMAIN_PARAGRAPH_EFFECT, DOMAIN_SHUANGDIAN, DOMAIN_VOLUME_OUTLINE,
     DOMAIN_WORLDVIEW, DOMAIN_WRITING_STYLE, EDITABLE_TABLES, GLOBAL_CATALOG_FULL_LIMIT,
 };
-use xujing_craft::{
-    default_templates_engine, has_fallback_degraded, list_extractor_novels,
-    propose_effects_merge, run_global_all, ChapterOutlineExtractor, CharacterCaseExtractor,
-    EvolutionInput, ExtractProgress, ExtractSlice, ForeshadowingExtractor, GcAllExtractors,
-    GcAllOpts, ParagraphEffectExtractor, ShuangdianGcExtractor, StageLlm, VolumeOutlineExtractor,
-    WorldviewExtractor, WritingStyleGcExtractor,
-};
-use std::sync::atomic::AtomicBool;
-use std::sync::Arc;
-use tokio::sync::mpsc;
 use xujing_llm::{
     build_llm_provider, fallback_audit_system, fallback_generate_system, run_compare,
     CandidateSnapshot, ChatMessage, CompareAuditor, CompareEvent, CompareGenerator, CompareInput,
@@ -114,10 +114,7 @@ pub fn build_router(state: AppState) -> Router {
             "/api/global-crafts/extractor-novels",
             get(api_global_extractor_novels),
         )
-        .route(
-            "/api/global-crafts/extract",
-            post(api_global_extract_start),
-        )
+        .route("/api/global-crafts/extract", post(api_global_extract_start))
         .route(
             "/api/global-crafts/extract/{id}",
             get(api_global_extract_status),
@@ -160,10 +157,7 @@ pub fn build_router(state: AppState) -> Router {
             get(api_compare_runs_list).post(api_compare_runs_create),
         )
         .route("/api/compare/runs/{id}", get(api_compare_run_get))
-        .route(
-            "/api/compare/runs/{id}/events",
-            get(api_compare_run_events),
-        )
+        .route("/api/compare/runs/{id}/events", get(api_compare_run_events))
         .route("/api/compare/runs/{id}/save", post(api_compare_run_save))
         .route("/api/edit/{*rest}", post(edit_forbidden))
         .fallback_service(spa)
@@ -230,7 +224,11 @@ pub(super) fn read_lock(state: &AppState) -> LockJson {
 pub(super) fn require_unlocked(state: &AppState) -> Result<(), Response> {
     let lock = read_lock(state);
     if lock.held {
-        Err((StatusCode::FORBIDDEN, Json(json!({"error": "CLI 占用中，拒绝写操作"}))).into_response())
+        Err((
+            StatusCode::FORBIDDEN,
+            Json(json!({"error": "CLI 占用中，拒绝写操作"})),
+        )
+            .into_response())
     } else {
         Ok(())
     }
@@ -287,11 +285,7 @@ mod tests {
         let _ = repo.insert_scene(&p.id, "酒馆", "嘈杂").unwrap();
         std::fs::write(xujing.join("project_id"), &p.id).unwrap();
         // minimal project toml
-        std::fs::write(
-            dir.path().join("xujing.toml"),
-            "[project]\nname = \"测\"\n",
-        )
-        .unwrap();
+        std::fs::write(dir.path().join("xujing.toml"), "[project]\nname = \"测\"\n").unwrap();
         // placeholder static
         let static_dir = static_dir_path();
         std::fs::create_dir_all(&static_dir).ok();

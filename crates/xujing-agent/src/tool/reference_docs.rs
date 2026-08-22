@@ -28,9 +28,11 @@ impl ReferenceReadTool {
                 let file = file
                     .map(str::trim)
                     .filter(|s| !s.is_empty())
-                    .ok_or_else(|| ToolError::Message("read 须提供 file（reference/ 下的文件名）".into()))?;
-                let text = load_reference_doc(Some(project_root), file)
-                    .map_err(ToolError::Message)?;
+                    .ok_or_else(|| {
+                        ToolError::Message("read 须提供 file（reference/ 下的文件名）".into())
+                    })?;
+                let text =
+                    load_reference_doc(Some(project_root), file).map_err(ToolError::Message)?;
                 let first = text.lines().find(|l| !l.is_empty()).unwrap_or("");
                 let summary = if first.chars().count() > 60 {
                     first.chars().take(60).collect::<String>() + "…"

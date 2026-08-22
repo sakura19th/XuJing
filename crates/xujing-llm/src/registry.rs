@@ -14,8 +14,7 @@ impl LlmProviderRegistry {
     }
 
     pub fn register(&mut self, provider: Arc<dyn LlmProvider>) {
-        self.providers
-            .insert(provider.name().to_string(), provider);
+        self.providers.insert(provider.name().to_string(), provider);
     }
 
     pub fn get(&self, name: &str) -> Option<Arc<dyn LlmProvider>> {

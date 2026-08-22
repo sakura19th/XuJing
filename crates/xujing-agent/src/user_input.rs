@@ -94,8 +94,15 @@ impl UserInputResponse {
             .trim();
         matches!(
             base,
-            "是" | "确认" | "接受" | "覆盖" | "覆盖继续" | "提交" | "收集草案" | "统一写库"
-                | "按计划执行" | "按缺口重计划"
+            "是" | "确认"
+                | "接受"
+                | "覆盖"
+                | "覆盖继续"
+                | "提交"
+                | "收集草案"
+                | "统一写库"
+                | "按计划执行"
+                | "按缺口重计划"
         )
     }
 
@@ -110,9 +117,19 @@ impl UserInputResponse {
             .trim();
         matches!(
             base,
-            "否" | "取消" | "丢弃" | "不通过" | "再改一版" | "合并要求" | "丢弃并暂停"
-                | "取消 Goal" | "结束 Goal" | "暂停 Goal" | "跳过本批继续" | "跳过此项"
-                | "重新制定计划" | "丢弃候选"
+            "否" | "取消"
+                | "丢弃"
+                | "不通过"
+                | "再改一版"
+                | "合并要求"
+                | "丢弃并暂停"
+                | "取消 Goal"
+                | "结束 Goal"
+                | "暂停 Goal"
+                | "跳过本批继续"
+                | "跳过此项"
+                | "重新制定计划"
+                | "丢弃候选"
         )
     }
 }
@@ -407,10 +424,7 @@ mod tests {
 
     #[test]
     fn reject_empty_and_single_option() {
-        assert!(normalize_user_input_request(UserInputRequest {
-            questions: vec![]
-        })
-        .is_err());
+        assert!(normalize_user_input_request(UserInputRequest { questions: vec![] }).is_err());
         let bad = UserInputRequest {
             questions: vec![UserQuestion {
                 id: "q".into(),

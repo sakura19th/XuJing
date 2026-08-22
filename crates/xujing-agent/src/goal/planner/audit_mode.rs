@@ -1,7 +1,6 @@
 //! audit_mode
 use super::*;
 
-
 /// 按用户目标文本推断审计严格度（主模型未显式给出时的确定性兜底）。
 /// 「推进正文 / 连续写N章 / 扩章 / 重写正文 / 从零开书 / 建设定」→ minimal；
 /// 「大纲 / 梳理 / 规划 / 编排 / 审计 / 修订已有设定」→ strict；其余默认 strict。
@@ -10,27 +9,12 @@ use super::*;
 pub fn infer_audit_mode(objective: &str) -> String {
     let t = objective.to_lowercase();
     const STRICT_OUTLINE_KEYWORDS: &[&str] = &[
-        "大纲",
-        "细纲",
-        "卷纲",
-        "总纲",
-        "梳理",
-        "整理",
-        "规划",
-        "编排",
-        "审计",
+        "大纲", "细纲", "卷纲", "总纲", "梳理", "整理", "规划", "编排", "审计",
     ];
     if STRICT_OUTLINE_KEYWORDS.iter().any(|k| t.contains(k)) {
         return "strict".to_string();
     }
-    const CREATION_KEYWORDS: &[&str] = &[
-        "开书",
-        "开新书",
-        "创作",
-        "新书",
-        "从零",
-        "建设定",
-    ];
+    const CREATION_KEYWORDS: &[&str] = &["开书", "开新书", "创作", "新书", "从零", "建设定"];
     if CREATION_KEYWORDS.iter().any(|k| t.contains(k)) {
         return "minimal".to_string();
     }
@@ -86,7 +70,11 @@ impl DomainSnapshot {
 
     /// 最近一章已有正文的章号（入库后指针会 +1，审计不得跟空指针章）。
     pub fn latest_chapter_with_body(&self) -> Option<i64> {
-        self.chapters_with_body.iter().copied().filter(|n| *n > 0).max()
+        self.chapters_with_body
+            .iter()
+            .copied()
+            .filter(|n| *n > 0)
+            .max()
     }
 
     /// Goal 正文审计目标章：优先计划项 chapter_no → 标题章号（含区间取首章）→ 仅标题抽不出章时才回退最近有正文的章 / 指针。

@@ -1,11 +1,13 @@
 //! 模型对照：同提示词并行生成 → 全部完成后一次汇总横评选最佳。
 
 use crate::{ChatMessage, LlmProvider, LlmRequest, LlmStreamEvent};
+use async_trait::async_trait;
 use futures::StreamExt;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::sync::Arc;
 use thiserror::Error;
+use tokio::sync::mpsc::UnboundedSender;
 
 pub const MIN_GENERATORS: usize = 2;
 pub const MAX_GENERATORS: usize = 6;
@@ -36,6 +38,23 @@ pub struct CompareAuditor {
     pub provider: Arc<dyn LlmProvider>,
 }
 
+/// 单路对照生成上下文。引擎只应发送 `CandidateDelta` / `CandidateTool`；
+/// `CandidateStarted` / `CandidateDone` 由 `run_compare` 统一发出。
+pub struct CompareGenerateCtx {
+    pub index: usize,
+    pub generator: CompareGenerator,
+    pub system: String,
+    pub prompt: String,
+    pub events: UnboundedSender<CompareEvent>,
+}
+
+/// 可插拔单路生成（对照台只读 Tool Loop 由 xujing-agent 实现）。
+/// `None` 时 `run_compare` 走单次 stream（不处理 tool_calls）。
+#[async_trait]
+pub trait CompareCandidateEngine: Send + Sync {
+    async fn generate(&self, ctx: CompareGenerateCtx) -> Result<String, String>;
+}
+
 #[derive(Clone)]
 pub struct CompareInput {
     /// 用户提示词。
@@ -46,6 +65,8 @@ pub struct CompareInput {
     pub audit_system: String,
     pub generators: Vec<CompareGenerator>,
     pub auditor: CompareAuditor,
+    /// 有值则每路走引擎（可含 Tool Loop）；空则单次 stream。
+    pub engine: Option<Arc<dyn CompareCandidateEngine>>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -95,6 +116,11 @@ pub enum CompareEvent {
         #[serde(skip_serializing_if = "Option::is_none")]
         error: Option<String>,
     },
+    /// 只读 tool 摘要（非正式正文，不进横评语料）。
+    CandidateTool {
+        index: usize,
+        summary: String,
+    },
     /// 汇总横评开始（全部生成完成之后）。
     AuditStarted {},
     /// 汇总横评结束；index 均为真实 generator index。
@@ -129,6 +155,9 @@ pub struct CandidateSnapshot {
     pub score: Option<CompareScore>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub audit_error: Option<String>,
+    /// 本路 tool 摘要（旧快照缺省为空）。
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tool_summaries: Vec<String>,
 }
 
 fn validate_input(input: &CompareInput) -> Result<(), CompareError> {
@@ -154,16 +183,44 @@ fn validate_input(input: &CompareInput) -> Result<(), CompareError> {
     Ok(())
 }
 
+/// 把生成阶段事件写进快照。返回是否为本路 `CandidateDone`。
+fn apply_generate_event(snapshots: &mut [CandidateSnapshot], ev: &CompareEvent) -> bool {
+    match ev {
+        CompareEvent::CandidateDelta { index, text } => {
+            if let Some(s) = snapshots.get_mut(*index) {
+                s.text.push_str(text);
+            }
+            false
+        }
+        CompareEvent::CandidateTool { index, summary } => {
+            if let Some(s) = snapshots.get_mut(*index) {
+                if !summary.is_empty() {
+                    s.tool_summaries.push(summary.clone());
+                }
+            }
+            false
+        }
+        CompareEvent::CandidateDone { index, text, error } => {
+            if let Some(s) = snapshots.get_mut(*index) {
+                if !text.is_empty() {
+                    s.text = text.clone();
+                }
+                s.error = error.clone();
+                s.done = true;
+            }
+            true
+        }
+        _ => false,
+    }
+}
+
 /// 流式拉取全文；失败返回 Err。
 async fn stream_to_text(
     provider: &dyn LlmProvider,
     request: LlmRequest,
     mut on_delta: impl FnMut(&str),
 ) -> Result<String, String> {
-    let mut stream = provider
-        .stream(&request)
-        .await
-        .map_err(|e| e.to_string())?;
+    let mut stream = provider.stream(&request).await.map_err(|e| e.to_string())?;
     let mut acc = String::new();
     while let Some(ev) = stream.next().await {
         match ev.map_err(|e| e.to_string())? {
@@ -261,9 +318,7 @@ pub fn parse_batch_audit(raw: &str, pack_len: usize) -> Result<BatchAuditResult,
         .and_then(|x| x.as_u64().or_else(|| x.as_i64().map(|n| n as u64)))
         .ok_or_else(|| "缺少 best_index".to_string())? as usize;
     if best_index >= pack_len {
-        return Err(format!(
-            "best_index={best_index} 越界（候选数 {pack_len}）"
-        ));
+        return Err(format!("best_index={best_index} 越界（候选数 {pack_len}）"));
     }
 
     let mut ranking: Vec<usize> = v
@@ -312,10 +367,7 @@ pub fn parse_batch_audit(raw: &str, pack_len: usize) -> Result<BatchAuditResult,
                 continue;
             }
             let score = score_from_value(item)?;
-            candidates.push(BatchAuditCandidate {
-                index: idx,
-                score,
-            });
+            candidates.push(BatchAuditCandidate { index: idx, score });
         }
     }
     // 若模型漏写某些候选，用占位分补齐
@@ -371,25 +423,35 @@ pub async fn run_compare(
             index: i,
             profile: g.profile_name.clone(),
         });
-        let provider = g.provider.clone();
-        let model = g.model.clone();
-        let temperature = g.temperature;
-        let extra_body = g.extra_body.clone();
+        let gen = g.clone();
         let system = input.system.clone();
         let prompt = input.prompt.clone();
+        let engine = input.engine.clone();
         let tx = tx.clone();
         gen_handles.push(tokio::spawn(async move {
-            let messages = vec![ChatMessage::system(system), ChatMessage::user(prompt)];
-            let mut req = LlmRequest::simple(messages, model, true);
-            req.temperature = temperature;
-            req.extra_body = extra_body;
-            let result = stream_to_text(provider.as_ref(), req, |delta| {
-                let _ = tx.send(CompareEvent::CandidateDelta {
-                    index: i,
-                    text: delta.to_string(),
-                });
-            })
-            .await;
+            let result = if let Some(engine) = engine {
+                engine
+                    .generate(CompareGenerateCtx {
+                        index: i,
+                        generator: gen,
+                        system,
+                        prompt,
+                        events: tx.clone(),
+                    })
+                    .await
+            } else {
+                let messages = vec![ChatMessage::system(system), ChatMessage::user(prompt)];
+                let mut req = LlmRequest::simple(messages, gen.model.clone(), true);
+                req.temperature = gen.temperature;
+                req.extra_body = gen.extra_body.clone();
+                stream_to_text(gen.provider.as_ref(), req, |delta| {
+                    let _ = tx.send(CompareEvent::CandidateDelta {
+                        index: i,
+                        text: delta.to_string(),
+                    });
+                })
+                .await
+            };
             match result {
                 Ok(text) => {
                     let _ = tx.send(CompareEvent::CandidateDone {
@@ -414,31 +476,13 @@ pub async fn run_compare(
 
     let mut finished_gens = 0;
     while let Some(ev) = rx.recv().await {
-        match &ev {
-            CompareEvent::CandidateDelta { index, text } => {
-                if let Some(s) = snapshots.get_mut(*index) {
-                    s.text.push_str(text);
-                }
-            }
-            CompareEvent::CandidateDone {
-                index,
-                text,
-                error,
-            } => {
-                if let Some(s) = snapshots.get_mut(*index) {
-                    if !text.is_empty() {
-                        s.text = text.clone();
-                    }
-                    s.error = error.clone();
-                    s.done = true;
-                }
-                finished_gens += 1;
-            }
-            _ => {}
+        if apply_generate_event(&mut snapshots, &ev) {
+            finished_gens += 1;
         }
         on_event(ev);
         if finished_gens >= n {
             while let Ok(ev) = rx.try_recv() {
+                apply_generate_event(&mut snapshots, &ev);
                 on_event(ev);
             }
             break;
@@ -467,10 +511,7 @@ pub async fn run_compare(
         });
     } else {
         on_event(CompareEvent::AuditStarted {});
-        let pack_refs: Vec<(usize, &str)> = pack
-            .iter()
-            .map(|(i, t)| (*i, t.as_str()))
-            .collect();
+        let pack_refs: Vec<(usize, &str)> = pack.iter().map(|(i, t)| (*i, t.as_str())).collect();
         let user = build_batch_audit_user(&input.prompt, &pack_refs);
         let messages = vec![
             ChatMessage::system(input.audit_system.clone()),
@@ -490,11 +531,8 @@ pub async fn run_compare(
                 // 包内下标 → 真实 generator index
                 let map_gen = |pack_i: usize| pack.get(pack_i).map(|(g, _)| *g);
                 let best_gen = map_gen(batch.best_index);
-                let mut mapped_ranking: Vec<usize> = batch
-                    .ranking
-                    .iter()
-                    .filter_map(|pi| map_gen(*pi))
-                    .collect();
+                let mut mapped_ranking: Vec<usize> =
+                    batch.ranking.iter().filter_map(|pi| map_gen(*pi)).collect();
                 // 失败候选垫底
                 for s in &snapshots {
                     if !mapped_ranking.contains(&s.index) {
@@ -623,6 +661,7 @@ mod tests {
             audit_system: fallback_audit_system().into(),
             generators: vec![gen_a, gen_b],
             auditor,
+            engine: None,
         };
         let mut events = Vec::new();
         let snaps = run_compare(input, |e| events.push(e)).await.expect("run");
@@ -648,6 +687,63 @@ mod tests {
         assert!(events
             .iter()
             .any(|e| matches!(e, CompareEvent::RunDone { .. })));
+    }
+
+    struct FakeToolEngine;
+
+    #[async_trait]
+    impl CompareCandidateEngine for FakeToolEngine {
+        async fn generate(&self, ctx: CompareGenerateCtx) -> Result<String, String> {
+            let _ = ctx.events.send(CompareEvent::CandidateTool {
+                index: ctx.index,
+                summary: format!("调用了 db_query · index={}", ctx.index),
+            });
+            let _ = ctx.events.send(CompareEvent::CandidateDelta {
+                index: ctx.index,
+                text: "中间稿".into(),
+            });
+            Ok(format!("定稿{}", ctx.index))
+        }
+    }
+
+    #[tokio::test]
+    async fn compare_engine_records_tool_summaries_and_final_text() {
+        let stub = || CompareGenerator {
+            profile_name: "a".into(),
+            model: "stub".into(),
+            temperature: None,
+            extra_body: None,
+            provider: Arc::new(StubProvider::new()),
+        };
+        let mut gen_b = stub();
+        gen_b.profile_name = "b".into();
+        let auditor = CompareAuditor {
+            profile_name: "judge".into(),
+            model: "stub-judge".into(),
+            temperature: Some(0.1),
+            extra_body: None,
+            provider: Arc::new(StubProvider::new()),
+        };
+        let input = CompareInput {
+            prompt: "写一段夜色开场".into(),
+            system: fallback_generate_system().into(),
+            audit_system: fallback_audit_system().into(),
+            generators: vec![stub(), gen_b],
+            auditor,
+            engine: Some(Arc::new(FakeToolEngine)),
+        };
+        let snaps = run_compare(input, |_| {}).await.expect("run");
+        assert_eq!(snaps.len(), 2);
+        assert_eq!(snaps[0].text, "定稿0");
+        assert_eq!(snaps[1].text, "定稿1");
+        assert_eq!(
+            snaps[0].tool_summaries,
+            vec!["调用了 db_query · index=0".to_string()]
+        );
+        assert_eq!(
+            snaps[1].tool_summaries,
+            vec!["调用了 db_query · index=1".to_string()]
+        );
     }
 
     #[test]

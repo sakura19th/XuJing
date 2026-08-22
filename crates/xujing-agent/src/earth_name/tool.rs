@@ -49,15 +49,9 @@ impl Tool for GenerateEarthNameTool {
             .get("locale")
             .and_then(|v| v.as_str())
             .unwrap_or("zh_CN");
-        let gender = GenderFilter::parse(
-            args.get("gender")
-                .and_then(|v| v.as_str())
-                .unwrap_or("any"),
-        );
-        let count = args
-            .get("count")
-            .and_then(|v| v.as_u64())
-            .unwrap_or(1) as usize;
+        let gender =
+            GenderFilter::parse(args.get("gender").and_then(|v| v.as_str()).unwrap_or("any"));
+        let count = args.get("count").and_then(|v| v.as_u64()).unwrap_or(1) as usize;
         let exclude: Vec<String> = args
             .get("exclude")
             .and_then(|v| v.as_array())

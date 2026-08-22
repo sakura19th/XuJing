@@ -1,7 +1,6 @@
 //! progress
 use super::*;
 
-
 /// 建设定进度：读清单完成度；可选触发 reevaluate。
 pub struct WorldbuildProgressTool {
     conn: Arc<Mutex<Connection>>,

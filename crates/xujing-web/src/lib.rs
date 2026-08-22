@@ -23,10 +23,7 @@ pub async fn serve(project_root: &Path, addr: SocketAddr) -> Result<()> {
     let xujing_dir = project_root.join(".xujing");
     let db_path = xujing_dir.join("world.db");
     if !db_path.exists() {
-        anyhow::bail!(
-            "未找到 {}。请先 xujing init。",
-            db_path.display()
-        );
+        anyhow::bail!("未找到 {}。请先 xujing init。", db_path.display());
     }
     let conn = open_db(&db_path).context("open world.db")?;
     let project_id = std::fs::read_to_string(xujing_dir.join("project_id"))

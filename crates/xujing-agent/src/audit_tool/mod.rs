@@ -57,20 +57,13 @@ mod tests {
 
     #[test]
     fn parse_commit_advice_pass_and_fail() {
-        let ok = parse_commit_advice(
-            "【入库建议】\n通过 — 人物底线已对齐，可入库\n【入库建议结束】",
-        );
-        assert_eq!(
-            ok,
-            Some((true, "人物底线已对齐，可入库".into()))
-        );
+        let ok =
+            parse_commit_advice("【入库建议】\n通过 — 人物底线已对齐，可入库\n【入库建议结束】");
+        assert_eq!(ok, Some((true, "人物底线已对齐，可入库".into())));
         let bad = parse_commit_advice(
             "前言\n【入库建议】\n不通过 — 仍缺第12章证据\n【入库建议结束】\n后记",
         );
-        assert_eq!(
-            bad,
-            Some((false, "仍缺第12章证据".into()))
-        );
+        assert_eq!(bad, Some((false, "仍缺第12章证据".into())));
         assert!(parse_commit_advice("无标记").is_none());
     }
 
@@ -111,14 +104,10 @@ mod tests {
         let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
         UiProgressBridge::global().attach(tx);
         let llm = SharedLlmHandle::new(Arc::new(StubProvider::new()), "stub-model");
-        let report = run_nested_audit_labeled(
-            &llm,
-            "你是审计器，只输出报告。",
-            "请审计",
-            "审计 · test",
-        )
-        .await
-        .unwrap();
+        let report =
+            run_nested_audit_labeled(&llm, "你是审计器，只输出报告。", "请审计", "审计 · test")
+                .await
+                .unwrap();
         UiProgressBridge::global().clear();
         assert!(report.contains("【审计】"));
         let mut saw_thinking = false;
@@ -142,7 +131,10 @@ mod tests {
                 _ => {}
             }
         }
-        assert!(saw_thinking || saw_delta, "应至少有 Thinking/ReasoningDelta 或 LlmDelta");
+        assert!(
+            saw_thinking || saw_delta,
+            "应至少有 Thinking/ReasoningDelta 或 LlmDelta"
+        );
     }
 
     #[test]
@@ -189,14 +181,8 @@ mod tests {
         assert_eq!(n, 1, "无草稿且指针在2、仅有第1章正文时，应重审第1章");
 
         let ctx = repo.render_chapter_block_by_no(&p.id, n).unwrap();
-        assert!(
-            ctx.contains("章标题1"),
-            "章纲须为第1章标题，got: {ctx}"
-        );
-        assert!(
-            !ctx.contains("章标题2"),
-            "不得注入第2章章纲，got: {ctx}"
-        );
+        assert!(ctx.contains("章标题1"), "章纲须为第1章标题，got: {ctx}");
+        assert!(!ctx.contains("章标题2"), "不得注入第2章章纲，got: {ctx}");
 
         assert_eq!(
             resolve_body_audit_chapter_no(&repo, &p.id, Some(1), "").unwrap(),
@@ -204,7 +190,10 @@ mod tests {
         );
 
         // 有第2章草稿（未入库）时应跟写作指针 → 2
-        let draft2 = format!("【正文】\ntitle: 次章\n---\n{}\n【正文结束】", "丙".repeat(80));
+        let draft2 = format!(
+            "【正文】\ntitle: 次章\n---\n{}\n【正文结束】",
+            "丙".repeat(80)
+        );
         let n2 = resolve_body_audit_chapter_no(&repo, &p.id, None, &draft2).unwrap();
         assert_eq!(n2, 2, "有草稿未入库时应审写作指针章");
     }
@@ -252,13 +241,19 @@ mod tests {
 
     #[test]
     fn enrich_body_audit_fills_from_messages_markers() {
-        let body = format!("【正文】\ntitle: 测\n---\n{}\n【正文结束】", "丁".repeat(60));
+        let body = format!(
+            "【正文】\ntitle: 测\n---\n{}\n【正文结束】",
+            "丁".repeat(60)
+        );
         let messages = vec![
             ChatMessage::user("写第2章"),
             ChatMessage::assistant(body.clone()),
         ];
         let enriched = enrich_body_audit_args(serde_json::json!({}), "", &messages);
-        let text = enriched.get("chapter_text").and_then(|v| v.as_str()).unwrap();
+        let text = enriched
+            .get("chapter_text")
+            .and_then(|v| v.as_str())
+            .unwrap();
         assert!(text.contains("丁"), "应注入会话【正文】");
         assert!(!text.contains("【正文结束】") || text.contains("丁"));
 

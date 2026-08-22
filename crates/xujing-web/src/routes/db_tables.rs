@@ -1,8 +1,9 @@
 //! db_tables
 use super::*;
 
-
-pub(super) async fn api_db_tables(State(state): State<AppState>) -> Result<Json<JsonValue>, Response> {
+pub(super) async fn api_db_tables(
+    State(state): State<AppState>,
+) -> Result<Json<JsonValue>, Response> {
     let lock = read_lock(&state);
     let tables = {
         let conn = state.conn.lock().unwrap();

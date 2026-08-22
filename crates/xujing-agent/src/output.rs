@@ -12,11 +12,7 @@ pub trait OutputHandler: Send + Sync {
     fn name(&self) -> &str;
 
     /// 将阶段2原始文本解析为 pending；失败时保留 raw narrative。
-    fn parse_phase2(
-        &self,
-        narrative: &str,
-        phase2_raw: &str,
-    ) -> Result<PendingWriteback, String>;
+    fn parse_phase2(&self, narrative: &str, phase2_raw: &str) -> Result<PendingWriteback, String>;
 }
 
 /// 首版：阶段2返回 JSON `StateChanges`。
@@ -27,11 +23,7 @@ impl OutputHandler for Phase2JsonHandler {
         "phase2_json"
     }
 
-    fn parse_phase2(
-        &self,
-        narrative: &str,
-        phase2_raw: &str,
-    ) -> Result<PendingWriteback, String> {
+    fn parse_phase2(&self, narrative: &str, phase2_raw: &str) -> Result<PendingWriteback, String> {
         let trimmed = phase2_raw.trim();
         // 允许模型包一层 markdown code fence
         let json_str = extract_json(trimmed);

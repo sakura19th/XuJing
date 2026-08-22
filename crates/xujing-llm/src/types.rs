@@ -181,9 +181,13 @@ impl LlmCompleteResult {
 /// 流式事件：正文增量、思维链增量、工具调用增量、结束。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum LlmStreamEvent {
-    ContentDelta { text: String },
+    ContentDelta {
+        text: String,
+    },
     /// 思考/推理增量（可不展示原文，仅作心跳）。
-    ReasoningDelta { text: String },
+    ReasoningDelta {
+        text: String,
+    },
     ToolCallDelta {
         index: u32,
         id: Option<String>,
@@ -287,7 +291,12 @@ mod tests {
     #[test]
     fn assembler_joins_argument_fragments() {
         let mut a = ToolCallAssembler::new();
-        a.push(0, Some("c1".into()), Some("db_query".into()), Some(r#"{"a":"#.into()));
+        a.push(
+            0,
+            Some("c1".into()),
+            Some("db_query".into()),
+            Some(r#"{"a":"#.into()),
+        );
         a.push(0, None, None, Some(r#"1}"#.into()));
         let calls = a.finish();
         assert_eq!(calls.len(), 1);

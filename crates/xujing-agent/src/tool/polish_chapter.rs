@@ -1,7 +1,6 @@
 //! polish_chapter
 use super::*;
 
-
 /// 润色线程：按章号取已入库正文全文，或切换写作指针到第 N 章。
 pub struct PolishChapterTool {
     conn: Arc<Mutex<Connection>>,
@@ -61,10 +60,7 @@ impl Tool for PolishChapterTool {
     }
 
     async fn invoke(&self, args: Value) -> Result<ToolResult, ToolError> {
-        let action = args
-            .get("action")
-            .and_then(|v| v.as_str())
-            .unwrap_or("get");
+        let action = args.get("action").and_then(|v| v.as_str()).unwrap_or("get");
         let conn = self
             .conn
             .lock()
@@ -77,14 +73,10 @@ impl Tool for PolishChapterTool {
         let chapter_no = match args.get("chapter_no").and_then(|v| v.as_i64()) {
             Some(n) if n >= 1 => n,
             Some(_) => {
-                return Err(ToolError::Message(
-                    "chapter_no 须 ≥1".into(),
-                ));
+                return Err(ToolError::Message("chapter_no 须 ≥1".into()));
             }
             None if action == "set_current" => {
-                return Err(ToolError::Message(
-                    "set_current 必须提供 chapter_no".into(),
-                ));
+                return Err(ToolError::Message("set_current 必须提供 chapter_no".into()));
             }
             None => st.current_chapter_no.max(1),
         };
@@ -193,13 +185,7 @@ pub(super) fn load_chapter_fields(
             } else {
                 ch.body
             };
-            Ok((
-                title,
-                body,
-                ch.status,
-                ch.word_count,
-                ch.outline_chapter_id,
-            ))
+            Ok((title, body, ch.status, ch.word_count, ch.outline_chapter_id))
         }
         None => Ok((
             String::new(),

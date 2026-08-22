@@ -1,6 +1,5 @@
 //! snapshot
 
-
 /// 从 DB 快照的编排输入（由 TUI/runtime 填充，避免 agent crate 锁 DB）。
 #[derive(Debug, Clone, Default)]
 pub struct DomainSnapshot {

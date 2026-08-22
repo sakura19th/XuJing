@@ -1,7 +1,6 @@
 //! body
 use super::*;
 
-
 pub struct BodyAuditTool {
     conn: Arc<Mutex<Connection>>,
     project_id: String,
@@ -84,7 +83,16 @@ impl Tool for BodyAuditTool {
                 .or_else(|| v.as_str().and_then(|s| s.trim().parse::<i64>().ok()))
         });
 
-        let (audit_chapter_no, chapter_context, world_context, db_body, prev_chapter_context, earlier_chapters_context, crafts_full_block, style_seed) = {
+        let (
+            audit_chapter_no,
+            chapter_context,
+            world_context,
+            db_body,
+            prev_chapter_context,
+            earlier_chapters_context,
+            crafts_full_block,
+            style_seed,
+        ) = {
             let conn = self
                 .conn
                 .lock()
@@ -212,9 +220,10 @@ impl Tool for BodyAuditTool {
             ),
         });
         if audit_chapter_no > 1 {
-            ctx.as_object_mut()
-                .unwrap()
-                .insert("prev_chapter_no".into(), serde_json::json!(audit_chapter_no - 1));
+            ctx.as_object_mut().unwrap().insert(
+                "prev_chapter_no".into(),
+                serde_json::json!(audit_chapter_no - 1),
+            );
         }
         let system = render_audit_template("body_audit.jinja", &ctx)?;
         let focus = args

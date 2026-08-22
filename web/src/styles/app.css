@@ -897,6 +897,21 @@ button.linkish {
   line-height: 1.55;
 }
 
+.compare-tools {
+  margin: 0;
+  padding: 0.35rem 0.75rem;
+  max-height: 7.5em;
+  overflow: auto;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--text-muted);
+  border-bottom: 1px solid var(--line);
+  white-space: pre-wrap;
+  word-break: break-word;
+  flex-shrink: 0;
+  font-family: var(--font-mono);
+}
+
 @media (max-width: 900px) {
   .compare-row {
     grid-template-columns: 1fr;

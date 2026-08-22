@@ -1,7 +1,6 @@
 //! step
 use super::*;
 
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PlanStep {
     Stop,

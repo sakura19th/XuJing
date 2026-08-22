@@ -1,7 +1,6 @@
 //! drive_beats
 use super::*;
 
-
 pub struct DriveBeatsAuditTool {
     conn: Arc<Mutex<Connection>>,
     project_id: String,
@@ -70,7 +69,8 @@ impl Tool for DriveBeatsAuditTool {
                 "drive_beats_audit 缺少 beats_text（请传本章细纲稿）".into(),
             ));
         }
-        if let Some(inner) = extract_between_markers(&beats_text, "【细纲】", "【细纲结束】") {
+        if let Some(inner) = extract_between_markers(&beats_text, "【细纲】", "【细纲结束】")
+        {
             beats_text = inner;
         }
         let chapter_no = args

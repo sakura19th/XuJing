@@ -1,8 +1,8 @@
 use crate::compare_state::CompareStore;
 use crate::extract_state::GlobalExtractStore;
+use rusqlite::Connection;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
-use rusqlite::Connection;
 
 #[derive(Clone)]
 pub struct AppState {
@@ -15,4 +15,3 @@ pub struct AppState {
     pub compare: CompareStore,
     pub global_extract: GlobalExtractStore,
 }
-

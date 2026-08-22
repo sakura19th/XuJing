@@ -1,8 +1,7 @@
 //! Goal 运行时：从 objective 建 Goal、解析正文上限与仿写意图。
 
 use xujing_core::{
-    parse_goal_body_target, parse_goal_intent, GoalConfirm, GoalPhase, ParsedBodyTarget,
-    ThreadGoal,
+    parse_goal_body_target, parse_goal_intent, GoalConfirm, GoalPhase, ParsedBodyTarget, ThreadGoal,
 };
 
 use crate::goal::planner::{plan_next, DomainSnapshot, PlanStep};

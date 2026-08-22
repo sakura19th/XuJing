@@ -41,6 +41,9 @@ pub struct CompareRunSnapshot {
     /// body/polish 等用到的章号。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub chapter_no: Option<u32>,
+    /// 本轮是否开放只读 tool；旧快照缺省为 false。
+    #[serde(default)]
+    pub enable_tools: bool,
     /// 创建时间（毫秒 epoch 字符串，与会话一致）。
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub created_at: String,
@@ -73,7 +76,10 @@ impl CompareStore {
             .map(|r| r.snapshot.clone())
     }
 
-    pub fn subscribe(&self, id: &str) -> Option<(CompareRunSnapshot, broadcast::Receiver<CompareEvent>)> {
+    pub fn subscribe(
+        &self,
+        id: &str,
+    ) -> Option<(CompareRunSnapshot, broadcast::Receiver<CompareEvent>)> {
         let guard = self.inner.lock().unwrap();
         let live = guard.get(id)?;
         Some((live.snapshot.clone(), live.tx.subscribe()))

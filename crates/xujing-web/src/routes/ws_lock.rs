@@ -1,7 +1,6 @@
 //! ws_lock
 use super::*;
 
-
 pub(super) async fn edit_forbidden(State(state): State<AppState>) -> impl IntoResponse {
     let lock = read_lock(&state);
     let msg = if lock.held {
@@ -12,7 +11,10 @@ pub(super) async fn edit_forbidden(State(state): State<AppState>) -> impl IntoRe
     (StatusCode::FORBIDDEN, Json(json!({"error": msg})))
 }
 
-pub(super) async fn ws_lock(ws: WebSocketUpgrade, State(state): State<AppState>) -> impl IntoResponse {
+pub(super) async fn ws_lock(
+    ws: WebSocketUpgrade,
+    State(state): State<AppState>,
+) -> impl IntoResponse {
     ws.on_upgrade(move |socket| lock_ws_loop(socket, state))
 }
 

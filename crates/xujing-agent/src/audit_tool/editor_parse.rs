@@ -1,6 +1,4 @@
 //! editor_parse
-use super::*;
-
 
 /// 修复路由一条：目标 agent + 问题 + 证据。
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -40,7 +38,9 @@ pub fn parse_fix_routes(report: &str) -> Vec<FixRouteItem> {
         let mut rest = line;
         if let Some(pos) = rest.find(['.', '、', ')', '）']) {
             let head = &rest[..pos];
-            if head.chars().all(|c| c.is_ascii_digit() || c == ' ' || c == '(' || c == '（')
+            if head
+                .chars()
+                .all(|c| c.is_ascii_digit() || c == ' ' || c == '(' || c == '（')
                 || head.trim().chars().all(|c| c.is_ascii_digit())
             {
                 rest = rest[pos + 1..].trim();

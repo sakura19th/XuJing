@@ -1,7 +1,6 @@
 //! db_query
 use super::*;
 
-
 /// 真实只读查询：白名单 scope，禁止任意 SQL。
 pub struct DbQueryTool {
     conn: Arc<Mutex<Connection>>,
@@ -43,7 +42,9 @@ fn split_terms(query: &str) -> Vec<String> {
 
 /// 查询词是否命中任一字段（空词视为恒真）。
 fn terms_match(terms: &[String], fields: &[&str]) -> bool {
-    terms.iter().any(|t| fields.iter().any(|f| f.contains(t.as_str())))
+    terms
+        .iter()
+        .any(|t| fields.iter().any(|f| f.contains(t.as_str())))
 }
 
 #[async_trait]
@@ -153,7 +154,11 @@ impl Tool for DbQueryTool {
                 if lines.is_empty() {
                     format!("调用了 db_query · scenes：无匹配")
                 } else {
-                    format!("调用了 db_query · scenes（{}）：\n{}", lines.len(), lines.join("\n"))
+                    format!(
+                        "调用了 db_query · scenes（{}）：\n{}",
+                        lines.len(),
+                        lines.join("\n")
+                    )
                 }
             }
             "characters" => {
@@ -165,10 +170,7 @@ impl Tool for DbQueryTool {
                     .into_iter()
                     .filter(|c| {
                         query.is_empty()
-                            || terms_match(
-                                &terms,
-                                &[&c.character.name, &c.character.description],
-                            )
+                            || terms_match(&terms, &[&c.character.name, &c.character.description])
                     })
                     .take(limit)
                     .map(|c| {
@@ -204,10 +206,7 @@ impl Tool for DbQueryTool {
                     .into_iter()
                     .filter(|e| {
                         query.is_empty()
-                            || terms_match(
-                                &terms,
-                                &[&e.title, &e.content, &e.entry_type],
-                            )
+                            || terms_match(&terms, &[&e.title, &e.content, &e.entry_type])
                     })
                     .take(limit)
                     .map(|e| {
@@ -222,7 +221,11 @@ impl Tool for DbQueryTool {
                 if lines.is_empty() {
                     format!("调用了 db_query · lore：无匹配")
                 } else {
-                    format!("调用了 db_query · lore（{}）：\n{}", lines.len(), lines.join("\n"))
+                    format!(
+                        "调用了 db_query · lore（{}）：\n{}",
+                        lines.len(),
+                        lines.join("\n")
+                    )
                 }
             }
             "outline" | "outline_master" | "outline_volumes" | "outline_chapters" => {
@@ -337,7 +340,10 @@ impl Tool for DbQueryTool {
                 let filtered = if query.is_empty() || block.contains(&query) {
                     clip(&block, 6000)
                 } else {
-                    format!("（关键词「{query}」未命中摘要片段）\n{}", clip(&block, 2000))
+                    format!(
+                        "（关键词「{query}」未命中摘要片段）\n{}",
+                        clip(&block, 2000)
+                    )
                 };
                 format!("调用了 db_query · {scope}：\n{filtered}")
             }
@@ -353,7 +359,11 @@ impl Tool for DbQueryTool {
                 if lines.is_empty() {
                     format!("调用了 db_query · events：无匹配")
                 } else {
-                    format!("调用了 db_query · events（{}）：\n{}", lines.len(), lines.join("\n"))
+                    format!(
+                        "调用了 db_query · events（{}）：\n{}",
+                        lines.len(),
+                        lines.join("\n")
+                    )
                 }
             }
             "chapters" => {
@@ -362,9 +372,7 @@ impl Tool for DbQueryTool {
                     .map_err(|e| ToolError::Message(e.to_string()))?;
                 // body：最多读到当前写作指针章，禁止拉后续章正文当上下文。
                 let all: Vec<_> = if let Some(max_ch) = as_of_before {
-                    all.into_iter()
-                        .filter(|c| c.chapter_no <= max_ch)
-                        .collect()
+                    all.into_iter().filter(|c| c.chapter_no <= max_ch).collect()
                 } else {
                     all
                 };

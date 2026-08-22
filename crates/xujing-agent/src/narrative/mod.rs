@@ -1,8 +1,6 @@
 //! Narrative Agent：Tool Loop（可选）→ 阶段1流式叙事 + 阶段2状态提取 → pending。
 
-use crate::{
-    tool::ToolRegistry, tool_loop::run_tool_loop, AgentConfig, ToolCallSummary,
-};
+use crate::{tool::ToolRegistry, tool_loop::run_tool_loop, AgentConfig, ToolCallSummary};
 use futures::StreamExt;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
@@ -11,8 +9,8 @@ use xujing_core::PendingWriteback;
 use xujing_llm::{is_benign_stream_eof_msg, ChatMessage, LlmProvider, LlmRequest, Role};
 mod types;
 pub use types::*;
-mod turn;
 mod prompt;
+mod turn;
 pub use prompt::*;
 mod extract_legacy;
 use extract_legacy::*;
@@ -224,13 +222,20 @@ mod tests {
         ];
         let nudge = xujing_templates::render_deai_iron_nudge(None);
         assert!(nudge.contains("本轮写作铁律"));
-        let msgs = build_turn_messages("SYSTEM_FULL", &history, "确认，写正文", Some(nudge.as_str()));
+        let msgs = build_turn_messages(
+            "SYSTEM_FULL",
+            &history,
+            "确认，写正文",
+            Some(nudge.as_str()),
+        );
         // system + 2 history + iron + user
         assert_eq!(
             msgs.len(),
             5,
             "roles={:?}",
-            msgs.iter().map(|m| format!("{:?}", m.role)).collect::<Vec<_>>()
+            msgs.iter()
+                .map(|m| format!("{:?}", m.role))
+                .collect::<Vec<_>>()
         );
         assert!(matches!(msgs[0].role, Role::System));
         assert_eq!(msgs[0].content, "SYSTEM_FULL");
@@ -246,7 +251,10 @@ mod tests {
             plain.len(),
             4,
             "roles={:?}",
-            plain.iter().map(|m| format!("{:?}", m.role)).collect::<Vec<_>>()
+            plain
+                .iter()
+                .map(|m| format!("{:?}", m.role))
+                .collect::<Vec<_>>()
         );
         assert!(matches!(plain.last().unwrap().role, Role::User));
         let none_nudge = build_turn_messages("S", &[], "only", None);

@@ -1,7 +1,6 @@
 //! stubs
 use super::*;
 
-
 /// 测试用 stub 查询。
 pub struct StubDbQuery;
 
@@ -62,4 +61,3 @@ impl Tool for StubDbWrite {
         })
     }
 }
-

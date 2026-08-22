@@ -130,7 +130,10 @@ mod tests {
         let data = res.data;
         assert_eq!(data["count"].as_u64(), Some(1));
         assert!(data["profile_note"].as_str().unwrap().contains("禁止照抄"));
-        assert_eq!(data["effects"][0]["profile"]["tags"][0].as_str(), Some("蒸汽"));
+        assert_eq!(
+            data["effects"][0]["profile"]["tags"][0].as_str(),
+            Some("蒸汽")
+        );
         assert_eq!(
             data["effects"][0]["variants"][0]["structure"].as_str(),
             Some("序列升级")
@@ -221,7 +224,10 @@ mod tests {
         )
         .unwrap();
         assert_eq!(res.data["count"].as_u64(), Some(GC_GET_MAX_SLOTS as u64));
-        assert_eq!(res.data["effects"].as_array().unwrap().len(), GC_GET_MAX_SLOTS);
+        assert_eq!(
+            res.data["effects"].as_array().unwrap().len(),
+            GC_GET_MAX_SLOTS
+        );
     }
 
     #[test]
@@ -275,10 +281,7 @@ mod tests {
         .unwrap();
         let vars = res.data["effects"][0]["variants"].as_array().unwrap();
         assert_eq!(vars.len(), 2);
-        let labels: Vec<&str> = vars
-            .iter()
-            .filter_map(|v| v["label"].as_str())
-            .collect();
+        let labels: Vec<&str> = vars.iter().filter_map(|v| v["label"].as_str()).collect();
         assert!(labels.contains(&"冷开场"));
         assert!(labels.contains(&"静开场"));
         assert!(!labels.contains(&"热开场"));
@@ -286,8 +289,8 @@ mod tests {
 
     #[test]
     fn global_crafts_get_session_cache_hits() {
-        use std::sync::Mutex;
         use std::collections::HashMap;
+        use std::sync::Mutex;
         use xujing_db::{GcEffectInput, GcVariantInput, PendingGlobalEffectsUpdate};
 
         let dir = tempdir().unwrap();
@@ -374,8 +377,7 @@ mod tests {
         let dir = tempdir().unwrap();
         let ref_dir = dir.path().join("reference");
         std::fs::create_dir_all(&ref_dir).unwrap();
-        std::fs::write(ref_dir.join("势力.md"), "# 势力\n天渊帝国。")
-            .unwrap();
+        std::fs::write(ref_dir.join("势力.md"), "# 势力\n天渊帝国。").unwrap();
         std::fs::write(ref_dir.join("README.txt"), "说明").unwrap();
 
         let tool = ReferenceReadTool::new(dir.path().to_path_buf());
@@ -433,19 +435,10 @@ mod tests {
         let p = repo
             .create_project("t", dir.path().to_str().unwrap())
             .unwrap();
-        repo.insert_scene(
-            &p.id,
-            "废弃疗养院",
-            "D级新人副本，规则怪谈+密室生存",
-        )
-        .unwrap();
-        repo.insert_character(
-            &p.id,
-            "唐伟华",
-            "反派",
-            "玄阶老玩家，专带新人进本",
-        )
-        .unwrap();
+        repo.insert_scene(&p.id, "废弃疗养院", "D级新人副本，规则怪谈+密室生存")
+            .unwrap();
+        repo.insert_character(&p.id, "唐伟华", "反派", "玄阶老玩家，专带新人进本")
+            .unwrap();
         let pid = p.id.clone();
         drop(repo);
         let tool = DbQueryTool::new(

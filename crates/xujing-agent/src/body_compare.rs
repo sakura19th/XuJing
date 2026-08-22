@@ -31,6 +31,7 @@ pub async fn build_body_compare_prompt(
         "body",
         Some(chapter_no),
         extra_user,
+        false,
     )
     .await?;
     Ok(BodyComparePrompt {

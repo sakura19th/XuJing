@@ -187,7 +187,7 @@ xujing init | run | serve [--host|--port] | launcher | unlock | secrets set|clea
 仓库/{config/*_agent.json,templates/,web/,typecho/XujingCompare/}
 ```
 
-Web API 权威：[`crates/xujing-web/src/routes/`](crates/xujing-web/src/routes/)。全局技法提取与 CLI `/gc` 同语义。模型对照台：独立横评、不写 chapters、快照在 `.xujing/compare_runs/`。
+Web API 权威：[`crates/xujing-web/src/routes/`](crates/xujing-web/src/routes/)。全局技法提取与 CLI `/gc` 同语义。模型对照台：独立横评、不写 chapters、快照在 `.xujing/compare_runs/`；生成侧可开只读 Tool Loop（`db_query` / `global_crafts_list` / `global_crafts_get`），审计路仍无工具。
 
 正文配置（项目 `xujing.toml`）：`[writing] prev_chapters` / `inject_full_world_delta`；`[extractor] chunk_tokens` / `window_tokens` 等。写第 N 章时世界增量按章截断到开写前。
 

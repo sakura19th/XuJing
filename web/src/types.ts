@@ -288,6 +288,7 @@ export type CompareCandidate = {
   done: boolean;
   score?: CompareScore | null;
   audit_error?: string | null;
+  tool_summaries?: string[];
 };
 
 export type CompareBatchCandidate = {
@@ -310,6 +311,7 @@ export type CompareRunSnapshot = {
   error?: string | null;
   mode?: string;
   chapter_no?: number | null;
+  enable_tools?: boolean;
   created_at?: string;
 };
 
@@ -330,6 +332,7 @@ export type CompareEvent =
   | { type: "candidate_started"; index: number; profile: string }
   | { type: "candidate_delta"; index: number; text: string }
   | { type: "candidate_done"; index: number; text: string; error?: string }
+  | { type: "candidate_tool"; index: number; summary: string }
   | { type: "audit_started" }
   | {
       type: "audit_done";

@@ -404,6 +404,7 @@ export const api = {
     auditor: string;
     mode?: string;
     chapter_no?: number;
+    enable_tools?: boolean;
   }) =>
     request<{ run_id: string; mode?: string; chapter_no?: number | null }>(
       "/api/compare/runs",

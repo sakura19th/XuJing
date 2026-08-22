@@ -83,7 +83,12 @@ fn goal_item_wants_revision(goal: &ThreadGoal, item: &GoalPlanItem) -> bool {
 
 /// 审计工具 args 用的短 focus / scope_note：优先 brief，否则 title（勿空串）。
 pub fn goal_item_audit_focus(item: &GoalPlanItem) -> String {
-    if let Some(b) = item.brief.as_ref().map(|s| s.trim()).filter(|s| !s.is_empty()) {
+    if let Some(b) = item
+        .brief
+        .as_ref()
+        .map(|s| s.trim())
+        .filter(|s| !s.is_empty())
+    {
         return b.to_string();
     }
     item.title.trim().to_string()
@@ -202,7 +207,12 @@ pub fn render_audit_fix_nudge(
 
 fn fallback_item_task(item: &GoalPlanItem, is_audit: bool, is_revision: bool) -> String {
     let mut s = format!("【本项任务】\n本项必须完成：{}", item.title);
-    if let Some(b) = item.brief.as_ref().map(|x| x.trim()).filter(|x| !x.is_empty()) {
+    if let Some(b) = item
+        .brief
+        .as_ref()
+        .map(|x| x.trim())
+        .filter(|x| !x.is_empty())
+    {
         s.push_str(&format!("\n补充说明：{b}"));
     }
     if let Some(ch) = item.chapter_no {
@@ -504,13 +514,7 @@ mod tests {
     fn domain_nudge_includes_item_task_without_objective() {
         let g = sample_goal();
         let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
-        let nudge = render_domain_nudge(
-            &root,
-            &g,
-            NudgeDomain::Outline,
-            None,
-            Some(&g.items[0]),
-        );
+        let nudge = render_domain_nudge(&root, &g, NudgeDomain::Outline, None, Some(&g.items[0]));
         assert!(
             nudge.contains("审计前三章大纲网文结构"),
             "nudge missing item title: {nudge}"
@@ -563,7 +567,9 @@ mod tests {
             false,
         );
         assert!(
-            prompt.contains("已写入大纲") || prompt.contains("写库证据") || prompt.contains("成功写库"),
+            prompt.contains("已写入大纲")
+                || prompt.contains("写库证据")
+                || prompt.contains("成功写库"),
             "missing commit evidence: {prompt}"
         );
         assert!(prompt.contains("优先") || prompt.contains("reviewing"));
@@ -593,13 +599,7 @@ mod tests {
         g.items[0].chapter_no = Some(2);
         g.items[0].brief = Some("覆盖旧版，从零重写".into());
         let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
-        let nudge = render_domain_nudge(
-            &root,
-            &g,
-            NudgeDomain::Body,
-            Some(2),
-            Some(&g.items[0]),
-        );
+        let nudge = render_domain_nudge(&root, &g, NudgeDomain::Body, Some(2), Some(&g.items[0]));
         assert!(
             nudge.contains("【编排派发 · 正文】"),
             "missing body dispatch marker: {nudge}"
@@ -626,15 +626,10 @@ mod tests {
         g.items[0].title = "盘点并删除重复设定条目".into();
         g.items[0].capability = "maintain.scan".into();
         g.items[0].thread = Some("maintain".into());
-        g.items[0].brief = Some("盘点后直接输出含 action:delete/update/merge 的拟写入块并入库".into());
+        g.items[0].brief =
+            Some("盘点后直接输出含 action:delete/update/merge 的拟写入块并入库".into());
         let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
-        let nudge = render_domain_nudge(
-            &root,
-            &g,
-            NudgeDomain::Maintain,
-            None,
-            Some(&g.items[0]),
-        );
+        let nudge = render_domain_nudge(&root, &g, NudgeDomain::Maintain, None, Some(&g.items[0]));
         assert!(
             nudge.contains("【编排派发 · 维护】"),
             "missing maintain dispatch marker: {nudge}"

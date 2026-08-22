@@ -1,7 +1,6 @@
 //! turn
 use super::*;
 
-
 impl NarrativeAgent {
     pub fn new(config: AgentConfig) -> Self {
         Self::with_project_root(config, std::path::PathBuf::new())
@@ -19,10 +18,7 @@ impl NarrativeAgent {
     }
 
     pub fn config(&self) -> AgentConfig {
-        self.config
-            .lock()
-            .map(|g| g.clone())
-            .unwrap_or_default()
+        self.config.lock().map(|g| g.clone()).unwrap_or_default()
     }
 
     /// `/model` 切换时更新采样参数（路由已钉死的用途由上层决定是否调用）。
@@ -111,11 +107,9 @@ impl NarrativeAgent {
         let near_nudge = body_near_nudge(&cfg.agent_id, history, user_input);
         let history_chars: usize = history.iter().map(|m| m.content.chars().count()).sum();
         let nudge_chars = near_nudge.as_ref().map(|s| s.chars().count()).unwrap_or(0);
-        let prompt_tokens_est = ((system.chars().count()
-            + history_chars
-            + nudge_chars
-            + user_input.chars().count())
-            / 4) as u32;
+        let prompt_tokens_est =
+            ((system.chars().count() + history_chars + nudge_chars + user_input.chars().count())
+                / 4) as u32;
         let messages = build_turn_messages(&system, history, user_input, near_nudge.as_deref());
 
         let tool_specs = tools.specs_for(&effective_tools);
@@ -177,10 +171,7 @@ impl NarrativeAgent {
             temperature: cfg.temperature,
             extra_body: cfg.extra_body.clone(),
         };
-        let stream = provider
-            .stream(&request)
-            .await
-            .map_err(|e| e.to_string())?;
+        let stream = provider.stream(&request).await.map_err(|e| e.to_string())?;
 
         let mut narrative = String::new();
         let mut stream = stream;

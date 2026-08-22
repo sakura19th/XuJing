@@ -52,9 +52,7 @@ fn last_user(messages: &[ChatMessage]) -> &str {
 
 fn stub_narrative(messages: &[ChatMessage]) -> String {
     let user = last_user(messages);
-    format!(
-        "【虚静·Stub】夜色如墨。\n\n你说：「{user}」\n\n风过庭前，灯火微颤，故事就此展开。"
-    )
+    format!("【虚静·Stub】夜色如墨。\n\n你说：「{user}」\n\n风过庭前，灯火微颤，故事就此展开。")
 }
 
 fn stub_db_query_call() -> ToolCall {
@@ -208,7 +206,8 @@ impl LlmProvider for StubProvider {
                     finish_reason: Some("stop".into()),
                 });
             }
-            if last.contains("抽样") || last.contains("匿名细纲") || last.contains("匿名 beats") {
+            if last.contains("抽样") || last.contains("匿名细纲") || last.contains("匿名 beats")
+            {
                 return Ok(LlmCompleteResult {
                     content: r#"{"title":"匿名细纲","beats":[{"no":1,"function":"hook","summary":"甲入场","dialogue":"","description_focus":"空间","pace":"快","word_estimate":200,"emotion_beat":"紧","foreshadow_action":"无","cast":["甲"]}],"function_ratio_check":{},"qichengzhuanhe_check":{},"pace_check":{}}"#.into(),
                     tool_calls: vec![],
@@ -265,10 +264,7 @@ impl LlmProvider for StubProvider {
                 finish_reason: Some("stop".into()),
             });
         }
-        if last.contains("细纲")
-            || last.contains("结构化细纲")
-            || last.contains("beats")
-        {
+        if last.contains("细纲") || last.contains("结构化细纲") || last.contains("beats") {
             return Ok(LlmCompleteResult {
                 content: r#"{"title":"Stub章","summary":"主角进入场景，与对手短暂对峙后离开并留下悬念。","beats":[{"order":1,"type":"DESC","what":"进入空间","purpose":"定调"},{"order":2,"type":"DIALOGUE","what":"短问答","purpose":"冲突"},{"order":3,"type":"TRANS","what":"离开","purpose":"钩子"}],"emotion_arc":["静","紧","收"],"hook":"门外有未说完的话","approx_chars":800}"#.into(),
                 tool_calls: vec![],
@@ -278,8 +274,7 @@ impl LlmProvider for StubProvider {
         if last.contains("文风审计官")
             || last.contains("suggest_pass")
             || last.contains("hard_fails")
-            || last.contains("严格")
-                && last.contains("仿写")
+            || last.contains("严格") && last.contains("仿写")
         {
             return Ok(LlmCompleteResult {
                 content: r#"{"overall":7,"suggest_pass":true,"scores":{"语言质感":7,"叙事节奏":7,"画面构建":7,"人物塑造写法":6,"情感调动":7,"视角与过渡":7,"do_dont遵守":7,"照抄规避":9},"hard_fails":[],"strengths":["短句节奏贴近"],"fix_actions":["再压对话长度"],"comment":"Stub审计：整体可用，建议通过。"}"#.into(),
@@ -297,9 +292,7 @@ impl LlmProvider for StubProvider {
                 finish_reason: Some("stop".into()),
             });
         }
-        if last.contains("仿写作者")
-            || last.contains("仅依据细纲")
-            || last.contains("写一章正文")
+        if last.contains("仿写作者") || last.contains("仅依据细纲") || last.contains("写一章正文")
         {
             return Ok(LlmCompleteResult {
                 content: "甲推开门。灯在头顶嗡一声。\n「你来晚了。」乙说。\n甲没有接话，只把湿外套挂上。走廊很长，风从门缝挤进来。\n门外还有脚步声，停在第三级台阶。".into(),
@@ -417,11 +410,7 @@ mod tests {
             "查询",
             serde_json::json!({"type":"object","properties":{}}),
         )];
-        let mut req = LlmRequest::simple(
-            vec![ChatMessage::user("请查库里的总纲")],
-            "stub",
-            false,
-        );
+        let mut req = LlmRequest::simple(vec![ChatMessage::user("请查库里的总纲")], "stub", false);
         req.tools = Some(tools.clone());
         let r1 = p.complete(&req).await.expect("r1");
         assert!(r1.has_tool_calls());
@@ -451,11 +440,7 @@ mod tests {
             "查询",
             serde_json::json!({"type":"object","properties":{}}),
         )];
-        let mut req = LlmRequest::simple(
-            vec![ChatMessage::user("请查库里的总纲")],
-            "stub",
-            true,
-        );
+        let mut req = LlmRequest::simple(vec![ChatMessage::user("请查库里的总纲")], "stub", true);
         req.tools = Some(tools.clone());
         let mut s = p.stream(&req).await.expect("stream1");
         let mut asm = ToolCallAssembler::new();

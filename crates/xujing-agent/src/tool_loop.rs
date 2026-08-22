@@ -80,10 +80,7 @@ where
         temperature,
         extra_body: extra_body.clone(),
     };
-    let mut stream = provider
-        .stream(&request)
-        .await
-        .map_err(|e| e.to_string())?;
+    let mut stream = provider.stream(&request).await.map_err(|e| e.to_string())?;
 
     let mut content = String::new();
     let mut assembler = ToolCallAssembler::new();
@@ -118,8 +115,7 @@ where
                 if emit_content {
                     if !text.is_empty() {
                         progress.reasoning("Agent · 生成中", text);
-                    } else if !saw_content
-                        && last_thinking.elapsed() >= Duration::from_millis(300)
+                    } else if !saw_content && last_thinking.elapsed() >= Duration::from_millis(300)
                     {
                         last_thinking = std::time::Instant::now();
                         progress.thinking("Agent · 生成中");
@@ -351,11 +347,7 @@ where
                 text: summary.clone(),
                 tool: Some(tool_name.clone()),
             });
-            messages.push(ChatMessage::tool(
-                call.id.clone(),
-                tool_name,
-                summary,
-            ));
+            messages.push(ChatMessage::tool(call.id.clone(), tool_name, summary));
         }
         // needs_follow_up：继续下一轮 stream
     }
@@ -374,8 +366,8 @@ where
     C: FnMut(CollabToolCall) -> CFut,
     CFut: Future<Output = CollabToolResult> + Send,
 {
-    let args: serde_json::Value = serde_json::from_str(&call.function.arguments)
-        .unwrap_or_else(|_| serde_json::json!({}));
+    let args: serde_json::Value =
+        serde_json::from_str(&call.function.arguments).unwrap_or_else(|_| serde_json::json!({}));
     let parsed = match parse_collab_tool_call(tool_name, &args) {
         Ok(c) => c,
         Err(e) => return format!("调用了 {tool_name} · 失败：{e}"),
@@ -407,8 +399,8 @@ where
     U: FnMut(UserInputRequest) -> UFut,
     UFut: Future<Output = Option<UserInputResponse>> + Send,
 {
-    let args: serde_json::Value = serde_json::from_str(&call.function.arguments)
-        .unwrap_or_else(|_| serde_json::json!({}));
+    let args: serde_json::Value =
+        serde_json::from_str(&call.function.arguments).unwrap_or_else(|_| serde_json::json!({}));
     let req = match parse_user_input_args(&args) {
         Ok(r) => r,
         Err(e) => {
@@ -432,10 +424,7 @@ where
             format!("{summary_prefix}\n用户回答：{json}")
         }
         None => {
-            format!(
-                "{summary_prefix}\n{}",
-                UserInputResponse::cancelled_json()
-            )
+            format!("{summary_prefix}\n{}", UserInputResponse::cancelled_json())
         }
     }
 }
@@ -450,8 +439,8 @@ async fn execute_one(
     let Some(tool) = tools.get(tool_name) else {
         return format!("调用了 {} · 失败：未知工具", call.function.name);
     };
-    let mut args: serde_json::Value = serde_json::from_str(&call.function.arguments)
-        .unwrap_or_else(|_| serde_json::json!({}));
+    let mut args: serde_json::Value =
+        serde_json::from_str(&call.function.arguments).unwrap_or_else(|_| serde_json::json!({}));
     if tool_name == "body_audit" {
         args = crate::audit_tool::enrich_body_audit_args(args, round_content, messages);
     }
@@ -574,7 +563,10 @@ mod tests {
         .expect("loop");
         assert!(!result.hit_max_rounds);
         assert!(!result.narrative.is_empty());
-        assert!(!result.messages.iter().any(|m| m.role == xujing_llm::Role::Tool));
+        assert!(!result
+            .messages
+            .iter()
+            .any(|m| m.role == xujing_llm::Role::Tool));
         assert!(result.tool_summaries.is_empty());
     }
 
@@ -610,7 +602,10 @@ mod tests {
         .expect("loop");
         assert!(result.hit_max_rounds);
         assert!(!result.narrative.is_empty());
-        assert!(!result.messages.iter().any(|m| m.role == xujing_llm::Role::Tool));
+        assert!(!result
+            .messages
+            .iter()
+            .any(|m| m.role == xujing_llm::Role::Tool));
     }
 
     /// 查完库后带着工具列表回空包 → 不带工具再流一轮。
@@ -721,8 +716,8 @@ mod tests {
     /// 空 args 的 body_audit 应在 invoke 前从本轮【正文】注入 chapter_text。
     #[tokio::test]
     async fn body_audit_args_enriched_from_round_content() {
-        use async_trait::async_trait;
         use crate::tool::{Tool, ToolError, ToolKind, ToolResult};
+        use async_trait::async_trait;
         use std::sync::atomic::AtomicUsize;
         use std::sync::Mutex;
         use xujing_llm::{LlmError, LlmRequest, LlmStream};
@@ -856,10 +851,10 @@ mod tests {
 
     #[tokio::test]
     async fn request_user_input_elicits_and_continues() {
-        use async_trait::async_trait;
         use crate::user_input::{
             RequestUserInputTool, UserInputAnswer, UserInputResponse, REQUEST_USER_INPUT_TOOL_NAME,
         };
+        use async_trait::async_trait;
         use std::sync::atomic::AtomicUsize;
         use xujing_llm::{LlmError, LlmRequest, LlmStream, Role};
 
@@ -965,8 +960,8 @@ mod tests {
 
     #[tokio::test]
     async fn spawn_agent_callback_returns_immediately() {
-        use async_trait::async_trait;
         use crate::tool::{CollabToolCall, SpawnAgentTool, SPAWN_AGENT_TOOL_NAME};
+        use async_trait::async_trait;
         use std::sync::atomic::AtomicUsize;
         use xujing_llm::{LlmError, LlmRequest, LlmStream, Role};
 
@@ -1044,10 +1039,7 @@ mod tests {
             |call| async move {
                 match call {
                     CollabToolCall::Spawn(a) => crate::tool::CollabToolResult {
-                        summary: format!(
-                            r#"{{"task_name":"{}"}}"#,
-                            a.resolved_task_name()
-                        ),
+                        summary: format!(r#"{{"task_name":"{}"}}"#, a.resolved_task_name()),
                     },
                     _ => crate::tool::CollabToolResult {
                         summary: "unexpected".into(),
@@ -1067,10 +1059,10 @@ mod tests {
 
     #[tokio::test]
     async fn child_thread_rejects_request_user_input() {
-        use async_trait::async_trait;
         use crate::user_input::{RequestUserInputTool, REQUEST_USER_INPUT_TOOL_NAME};
+        use async_trait::async_trait;
         use std::sync::atomic::AtomicUsize;
-        use xujing_llm::{LlmError, LlmRequest, LlmStream, Role};
+        use xujing_llm::{LlmError, LlmRequest, LlmStream};
 
         struct ElicitProvider {
             step: AtomicUsize,

@@ -7,20 +7,8 @@ pub fn route_selection_agent(instruction: &str) -> &'static str {
         return "polish";
     }
     let polish_hit = [
-        "润色",
-        "通顺",
-        "降AI",
-        "降ai",
-        "降Ai",
-        "文风",
-        "句式",
-        "节奏",
-        "啰嗦",
-        "打散",
-        "重排",
-        "AI味",
-        "ai味",
-        "Ai味",
+        "润色", "通顺", "降AI", "降ai", "降Ai", "文风", "句式", "节奏", "啰嗦", "打散", "重排",
+        "AI味", "ai味", "Ai味",
     ]
     .iter()
     .any(|k| t.contains(k));
@@ -143,8 +131,8 @@ mod tests {
         // 仅 selected 重复，需前后文
         let r = locate_selection_in_body(body, "选中", "aaa", "bbb");
         assert_eq!(r.unwrap(), (3, 9)); // "选中" is 2 chars = 6 bytes in UTF-8... wait
-        // "选中" in UTF-8 is 6 bytes (2 chars * 3). "aaa" is 3 bytes.
-        // start = 3, end = 3+6 = 9. Yes.
+                                        // "选中" in UTF-8 is 6 bytes (2 chars * 3). "aaa" is 3 bytes.
+                                        // start = 3, end = 3+6 = 9. Yes.
     }
 
     #[test]

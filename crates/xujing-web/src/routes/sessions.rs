@@ -1,7 +1,6 @@
 //! sessions
 use super::*;
 
-
 #[derive(Serialize)]
 pub(super) struct SessionListItem {
     id: String,
@@ -14,7 +13,9 @@ pub(super) struct SessionListItem {
     agent_thread: String,
 }
 
-pub(super) async fn api_sessions_list(State(state): State<AppState>) -> Result<Json<Vec<SessionListItem>>, Response> {
+pub(super) async fn api_sessions_list(
+    State(state): State<AppState>,
+) -> Result<Json<Vec<SessionListItem>>, Response> {
     let store = JsonlSessionStore::new(&state.xujing_dir)
         .map_err(|e| err_json(StatusCode::INTERNAL_SERVER_ERROR, e))?;
     let list = store

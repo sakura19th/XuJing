@@ -1,7 +1,6 @@
 //! worldbuild
 use super::*;
 
-
 pub struct WorldbuildAuditTool {
     conn: Arc<Mutex<Connection>>,
     project_id: String,

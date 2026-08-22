@@ -95,7 +95,8 @@ pub fn save_run(xujing_dir: &Path, snap: &CompareRunSnapshot) -> Result<(), Stri
         to_save.created_at = now_millis();
     }
     let path = run_path(xujing_dir, &to_save.id)?;
-    let json = serde_json::to_string_pretty(&to_save).map_err(|e| format!("序列化对照快照失败: {e}"))?;
+    let json =
+        serde_json::to_string_pretty(&to_save).map_err(|e| format!("序列化对照快照失败: {e}"))?;
     fs::write(&path, json).map_err(|e| format!("写入对照快照失败: {e}"))?;
     Ok(())
 }
@@ -188,6 +189,7 @@ mod tests {
             error: None,
             mode: "body".into(),
             chapter_no: Some(3),
+            enable_tools: false,
             created_at: created_at.into(),
         }
     }

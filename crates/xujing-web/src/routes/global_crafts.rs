@@ -1,7 +1,6 @@
 //! global_crafts
 use super::*;
 
-
 #[derive(Debug, Deserialize, Default)]
 pub(super) struct GlobalEffectsQuery {
     q: Option<String>,
@@ -20,8 +19,8 @@ pub(super) async fn api_global_effects_list(
         .as_deref()
         .filter(|s| !s.trim().is_empty())
         .unwrap_or(DOMAIN_PARAGRAPH_EFFECT);
-    let conn = open_global_crafts_db()
-        .map_err(|e| err_json(StatusCode::INTERNAL_SERVER_ERROR, e))?;
+    let conn =
+        open_global_crafts_db().map_err(|e| err_json(StatusCode::INTERNAL_SERVER_ERROR, e))?;
     let repo = GlobalCraftsRepo::new(&conn);
     let total = repo
         .count_effects(Some(domain), pq.q.as_deref())
@@ -41,8 +40,8 @@ pub(super) async fn api_global_effects_list(
 pub(super) async fn api_global_effect_detail(
     Path(id): Path<String>,
 ) -> Result<Json<JsonValue>, Response> {
-    let conn = open_global_crafts_db()
-        .map_err(|e| err_json(StatusCode::INTERNAL_SERVER_ERROR, e))?;
+    let conn =
+        open_global_crafts_db().map_err(|e| err_json(StatusCode::INTERNAL_SERVER_ERROR, e))?;
     let repo = GlobalCraftsRepo::new(&conn);
     let row = repo
         .get_effect(&id)
@@ -57,8 +56,8 @@ pub(super) async fn api_global_crafts_export(
     Query(pq): Query<GlobalEffectsQuery>,
 ) -> Result<Response, Response> {
     let domain = pq.domain.as_deref();
-    let conn = open_global_crafts_db()
-        .map_err(|e| err_json(StatusCode::INTERNAL_SERVER_ERROR, e))?;
+    let conn =
+        open_global_crafts_db().map_err(|e| err_json(StatusCode::INTERNAL_SERVER_ERROR, e))?;
     let repo = GlobalCraftsRepo::new(&conn);
     let bundle = repo
         .export_bundle(domain)
@@ -92,8 +91,8 @@ pub(super) struct CreateEffectBody {
 pub(super) async fn api_global_effect_create(
     Json(body): Json<CreateEffectBody>,
 ) -> Result<Json<JsonValue>, Response> {
-    let conn = open_global_crafts_db()
-        .map_err(|e| err_json(StatusCode::INTERNAL_SERVER_ERROR, e))?;
+    let conn =
+        open_global_crafts_db().map_err(|e| err_json(StatusCode::INTERNAL_SERVER_ERROR, e))?;
     let repo = GlobalCraftsRepo::new(&conn);
     let id = repo
         .insert_effect(
@@ -115,8 +114,8 @@ pub(super) async fn api_global_effect_update(
     Path(id): Path<String>,
     Json(patch): Json<GcEffectPatch>,
 ) -> Result<Json<JsonValue>, Response> {
-    let conn = open_global_crafts_db()
-        .map_err(|e| err_json(StatusCode::INTERNAL_SERVER_ERROR, e))?;
+    let conn =
+        open_global_crafts_db().map_err(|e| err_json(StatusCode::INTERNAL_SERVER_ERROR, e))?;
     let repo = GlobalCraftsRepo::new(&conn);
     repo.update_effect(&id, &patch)
         .map_err(|e| err_json(StatusCode::BAD_REQUEST, e))?;
@@ -127,9 +126,11 @@ pub(super) async fn api_global_effect_update(
     Ok(Json(serde_json::to_value(row).unwrap_or(json!({}))))
 }
 
-pub(super) async fn api_global_effect_delete(Path(id): Path<String>) -> Result<Json<JsonValue>, Response> {
-    let conn = open_global_crafts_db()
-        .map_err(|e| err_json(StatusCode::INTERNAL_SERVER_ERROR, e))?;
+pub(super) async fn api_global_effect_delete(
+    Path(id): Path<String>,
+) -> Result<Json<JsonValue>, Response> {
+    let conn =
+        open_global_crafts_db().map_err(|e| err_json(StatusCode::INTERNAL_SERVER_ERROR, e))?;
     let repo = GlobalCraftsRepo::new(&conn);
     repo.delete_effect(&id)
         .map_err(|e| err_json(StatusCode::BAD_REQUEST, e))?;
@@ -182,8 +183,8 @@ pub(super) async fn api_global_effects_merge_propose(
     let templates = default_templates_engine();
 
     let catalog_lines = {
-        let conn = open_global_crafts_db()
-            .map_err(|e| err_json(StatusCode::INTERNAL_SERVER_ERROR, e))?;
+        let conn =
+            open_global_crafts_db().map_err(|e| err_json(StatusCode::INTERNAL_SERVER_ERROR, e))?;
         let repo = GlobalCraftsRepo::new(&conn);
         let mut lines = Vec::new();
         let mut offset = 0usize;
@@ -203,15 +204,10 @@ pub(super) async fn api_global_effects_merge_propose(
         lines
     };
 
-    let proposal = propose_effects_merge(
-        provider,
-        stage,
-        domain,
-        &catalog_lines,
-        templates.as_ref(),
-    )
-    .await
-    .map_err(|e| err_json(StatusCode::INTERNAL_SERVER_ERROR, e))?;
+    let proposal =
+        propose_effects_merge(provider, stage, domain, &catalog_lines, templates.as_ref())
+            .await
+            .map_err(|e| err_json(StatusCode::INTERNAL_SERVER_ERROR, e))?;
 
     Ok(Json(json!({
         "domain": domain,
@@ -246,8 +242,8 @@ pub(super) async fn api_global_effects_merge_apply(
     if body.clusters.is_empty() {
         return Err(err_json(StatusCode::BAD_REQUEST, "没有要合并的簇"));
     }
-    let conn = open_global_crafts_db()
-        .map_err(|e| err_json(StatusCode::INTERNAL_SERVER_ERROR, e))?;
+    let conn =
+        open_global_crafts_db().map_err(|e| err_json(StatusCode::INTERNAL_SERVER_ERROR, e))?;
     let repo = GlobalCraftsRepo::new(&conn);
     let mut applied = 0usize;
     let mut deleted_effect_ids = Vec::new();
@@ -307,8 +303,8 @@ pub(super) async fn api_global_variant_create(
     Path(effect_id): Path<String>,
     Json(body): Json<GcVariantInput>,
 ) -> Result<Json<JsonValue>, Response> {
-    let conn = open_global_crafts_db()
-        .map_err(|e| err_json(StatusCode::INTERNAL_SERVER_ERROR, e))?;
+    let conn =
+        open_global_crafts_db().map_err(|e| err_json(StatusCode::INTERNAL_SERVER_ERROR, e))?;
     let repo = GlobalCraftsRepo::new(&conn);
     let id = repo
         .add_variant(&effect_id, &body)
@@ -324,8 +320,8 @@ pub(super) async fn api_global_variant_update(
     Path(id): Path<String>,
     Json(patch): Json<GcVariantPatch>,
 ) -> Result<Json<JsonValue>, Response> {
-    let conn = open_global_crafts_db()
-        .map_err(|e| err_json(StatusCode::INTERNAL_SERVER_ERROR, e))?;
+    let conn =
+        open_global_crafts_db().map_err(|e| err_json(StatusCode::INTERNAL_SERVER_ERROR, e))?;
     let repo = GlobalCraftsRepo::new(&conn);
     repo.update_variant(&id, &patch)
         .map_err(|e| err_json(StatusCode::BAD_REQUEST, e))?;
@@ -336,9 +332,11 @@ pub(super) async fn api_global_variant_update(
     Ok(Json(serde_json::to_value(row).unwrap_or(json!({}))))
 }
 
-pub(super) async fn api_global_variant_delete(Path(id): Path<String>) -> Result<Json<JsonValue>, Response> {
-    let conn = open_global_crafts_db()
-        .map_err(|e| err_json(StatusCode::INTERNAL_SERVER_ERROR, e))?;
+pub(super) async fn api_global_variant_delete(
+    Path(id): Path<String>,
+) -> Result<Json<JsonValue>, Response> {
+    let conn =
+        open_global_crafts_db().map_err(|e| err_json(StatusCode::INTERNAL_SERVER_ERROR, e))?;
     let repo = GlobalCraftsRepo::new(&conn);
     repo.delete_variant(&id)
         .map_err(|e| err_json(StatusCode::BAD_REQUEST, e))?;

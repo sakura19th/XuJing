@@ -80,7 +80,12 @@ impl SpawnAgentArgs {
     }
 
     pub fn resolved_task_name(&self) -> String {
-        if let Some(n) = self.task_name.as_ref().map(|s| s.trim()).filter(|s| !s.is_empty()) {
+        if let Some(n) = self
+            .task_name
+            .as_ref()
+            .map(|s| s.trim())
+            .filter(|s| !s.is_empty())
+        {
             return normalize_task_name(n);
         }
         let base = match self.chapter_no {
@@ -114,18 +119,14 @@ pub fn parse_wait_agent_args(args: &Value) -> Result<u64, String> {
     struct W {
         timeout_ms: Option<u64>,
     }
-    let w: W = serde_json::from_value(args.clone())
-        .map_err(|e| format!("wait_agent 参数无效：{e}"))?;
+    let w: W =
+        serde_json::from_value(args.clone()).map_err(|e| format!("wait_agent 参数无效：{e}"))?;
     if let Some(ms) = w.timeout_ms {
         if ms < COLLAB_MIN_WAIT_TIMEOUT_MS {
-            return Err(format!(
-                "timeout_ms 须 ≥ {COLLAB_MIN_WAIT_TIMEOUT_MS}"
-            ));
+            return Err(format!("timeout_ms 须 ≥ {COLLAB_MIN_WAIT_TIMEOUT_MS}"));
         }
         if ms > COLLAB_MAX_WAIT_TIMEOUT_MS {
-            return Err(format!(
-                "timeout_ms 须 ≤ {COLLAB_MAX_WAIT_TIMEOUT_MS}"
-            ));
+            return Err(format!("timeout_ms 须 ≤ {COLLAB_MAX_WAIT_TIMEOUT_MS}"));
         }
         return Ok(ms);
     }
@@ -137,8 +138,8 @@ pub fn parse_list_agents_args(args: &Value) -> Result<Option<String>, String> {
     struct L {
         path_prefix: Option<String>,
     }
-    let l: L = serde_json::from_value(args.clone())
-        .map_err(|e| format!("list_agents 参数无效：{e}"))?;
+    let l: L =
+        serde_json::from_value(args.clone()).map_err(|e| format!("list_agents 参数无效：{e}"))?;
     Ok(l.path_prefix
         .map(|s| s.trim().to_string())
         .filter(|s| !s.is_empty()))
@@ -247,7 +248,7 @@ impl Tool for WaitAgentTool {
                     "type": "integer",
                     "description": format!(
                         "超时毫秒，默认 {COLLAB_DEFAULT_WAIT_TIMEOUT_MS}，\
-min {COLLAB_MIN_WAIT_TIMEOUT_MS}，max {COLLAB_MAX_WAIT_TIMEOUT_MS}"
+        min {COLLAB_MIN_WAIT_TIMEOUT_MS}，max {COLLAB_MAX_WAIT_TIMEOUT_MS}"
                     )
                 }
             },

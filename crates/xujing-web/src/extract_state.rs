@@ -123,8 +123,7 @@ pub fn load_pending(
         return Ok(None);
     }
     let t = fs::read_to_string(&path).map_err(|e| e.to_string())?;
-    let p: PendingGlobalEffectsUpdate =
-        serde_json::from_str(&t).map_err(|e| e.to_string())?;
+    let p: PendingGlobalEffectsUpdate = serde_json::from_str(&t).map_err(|e| e.to_string())?;
     Ok(Some(p))
 }
 

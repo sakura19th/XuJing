@@ -1,7 +1,6 @@
 //! outline
 use super::*;
 
-
 pub struct OutlineAuditTool {
     conn: Arc<Mutex<Connection>>,
     project_id: String,

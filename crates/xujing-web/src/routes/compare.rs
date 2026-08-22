@@ -1,7 +1,6 @@
 //! compare
 use super::*;
 
-
 pub(super) fn templates_dir() -> PathBuf {
     let from_manifest = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("../..")
@@ -13,15 +12,15 @@ pub(super) fn templates_dir() -> PathBuf {
 }
 
 pub(super) fn render_compare_system(optional_user_system: Option<&str>) -> String {
-    if let Some(s) = optional_user_system.map(str::trim).filter(|s| !s.is_empty()) {
+    if let Some(s) = optional_user_system
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
         return s.to_string();
     }
     TemplateEngine::from_dir(&templates_dir())
         .ok()
-        .and_then(|eng| {
-            eng.render("model_compare_generate.jinja", &json!({}))
-                .ok()
-        })
+        .and_then(|eng| eng.render("model_compare_generate.jinja", &json!({})).ok())
         .unwrap_or_else(|| fallback_generate_system().to_string())
 }
 
@@ -35,7 +34,9 @@ pub(super) fn render_compare_audit_system() -> String {
         .unwrap_or_else(|| fallback_audit_system().to_string())
 }
 
-pub(super) async fn api_compare_profiles(State(state): State<AppState>) -> Result<Json<JsonValue>, Response> {
+pub(super) async fn api_compare_profiles(
+    State(state): State<AppState>,
+) -> Result<Json<JsonValue>, Response> {
     let llm = load_llm_config(&state.project_root)
         .map_err(|e| err_json(StatusCode::INTERNAL_SERVER_ERROR, e))?;
     let default_auditor = llm.resolve_profile_name("model_compare_audit").to_string();
@@ -95,6 +96,9 @@ pub(super) struct CompareCreateBody {
     /// body/polish 必填（可缺省写指针）；其它域可选。
     #[serde(default)]
     chapter_no: Option<u32>,
+    /// 缺省：域 Agent 模式开、自由模式关。
+    #[serde(default)]
+    enable_tools: Option<bool>,
 }
 
 pub(super) async fn api_compare_runs_create(
@@ -118,17 +122,14 @@ pub(super) async fn api_compare_runs_create(
     if auditor_name.is_empty() {
         return Err(err_json(StatusCode::BAD_REQUEST, "须指定审计 profile"));
     }
+    let enable_tools = body.enable_tools.unwrap_or(mode != "free");
 
-    let (system, prompt, chapter_no_used) = if mode == "free" {
+    let (mut system, prompt, chapter_no_used) = if mode == "free" {
         let prompt = body.prompt.trim().to_string();
         if prompt.is_empty() {
             return Err(err_json(StatusCode::BAD_REQUEST, "自由模式提示词不能为空"));
         }
-        (
-            render_compare_system(body.system.as_deref()),
-            prompt,
-            None,
-        )
+        (render_compare_system(body.system.as_deref()), prompt, None)
     } else if xujing_agent::is_compare_agent(&mode) {
         let writing_default = {
             let conn = state
@@ -141,7 +142,11 @@ pub(super) async fn api_compare_runs_create(
                 .unwrap_or(1)
         };
         let chapter_no = if mode == "body" || mode == "polish" {
-            Some(body.chapter_no.filter(|c| *c >= 1).unwrap_or(writing_default))
+            Some(
+                body.chapter_no
+                    .filter(|c| *c >= 1)
+                    .unwrap_or(writing_default),
+            )
         } else {
             body.chapter_no.filter(|c| *c >= 1)
         };
@@ -152,6 +157,7 @@ pub(super) async fn api_compare_runs_create(
             &mode,
             chapter_no,
             Some(body.prompt.trim()).filter(|s| !s.is_empty()),
+            enable_tools,
         )
         .await
         .map_err(|e| err_json(StatusCode::BAD_REQUEST, e))?;
@@ -169,6 +175,9 @@ pub(super) async fn api_compare_runs_create(
             format!("未知对照模式「{mode}」"),
         ));
     };
+    if enable_tools && mode == "free" {
+        system = xujing_agent::with_compare_view_tools_guidance(system);
+    }
 
     let llm = load_llm_config(&state.project_root)
         .map_err(|e| err_json(StatusCode::INTERNAL_SERVER_ERROR, e))?;
@@ -180,7 +189,10 @@ pub(super) async fn api_compare_runs_create(
             return Err(err_json(StatusCode::BAD_REQUEST, "生成 profile 名不能为空"));
         }
         let profile = llm.profile(name).ok_or_else(|| {
-            err_json(StatusCode::BAD_REQUEST, format!("未知生成 profile「{name}」"))
+            err_json(
+                StatusCode::BAD_REQUEST,
+                format!("未知生成 profile「{name}」"),
+            )
         })?;
         let (_, provider) = build_llm_provider(profile, &llm.http_proxy)
             .map_err(|e| err_json(StatusCode::BAD_REQUEST, e))?;
@@ -232,6 +244,7 @@ pub(super) async fn api_compare_runs_create(
         error: None,
         mode: mode.clone(),
         chapter_no: chapter_no_used,
+        enable_tools,
         created_at: compare_persist::now_created_at(),
     };
 
@@ -242,6 +255,25 @@ pub(super) async fn api_compare_runs_create(
             tx: tx.clone(),
         },
     );
+
+    let engine = if enable_tools {
+        let agent_for_tools = if mode == "free" {
+            "main"
+        } else {
+            mode.as_str()
+        };
+        let max_rounds = load_config(&state.project_root)
+            .map(|c| c.agent.clamped_max_tool_rounds())
+            .unwrap_or(12);
+        Some(xujing_agent::compare_view_engine(
+            state.conn.clone(),
+            state.project_id.clone(),
+            agent_for_tools,
+            max_rounds,
+        ))
+    } else {
+        None
+    };
 
     let input = CompareInput {
         prompt,
@@ -255,6 +287,7 @@ pub(super) async fn api_compare_runs_create(
             extra_body: auditor_profile.extra_body_json(),
             provider: auditor_provider,
         },
+        engine,
     };
 
     let store = state.compare.clone();
@@ -309,17 +342,20 @@ pub(super) fn apply_event_to_snapshot(snap: &mut CompareRunSnapshot, ev: &Compar
                 c.text.push_str(text);
             }
         }
-        CompareEvent::CandidateDone {
-            index,
-            text,
-            error,
-        } => {
+        CompareEvent::CandidateDone { index, text, error } => {
             if let Some(c) = snap.candidates.get_mut(*index) {
                 if !text.is_empty() {
                     c.text = text.clone();
                 }
                 c.error = error.clone();
                 c.done = true;
+            }
+        }
+        CompareEvent::CandidateTool { index, summary } => {
+            if let Some(c) = snap.candidates.get_mut(*index) {
+                if !summary.is_empty() {
+                    c.tool_summaries.push(summary.clone());
+                }
             }
         }
         CompareEvent::AuditStarted {} => {
@@ -453,7 +489,10 @@ pub(super) async fn api_compare_run_save(
     }
 
     let mut parts = Vec::new();
-    parts.push(format!("# 模型对照\n提示词：{}\n审计：{}\n", snap.prompt, snap.auditor));
+    parts.push(format!(
+        "# 模型对照\n提示词：{}\n审计：{}\n",
+        snap.prompt, snap.auditor
+    ));
     for c in &snap.candidates {
         let score_line = c
             .score
@@ -474,13 +513,13 @@ pub(super) async fn api_compare_run_save(
     }
     let narrative = parts.join("\n---\n\n");
 
-    let conn = state.conn.lock().map_err(|_| {
-        err_json(StatusCode::INTERNAL_SERVER_ERROR, "数据库锁失败")
-    })?;
+    let conn = state
+        .conn
+        .lock()
+        .map_err(|_| err_json(StatusCode::INTERNAL_SERVER_ERROR, "数据库锁失败"))?;
     let repo = ProjectRepo::new(&conn);
     let out_id = repo
         .insert_output(&state.project_id, None, &narrative)
         .map_err(|e| err_json(StatusCode::INTERNAL_SERVER_ERROR, e))?;
     Ok(Json(json!({ "ok": true, "output_id": out_id })))
 }
-

@@ -39,7 +39,11 @@ impl Compactor for LlmCompactor {
         let max_turn = events.iter().map(|e| e.turn).max().unwrap_or(0);
         let cutoff = max_turn.saturating_sub(keep_recent_turns);
 
-        let old: Vec<_> = events.iter().filter(|e| e.turn <= cutoff).cloned().collect();
+        let old: Vec<_> = events
+            .iter()
+            .filter(|e| e.turn <= cutoff)
+            .cloned()
+            .collect();
         let recent: Vec<_> = events.iter().filter(|e| e.turn > cutoff).cloned().collect();
 
         if old.is_empty() {

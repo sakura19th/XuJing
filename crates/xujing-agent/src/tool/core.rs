@@ -1,7 +1,6 @@
 //! core
 use super::*;
 
-
 #[derive(Debug, Error)]
 pub enum ToolError {
     #[error("{0}")]

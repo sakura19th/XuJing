@@ -51,4 +51,3 @@ pub(super) fn resolve_templates_dir() -> Option<std::path::PathBuf> {
         .filter(|p| p.is_dir())
         .or_else(xujing_assets::templates_dir)
 }
-

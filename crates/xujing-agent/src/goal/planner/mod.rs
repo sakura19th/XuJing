@@ -97,10 +97,7 @@ mod tests {
         );
         assert!(matches!(
             step,
-            PlanStep::SetChapterAndNudge {
-                chapter_no: 2,
-                ..
-            }
+            PlanStep::SetChapterAndNudge { chapter_no: 2, .. }
         ));
     }
 
@@ -163,24 +160,14 @@ mod tests {
             },
         );
         assert!(
-            matches!(
-                step,
-                PlanStep::SetChapterAndNudge {
-                    chapter_no: 3,
-                    ..
-                }
-            ),
+            matches!(step, PlanStep::SetChapterAndNudge { chapter_no: 3, .. }),
             "got {step:?}"
         );
     }
 
     #[test]
     fn revise_body_nudge_and_commit_judges() {
-        let mut g = ThreadGoal::new_active(
-            "重写第三章",
-            -1,
-            xujing_core::GoalConfirm::Assist,
-        );
+        let mut g = ThreadGoal::new_active("重写第三章", -1, xujing_core::GoalConfirm::Assist);
         g.phase = GoalPhase::Executing;
         let mut item = pending_item("2", "重写第三章正文", "body.set_chapter", Some(3));
         item.thread = Some("body".into());
@@ -536,10 +523,7 @@ mod tests {
         );
         assert!(matches!(
             step,
-            PlanStep::SetChapterAndDriveNudge {
-                chapter_no: 1,
-                ..
-            }
+            PlanStep::SetChapterAndDriveNudge { chapter_no: 1, .. }
         ));
     }
 
@@ -582,7 +566,10 @@ mod tests {
             },
         );
         assert!(
-            matches!(step, PlanStep::SetChapterAndDriveNudge { chapter_no: 2, .. }),
+            matches!(
+                step,
+                PlanStep::SetChapterAndDriveNudge { chapter_no: 2, .. }
+            ),
             "got {step:?}"
         );
     }
@@ -606,10 +593,7 @@ mod tests {
         );
         assert!(matches!(
             step,
-            PlanStep::SetChapterAndDriveNudge {
-                chapter_no: 1,
-                ..
-            }
+            PlanStep::SetChapterAndDriveNudge { chapter_no: 1, .. }
         ));
     }
 
@@ -622,7 +606,12 @@ mod tests {
         );
         g.imitate_mode = true;
         g.phase = GoalPhase::Executing;
-        let mut item = pending_item("4", "修订大纲（情节、角色、设定）", "outline.progress", None);
+        let mut item = pending_item(
+            "4",
+            "修订大纲（情节、角色、设定）",
+            "outline.progress",
+            None,
+        );
         item.thread = Some("outline".into());
         g.items = vec![item];
         let step = plan_next(
@@ -649,11 +638,7 @@ mod tests {
     #[test]
     fn revise_outline_nudge_only_does_not_judge() {
         // 讨论稿：仅 nudge_done、无 commit → 再 SwitchAndNudge，不进裁判
-        let mut g = ThreadGoal::new_active(
-            "修订前三章大纲",
-            -1,
-            xujing_core::GoalConfirm::Assist,
-        );
+        let mut g = ThreadGoal::new_active("修订前三章大纲", -1, xujing_core::GoalConfirm::Assist);
         g.phase = GoalPhase::Executing;
         let mut item = pending_item("2", "依审计反馈修订前三章大纲", "outline.progress", None);
         item.thread = Some("outline".into());
@@ -681,11 +666,7 @@ mod tests {
 
     #[test]
     fn revise_outline_nudge_and_commit_judges() {
-        let mut g = ThreadGoal::new_active(
-            "修订前三章大纲",
-            -1,
-            xujing_core::GoalConfirm::Assist,
-        );
+        let mut g = ThreadGoal::new_active("修订前三章大纲", -1, xujing_core::GoalConfirm::Assist);
         g.phase = GoalPhase::Executing;
         let mut item = pending_item("2", "依审计反馈修订前三章大纲", "outline.progress", None);
         item.thread = Some("outline".into());
@@ -779,22 +760,25 @@ mod tests {
             },
         );
         assert!(
-            matches!(
-                step,
-                PlanStep::SetChapterAndNudge {
-                    chapter_no: 1,
-                    ..
-                }
-            ),
+            matches!(step, PlanStep::SetChapterAndNudge { chapter_no: 1, .. }),
             "got {step:?}"
         );
     }
 
     #[test]
     fn parse_chapter_nos_range_list_and_chinese() {
-        assert_eq!(parse_chapter_nos_from_text("审计第4-6章爽点"), vec![4, 5, 6]);
-        assert_eq!(parse_chapter_nos_from_text("复审第4～6章修订稿"), vec![4, 5, 6]);
-        assert_eq!(parse_chapter_nos_from_text("审计第4、5、6章"), vec![4, 5, 6]);
+        assert_eq!(
+            parse_chapter_nos_from_text("审计第4-6章爽点"),
+            vec![4, 5, 6]
+        );
+        assert_eq!(
+            parse_chapter_nos_from_text("复审第4～6章修订稿"),
+            vec![4, 5, 6]
+        );
+        assert_eq!(
+            parse_chapter_nos_from_text("审计第4、5、6章"),
+            vec![4, 5, 6]
+        );
         assert_eq!(parse_chapter_nos_from_text("4、5、6章内容"), vec![4, 5, 6]);
         assert_eq!(parse_chapter_no_from_text("修订第四章正文"), Some(4));
         assert_eq!(parse_chapter_no_from_text("审计第二章正文"), Some(2));
@@ -1008,7 +992,9 @@ mod tests {
             },
         );
         match step {
-            PlanStep::ForceAudit { tool_name, mode, .. } => {
+            PlanStep::ForceAudit {
+                tool_name, mode, ..
+            } => {
                 assert_eq!(tool_name, "worldbuild_audit");
                 assert_eq!(mode, "minimal");
             }

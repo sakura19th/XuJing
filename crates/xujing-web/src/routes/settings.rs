@@ -1,11 +1,11 @@
 //! settings
 use super::*;
 
-
 pub(super) async fn api_settings_project_get(
     State(state): State<AppState>,
 ) -> Result<Json<AppConfig>, Response> {
-    let cfg = load_config(&state.project_root).map_err(|e| err_json(StatusCode::INTERNAL_SERVER_ERROR, e))?;
+    let cfg = load_config(&state.project_root)
+        .map_err(|e| err_json(StatusCode::INTERNAL_SERVER_ERROR, e))?;
     Ok(Json(cfg))
 }
 
@@ -14,8 +14,7 @@ pub(super) async fn api_settings_project_put(
     Json(cfg): Json<AppConfig>,
 ) -> Result<Json<JsonValue>, Response> {
     require_unlocked(&state)?;
-    save_app_config(&state.project_root, &cfg)
-        .map_err(|e| err_json(StatusCode::BAD_REQUEST, e))?;
+    save_app_config(&state.project_root, &cfg).map_err(|e| err_json(StatusCode::BAD_REQUEST, e))?;
     Ok(Json(json!({"ok": true})))
 }
 
@@ -33,7 +32,8 @@ pub(super) async fn api_settings_doc_get(
 ) -> Result<Json<JsonValue>, Response> {
     let path = doc_path(&state, &name)?;
     let content = if path.exists() {
-        std::fs::read_to_string(&path).map_err(|e| err_json(StatusCode::INTERNAL_SERVER_ERROR, e))?
+        std::fs::read_to_string(&path)
+            .map_err(|e| err_json(StatusCode::INTERNAL_SERVER_ERROR, e))?
     } else {
         String::new()
     };
@@ -78,7 +78,9 @@ pub(super) fn mask_key(key: &str) -> String {
     format!("{}…{}", &key[..2], &key[key.len() - 2..])
 }
 
-pub(super) async fn api_settings_llm_get(State(state): State<AppState>) -> Result<Json<JsonValue>, Response> {
+pub(super) async fn api_settings_llm_get(
+    State(state): State<AppState>,
+) -> Result<Json<JsonValue>, Response> {
     let llm = load_llm_config(&state.project_root)
         .map_err(|e| err_json(StatusCode::INTERNAL_SERVER_ERROR, e))?;
     let profiles: Map<String, JsonValue> = llm
@@ -145,22 +147,20 @@ pub(super) async fn api_settings_llm_put(
     }
 
     if let Some(profile) = body.profile.as_ref() {
-        let saved = set_llm_profile_sampling(
-            profile.trim(),
-            body.temperature,
-            body.top_p,
-            body.top_k,
-        )
-        .map_err(|e| {
-            let msg = e.to_string();
-            let code = if msg.contains("未知 LLM profile") || msg.contains("须在") || msg.contains("须为")
-            {
-                StatusCode::BAD_REQUEST
-            } else {
-                StatusCode::INTERNAL_SERVER_ERROR
-            };
-            err_json(code, msg)
-        })?;
+        let saved =
+            set_llm_profile_sampling(profile.trim(), body.temperature, body.top_p, body.top_k)
+                .map_err(|e| {
+                    let msg = e.to_string();
+                    let code = if msg.contains("未知 LLM profile")
+                        || msg.contains("须在")
+                        || msg.contains("须为")
+                    {
+                        StatusCode::BAD_REQUEST
+                    } else {
+                        StatusCode::INTERNAL_SERVER_ERROR
+                    };
+                    err_json(code, msg)
+                })?;
         out.insert(
             "sampling".into(),
             json!({
@@ -179,13 +179,19 @@ pub(super) async fn api_settings_llm_put(
     Ok(Json(JsonValue::Object(out)))
 }
 
-pub(super) fn resolve_agent(kind: &str, state: &AppState) -> Result<(PathBuf, String, bool), Response> {
+pub(super) fn resolve_agent(
+    kind: &str,
+    state: &AppState,
+) -> Result<(PathBuf, String, bool), Response> {
     let specs: &[(&str, &[&str], Vec<PathBuf>)] = &[
         (
             "narrative",
             &["config", "narrative_agent.json"],
             vec![
-                state.project_root.join("config").join("narrative_agent.json"),
+                state
+                    .project_root
+                    .join("config")
+                    .join("narrative_agent.json"),
                 repo_config_dir().join("narrative_agent.json"),
             ],
         ),
@@ -312,7 +318,10 @@ pub(super) fn resolve_agent(kind: &str, state: &AppState) -> Result<(PathBuf, St
         .find(|(k, _, _)| *k == kind)
         .ok_or_else(|| err_json(StatusCode::BAD_REQUEST, "未知 agent kind"))?;
 
-    let write_path = entry.1.iter().fold(state.project_root.clone(), |p, seg| p.join(seg));
+    let write_path = entry
+        .1
+        .iter()
+        .fold(state.project_root.clone(), |p, seg| p.join(seg));
     for cand in &entry.2 {
         if cand.is_file() {
             let content = std::fs::read_to_string(cand)
@@ -380,5 +389,7 @@ pub(super) async fn api_settings_agent_put(
     }
     std::fs::write(&path, &body.content)
         .map_err(|e| err_json(StatusCode::INTERNAL_SERVER_ERROR, e))?;
-    Ok(Json(json!({"ok": true, "path": path.display().to_string()})))
+    Ok(Json(
+        json!({"ok": true, "path": path.display().to_string()}),
+    ))
 }

@@ -1,7 +1,6 @@
 //! types
 use super::*;
 
-
 /// 回合阶段：工具调用 → 主输出流式 → 状态提取。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TurnPhase {

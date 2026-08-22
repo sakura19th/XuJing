@@ -33,14 +33,15 @@ pub(super) fn resolve_config_file(project_root: &Path, name: &str) -> PathBuf {
         .unwrap_or(from_manifest)
 }
 
-pub(super) fn load_audit_checklist(project_root: &Path, filename: &str) -> Result<String, ToolError> {
+pub(super) fn load_audit_checklist(
+    project_root: &Path,
+    filename: &str,
+) -> Result<String, ToolError> {
     let path = resolve_config_file(project_root, filename);
-    let raw = std::fs::read_to_string(&path).map_err(|e| {
-        ToolError::Message(format!("读取审计清单失败 {}: {e}", path.display()))
-    })?;
-    let parsed: AuditChecklistFile = serde_json::from_str(&raw).map_err(|e| {
-        ToolError::Message(format!("解析审计清单失败 {}: {e}", path.display()))
-    })?;
+    let raw = std::fs::read_to_string(&path)
+        .map_err(|e| ToolError::Message(format!("读取审计清单失败 {}: {e}", path.display())))?;
+    let parsed: AuditChecklistFile = serde_json::from_str(&raw)
+        .map_err(|e| ToolError::Message(format!("解析审计清单失败 {}: {e}", path.display())))?;
     let mut out = String::new();
     for c in &parsed.checks {
         out.push_str(&format!(
@@ -83,11 +84,7 @@ pub(super) fn render_audit_template(template_name: &str, ctx: &Value) -> Result<
 
 /// 从工具 args 读审计严格度：`minimal` 透传，其余（含缺省/非法）回退 `strict`。
 pub(super) fn audit_mode_from_args(args: &Value) -> &'static str {
-    match args
-        .get("mode")
-        .and_then(|v| v.as_str())
-        .map(|s| s.trim())
-    {
+    match args.get("mode").and_then(|v| v.as_str()).map(|s| s.trim()) {
         Some("minimal") => "minimal",
         _ => "strict",
     }
@@ -161,8 +158,7 @@ pub async fn run_nested_audit_labeled(
             LlmStreamEvent::ReasoningDelta { text } => {
                 if !text.is_empty() {
                     progress.reasoning(stage_label, text);
-                } else if !saw_content && last_thinking.elapsed() >= Duration::from_millis(300)
-                {
+                } else if !saw_content && last_thinking.elapsed() >= Duration::from_millis(300) {
                     last_thinking = std::time::Instant::now();
                     progress.thinking(stage_label);
                 }

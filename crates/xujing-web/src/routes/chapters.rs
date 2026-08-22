@@ -1,7 +1,6 @@
 //! chapters
 use super::*;
 
-
 #[derive(Serialize)]
 pub(super) struct ChapterListItem {
     id: String,
@@ -168,7 +167,9 @@ pub(super) async fn api_chapter_revision_restore(
     })))
 }
 
-pub(super) async fn api_chapters_export_txt(State(state): State<AppState>) -> Result<Response, Response> {
+pub(super) async fn api_chapters_export_txt(
+    State(state): State<AppState>,
+) -> Result<Response, Response> {
     let txt = {
         let conn = state.conn.lock().unwrap();
         let repo = ProjectRepo::new(&conn);
@@ -228,13 +229,8 @@ pub(super) async fn api_chapter_revise_selection(
         (row.chapter_no.max(1) as u32, row.body)
     };
 
-    xujing_agent::locate_selection_in_body(
-        &chapter_body,
-        &selected,
-        &body.before,
-        &body.after,
-    )
-    .map_err(|e| err_json(StatusCode::BAD_REQUEST, e))?;
+    xujing_agent::locate_selection_in_body(&chapter_body, &selected, &body.before, &body.after)
+        .map_err(|e| err_json(StatusCode::BAD_REQUEST, e))?;
 
     let routed_agent = xujing_agent::route_selection_agent(&instruction);
     let built = xujing_agent::build_agent_compare_prompt(
@@ -244,6 +240,7 @@ pub(super) async fn api_chapter_revise_selection(
         routed_agent,
         Some(chapter_no),
         None,
+        false,
     )
     .await
     .map_err(|e| err_json(StatusCode::BAD_REQUEST, e))?;
@@ -266,10 +263,7 @@ pub(super) async fn api_chapter_revise_selection(
         .map_err(|e| err_json(StatusCode::BAD_REQUEST, e))?;
 
     let mut req = LlmRequest::simple(
-        vec![
-            ChatMessage::system(built.system),
-            ChatMessage::user(user),
-        ],
+        vec![ChatMessage::system(built.system), ChatMessage::user(user)],
         profile.model.clone(),
         true,
     );
@@ -281,11 +275,7 @@ pub(super) async fn api_chapter_revise_selection(
     tokio::spawn(async move {
         let meta = json!({ "routed_agent": routed });
         if sse_tx
-            .send(
-                Event::default()
-                    .event("meta")
-                    .data(meta.to_string()),
-            )
+            .send(Event::default().event("meta").data(meta.to_string()))
             .await
             .is_err()
         {

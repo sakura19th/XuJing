@@ -1,7 +1,6 @@
 //! outputs
 use super::*;
 
-
 #[derive(Debug, Deserialize, Default)]
 pub(super) struct OutputsQuery {
     q: Option<String>,

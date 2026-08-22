@@ -91,13 +91,9 @@ struct RawVerify {
 pub fn extract_json_slice(s: &str) -> &str {
     let trimmed = s.trim();
     let body = if let Some(rest) = trimmed.strip_prefix("```json") {
-        rest.trim_start()
-            .trim_end_matches("```")
-            .trim()
+        rest.trim_start().trim_end_matches("```").trim()
     } else if let Some(rest) = trimmed.strip_prefix("```") {
-        rest.trim_start()
-            .trim_end_matches("```")
-            .trim()
+        rest.trim_start().trim_end_matches("```").trim()
     } else {
         trimmed
     };
@@ -111,8 +107,9 @@ pub fn extract_json_slice(s: &str) -> &str {
 
 fn value_to_raw_item(v: Value, field: &str, index: usize) -> Result<RawPlanItem, String> {
     match v {
-        Value::Object(_) => serde_json::from_value(v)
-            .map_err(|e| format!("{field}[{index}] 对象字段无效：{e}")),
+        Value::Object(_) => {
+            serde_json::from_value(v).map_err(|e| format!("{field}[{index}] 对象字段无效：{e}"))
+        }
         Value::String(_) => Err(format!(
             "{field}[{index}] 须为对象（含 title、capability），不能写纯字符串"
         )),
@@ -131,12 +128,7 @@ fn values_to_raw_items(values: Vec<Value>, field: &str) -> Result<Vec<RawPlanIte
 }
 
 fn normalize_item(raw: RawPlanItem, field: &str, index: usize) -> Result<GoalPlanItem, String> {
-    let capability = raw
-        .capability
-        .as_deref()
-        .unwrap_or("")
-        .trim()
-        .to_string();
+    let capability = raw.capability.as_deref().unwrap_or("").trim().to_string();
     if capability.is_empty() {
         return Err(format!("{field}[{index}] 缺少 capability"));
     }
@@ -145,12 +137,7 @@ fn normalize_item(raw: RawPlanItem, field: &str, index: usize) -> Result<GoalPla
             "{field}[{index}] 未知 capability：{capability}（须在 Capability 目录内）"
         ));
     }
-    let title = raw
-        .title
-        .as_deref()
-        .unwrap_or("")
-        .trim()
-        .to_string();
+    let title = raw.title.as_deref().unwrap_or("").trim().to_string();
     if title.is_empty() {
         return Err(format!("{field}[{index}] 缺少 title"));
     }
@@ -456,22 +443,17 @@ mod tests {
 
     #[test]
     fn reject_new_items_plain_string() {
-        let raw = r#"{"decision":"continue","gap":"缺","new_items":["在第三章细纲补全任务奖励节点"]}"#;
+        let raw =
+            r#"{"decision":"continue","gap":"缺","new_items":["在第三章细纲补全任务奖励节点"]}"#;
         let err = parse_goal_verify_json(raw, 12).unwrap_err();
-        assert!(
-            err.contains("不能写纯字符串"),
-            "unexpected err: {err}"
-        );
+        assert!(err.contains("不能写纯字符串"), "unexpected err: {err}");
     }
 
     #[test]
     fn reject_new_items_missing_capability() {
         let raw = r#"{"decision":"continue","gap":"缺","new_items":[{"title":"补写奖励"}]}"#;
         let err = parse_goal_verify_json(raw, 12).unwrap_err();
-        assert!(
-            err.contains("缺少 capability"),
-            "unexpected err: {err}"
-        );
+        assert!(err.contains("缺少 capability"), "unexpected err: {err}");
         assert!(err.contains("new_items[0]"), "unexpected err: {err}");
     }
 

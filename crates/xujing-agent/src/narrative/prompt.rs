@@ -1,7 +1,6 @@
 //! prompt
 use super::*;
 
-
 /// 按 AgentConfig.tools 生成 tool-calling 指引（注入系统提示）。
 pub(super) fn tools_guidance_block(config: &AgentConfig) -> String {
     if config.tools.is_empty() {
@@ -82,7 +81,14 @@ pub(super) fn tools_guidance_block(config: &AgentConfig) -> String {
     lines.join("\n")
 }
 
-pub(super) fn ensure_tools_guidance(prompt: String, guidance: &str) -> String {
+/// 按工具名列表生成与 Agent system 相同的 tool-calling 指引（对照台自由模式复用）。
+pub fn tools_guidance_for_names(names: &[String]) -> String {
+    let mut cfg = crate::AgentConfig::default();
+    cfg.tools = names.to_vec();
+    tools_guidance_block(&cfg)
+}
+
+pub(crate) fn ensure_tools_guidance(prompt: String, guidance: &str) -> String {
     if prompt.contains("== 工具调用 ==") || prompt.contains("function/tool calling") {
         prompt
     } else {
@@ -115,7 +121,11 @@ pub const BODY_STYLE_NEAR_NUDGE: &str =
     "【本轮写作提示】按上方 style_reference 文风参考与技法写作，贴合参考文风；简易抗AI十条尽力即可，检测与修正由 body_audit 把关。";
 
 /// body：审计后回改轮注入 revise nudge；否则注入写作提示；其它 agent 无近端块。
-pub(super) fn body_near_nudge(agent_id: &str, history: &[ChatMessage], user_input: &str) -> Option<String> {
+pub(super) fn body_near_nudge(
+    agent_id: &str,
+    history: &[ChatMessage],
+    user_input: &str,
+) -> Option<String> {
     if agent_id != "body" {
         return None;
     }

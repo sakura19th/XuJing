@@ -22,8 +22,7 @@ pub struct OpenAiCompatibleProvider {
 
 impl OpenAiCompatibleProvider {
     pub fn new(base_url: impl Into<String>, api_key: impl Into<String>) -> Self {
-        Self::new_with_proxy(base_url, api_key, None)
-            .expect("直连 HTTP 客户端构建失败")
+        Self::new_with_proxy(base_url, api_key, None).expect("直连 HTTP 客户端构建失败")
     }
 
     /// `proxy`：非空则经该 HTTP/SOCKS 代理出网；空/`None` 直连。
@@ -36,7 +35,8 @@ impl OpenAiCompatibleProvider {
         let api_key = api_key.into();
         let mut builder = reqwest::Client::builder().connect_timeout(CONNECT_TIMEOUT);
         if let Some(url) = proxy.map(str::trim).filter(|s| !s.is_empty()) {
-            let p = reqwest::Proxy::all(url).map_err(|e| format!("无效 http_proxy「{url}」: {e}"))?;
+            let p =
+                reqwest::Proxy::all(url).map_err(|e| format!("无效 http_proxy「{url}」: {e}"))?;
             builder = builder.proxy(p);
         }
         let client = builder
@@ -340,10 +340,7 @@ impl LlmProvider for OpenAiCompatibleProvider {
         if !resp.status().is_success() {
             let status = resp.status();
             let text = resp.text().await.unwrap_or_default();
-            return Err(LlmError::Http(format!(
-                "{status}: {}",
-                truncate_err(&text)
-            )));
+            return Err(LlmError::Http(format!("{status}: {}", truncate_err(&text))));
         }
         let parsed: ChatCompletionResponse = resp
             .json()
@@ -385,15 +382,11 @@ impl LlmProvider for OpenAiCompatibleProvider {
         if !resp.status().is_success() {
             let status = resp.status();
             let text = resp.text().await.unwrap_or_default();
-            return Err(LlmError::Http(format!(
-                "{status}: {}",
-                truncate_err(&text)
-            )));
+            return Err(LlmError::Http(format!("{status}: {}", truncate_err(&text))));
         }
 
         let mut byte_stream = resp.bytes_stream();
-        let (tx, rx) =
-            tokio::sync::mpsc::unbounded_channel::<Result<LlmStreamEvent, LlmError>>();
+        let (tx, rx) = tokio::sync::mpsc::unbounded_channel::<Result<LlmStreamEvent, LlmError>>();
         tokio::spawn(async move {
             let mut line_buf = String::new();
             let mut saw_finished = false;

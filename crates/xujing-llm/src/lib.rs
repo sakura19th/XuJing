@@ -10,8 +10,8 @@ pub mod types;
 pub use compare::{
     fallback_audit_system, fallback_generate_system, parse_batch_audit, parse_compare_score,
     run_compare, BatchAuditCandidate, BatchAuditResult, CandidateSnapshot, CompareAuditor,
-    CompareError, CompareEvent, CompareGenerator, CompareInput, CompareScore, MAX_GENERATORS,
-    MIN_GENERATORS,
+    CompareCandidateEngine, CompareError, CompareEvent, CompareGenerateCtx, CompareGenerator,
+    CompareInput, CompareScore, MAX_GENERATORS, MIN_GENERATORS,
 };
 pub use openai_compatible::{build_chat_body, is_benign_stream_eof_msg, OpenAiCompatibleProvider};
 pub use provider_build::{build_llm_provider, ProviderBuildError};
@@ -26,8 +26,7 @@ use async_trait::async_trait;
 use futures::Stream;
 use std::pin::Pin;
 
-pub type LlmStream =
-    Pin<Box<dyn Stream<Item = Result<LlmStreamEvent, LlmError>> + Send>>;
+pub type LlmStream = Pin<Box<dyn Stream<Item = Result<LlmStreamEvent, LlmError>> + Send>>;
 
 #[async_trait]
 pub trait LlmProvider: Send + Sync {

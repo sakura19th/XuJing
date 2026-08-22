@@ -1,7 +1,6 @@
 //! db_write
 use super::*;
 
-
 /// 写意图摘要：不落库；真正写回由 Writeback / TUI 决策。
 pub struct DbWriteTool {
     sandbox: Arc<Mutex<DbSandbox>>,

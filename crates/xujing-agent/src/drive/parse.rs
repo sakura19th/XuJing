@@ -2,8 +2,25 @@
 
 /// lock_terms 排除的通用名词（普通场景词不锁字，避免误伤正文表述）。
 const LOCK_TERMS_COMMON_EXCLUDE: &[&str] = &[
-    "电梯", "手机", "工牌", "走廊", "房门", "街道", "门口", "大楼", "大厦", "房间", "楼道",
-    "楼梯", "窗外", "大厅", "保温袋", "外卖", "纸袋", "屏幕", "信号",
+    "电梯",
+    "手机",
+    "工牌",
+    "走廊",
+    "房门",
+    "街道",
+    "门口",
+    "大楼",
+    "大厦",
+    "房间",
+    "楼道",
+    "楼梯",
+    "窗外",
+    "大厅",
+    "保温袋",
+    "外卖",
+    "纸袋",
+    "屏幕",
+    "信号",
 ];
 
 fn is_common_lock_term(term: &str) -> bool {
@@ -19,9 +36,7 @@ fn is_common_lock_term(term: &str) -> bool {
 /// 细纲/技法块结束标记（lock_terms 块遇此停块，且不得收进清单）。
 fn is_draft_end_marker(t: &str) -> bool {
     let t = t.trim();
-    t == "【细纲结束】"
-        || t == "【技法结束】"
-        || (t.starts_with('【') && t.ends_with("结束】"))
+    t == "【细纲结束】" || t == "【技法结束】" || (t.starts_with('【') && t.ends_with("结束】"))
 }
 
 /// 从细纲草稿抽取 lock_terms 清单。
@@ -56,8 +71,13 @@ pub fn extract_lock_terms(beats_draft: &str) -> Vec<String> {
                 continue;
             }
             let top_field = [
-                "causal_notes", "tone_hint", "beats", "ending_hook", "hard_rules",
-                "chapter_no", "title",
+                "causal_notes",
+                "tone_hint",
+                "beats",
+                "ending_hook",
+                "hard_rules",
+                "chapter_no",
+                "title",
             ]
             .iter()
             .any(|k| t.starts_with(k));
@@ -285,8 +305,9 @@ fn split_numbered(line: &str) -> Option<(i64, &str)> {
         return None;
     }
     let num: i64 = digits.parse().ok()?;
-    let rest = rest
-        .trim_start_matches(|c: char| c == '.' || c == '、' || c == ')' || c == '）' || c.is_whitespace());
+    let rest = rest.trim_start_matches(|c: char| {
+        c == '.' || c == '、' || c == ')' || c == '）' || c.is_whitespace()
+    });
     Some((num, rest))
 }
 
@@ -424,5 +445,4 @@ mod tests {
     fn split_numbered_none() {
         assert!(split_numbered("无数字开头").is_none());
     }
-
 }

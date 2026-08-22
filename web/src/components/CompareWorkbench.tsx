@@ -25,6 +25,7 @@ type PaneState = {
   error?: string | null;
   score?: CompareScore | null;
   audit_error?: string | null;
+  toolSummaries?: string[];
 };
 
 const FALLBACK_MODES: CompareModeMeta[] = [
@@ -61,6 +62,7 @@ export function CompareWorkbench({
   const [mode, setMode] = useState("body");
   const [chapterNo, setChapterNo] = useState(1);
   const [useChapter, setUseChapter] = useState(false);
+  const [enableTools, setEnableTools] = useState(true);
   const [selected, setSelected] = useState<string[]>([]);
   const [auditor, setAuditor] = useState("");
   const [running, setRunning] = useState(false);
@@ -92,7 +94,10 @@ export function CompareWorkbench({
         if (r.default_chapter_no && r.default_chapter_no >= 1) {
           setChapterNo(r.default_chapter_no);
         }
-        if (r.mode_default) setMode(r.mode_default);
+        if (r.mode_default) {
+          setMode(r.mode_default);
+          setEnableTools(r.mode_default !== "free");
+        }
         const names = r.profiles.map((p) => p.name);
         const pick = names.slice(0, Math.min(2, names.length));
         setSelected(pick);
@@ -116,6 +121,7 @@ export function CompareWorkbench({
         error: c.error,
         score: c.score,
         audit_error: c.audit_error,
+        toolSummaries: c.tool_summaries ?? [],
       })),
     );
     setRanking(snap.ranking ?? []);
@@ -135,6 +141,7 @@ export function CompareWorkbench({
     if (snap.system) setSystem(snap.system);
     if (snap.auditor) setAuditor(snap.auditor);
     if (snap.generators?.length) setSelected(snap.generators);
+    if (typeof snap.enable_tools === "boolean") setEnableTools(snap.enable_tools);
     if (snap.error) setError(snap.error);
     else setError(null);
   }, []);
@@ -208,9 +215,17 @@ export function CompareWorkbench({
             model: "",
             text: "",
             done: false,
+            toolSummaries: [],
           };
         } else {
-          next[i] = { ...next[i], profile: ev.profile, text: "", done: false, error: null };
+          next[i] = {
+            ...next[i],
+            profile: ev.profile,
+            text: "",
+            done: false,
+            error: null,
+            toolSummaries: [],
+          };
         }
         return next;
       });
@@ -223,6 +238,22 @@ export function CompareWorkbench({
           next[ev.index] = {
             ...next[ev.index],
             text: next[ev.index].text + ev.text,
+          };
+        }
+        return next;
+      });
+      return;
+    }
+    if (ev.type === "candidate_tool") {
+      setPanes((prev) => {
+        const next = [...prev];
+        if (next[ev.index]) {
+          next[ev.index] = {
+            ...next[ev.index],
+            toolSummaries: [
+              ...(next[ev.index].toolSummaries ?? []),
+              ev.summary,
+            ],
           };
         }
         return next;
@@ -329,6 +360,7 @@ export function CompareWorkbench({
           model: p?.model ?? "",
           text: "",
           done: false,
+          toolSummaries: [],
         };
       }),
     );
@@ -341,6 +373,7 @@ export function CompareWorkbench({
         auditor,
         mode,
         chapter_no: showChapter ? chapterNo : undefined,
+        enable_tools: enableTools,
       });
       setRunId(run_id);
 
@@ -468,6 +501,7 @@ export function CompareWorkbench({
               onChange={(e) => {
                 const next = e.target.value;
                 setMode(next);
+                setEnableTools(next !== "free");
                 const meta = modes.find((m) => m.id === next);
                 if (meta?.needs_chapter) setUseChapter(true);
                 else if (!meta?.chapter_optional) setUseChapter(false);
@@ -505,6 +539,15 @@ export function CompareWorkbench({
               />
             </label>
           )}
+          <label className="compare-check">
+            <input
+              type="checkbox"
+              checked={enableTools}
+              disabled={controlsDisabled}
+              onChange={(e) => setEnableTools(e.target.checked)}
+            />
+            查阅全局技法与世界库
+          </label>
         </div>
         <label className="compare-label">
           {mode === "free"
@@ -539,7 +582,16 @@ export function CompareWorkbench({
         )}
         {mode !== "free" && (
           <p className="msg">
-            复用「{modeMeta.label}」真实 system + 库上下文；无工具、不写库、不跑 Agent。汇总横评不变。
+            复用「{modeMeta.label}」真实 system + 库上下文；
+            {enableTools
+              ? "可调只读 tool（技法目录/效果卡/世界库），仍不写库、不拟写入、不跑审计 tool。"
+              : "无工具、不写库。"}
+            汇总横评不变。
+          </p>
+        )}
+        {mode === "free" && enableTools && (
+          <p className="msg">
+            自由模式已开放只读 tool：可查全局技法与当前世界库；仍不写库。
           </p>
         )}
         <div className="compare-row">
@@ -704,6 +756,17 @@ export function CompareWorkbench({
             </header>
             {pane.error && <p className="msg error">{pane.error}</p>}
             {pane.audit_error && <p className="msg error">审计：{pane.audit_error}</p>}
+            {pane.toolSummaries && pane.toolSummaries.length > 0 && (
+              <pre className="compare-tools" title="工具摘要，非正式正文">
+                {pane.toolSummaries
+                  .slice(-10)
+                  .map((s) => {
+                    const line = s.trim().split(/\r?\n/, 1)[0] ?? "";
+                    return line.length > 160 ? `${line.slice(0, 159)}…` : line;
+                  })
+                  .join("\n")}
+              </pre>
+            )}
             {pane.score && (
               <div className="score-card">
                 <div className="score-dims">

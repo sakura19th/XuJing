@@ -9,12 +9,12 @@ use std::sync::OnceLock;
 
 use crate::tool::{Tool, ToolError, ToolKind, ToolResult};
 
-mod data_whole;
 mod data_pools;
+mod data_whole;
 mod tool;
 
-use data_whole::*;
 use data_pools::*;
+use data_whole::*;
 pub use tool::GenerateEarthNameTool;
 
 pub const EARTH_NAME_TOOL: &str = "generate_earth_names";
@@ -136,14 +136,44 @@ pub fn generate_earth_names(
 fn generate_one(locale: &str, gender: GenderFilter, rng: &mut impl Rng) -> Option<EarthName> {
     match locale {
         "zh_CN" => Some(gen_zh(gender, rng)),
-        "en_US" => Some(gen_latin(EN_SURNAMES, en_given(gender), "en_US", gender, rng)),
-        "fr_FR" => Some(gen_latin(FR_SURNAMES, fr_given(gender), "fr_FR", gender, rng)),
-        "de_DE" => Some(gen_latin(DE_SURNAMES, de_given(gender), "de_DE", gender, rng)),
-        "es_ES" => Some(gen_latin(ES_SURNAMES, es_given(gender), "es_ES", gender, rng)),
+        "en_US" => Some(gen_latin(
+            EN_SURNAMES,
+            en_given(gender),
+            "en_US",
+            gender,
+            rng,
+        )),
+        "fr_FR" => Some(gen_latin(
+            FR_SURNAMES,
+            fr_given(gender),
+            "fr_FR",
+            gender,
+            rng,
+        )),
+        "de_DE" => Some(gen_latin(
+            DE_SURNAMES,
+            de_given(gender),
+            "de_DE",
+            gender,
+            rng,
+        )),
+        "es_ES" => Some(gen_latin(
+            ES_SURNAMES,
+            es_given(gender),
+            "es_ES",
+            gender,
+            rng,
+        )),
         "ru_RU" => Some(gen_ru(gender, rng)),
         "ja_JP" => Some(gen_ja(gender, rng)),
         "ko_KR" => Some(gen_ko(gender, rng)),
-        _ => Some(gen_latin(EN_SURNAMES, en_given(gender), "en_US", gender, rng)),
+        _ => Some(gen_latin(
+            EN_SURNAMES,
+            en_given(gender),
+            "en_US",
+            gender,
+            rng,
+        )),
     }
 }
 
@@ -181,7 +211,11 @@ fn gen_latin(
     let given = pick(givens, rng);
     let surname = pick(surnames, rng);
     let native = format!("{given} {surname}");
-    let zh = format!("{}·{}", transliterate_word(given), transliterate_word(surname));
+    let zh = format!(
+        "{}·{}",
+        transliterate_word(given),
+        transliterate_word(surname)
+    );
     EarthName {
         zh,
         native,
@@ -194,7 +228,11 @@ fn gen_ru(gender: GenderFilter, rng: &mut impl Rng) -> EarthName {
     let given = pick(ru_given(gender), rng);
     let surname = pick(RU_SURNAMES, rng);
     let native = format!("{given} {surname}");
-    let zh = format!("{}·{}", transliterate_word(given), transliterate_word(surname));
+    let zh = format!(
+        "{}·{}",
+        transliterate_word(given),
+        transliterate_word(surname)
+    );
     EarthName {
         zh,
         native,

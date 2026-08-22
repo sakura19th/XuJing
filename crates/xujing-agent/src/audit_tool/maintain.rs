@@ -1,7 +1,6 @@
 //! maintain
 use super::*;
 
-
 pub struct MaintainAuditTool {
     conn: Arc<Mutex<Connection>>,
     project_id: String,
@@ -52,8 +51,7 @@ impl Tool for MaintainAuditTool {
     }
 
     async fn invoke(&self, args: Value) -> Result<ToolResult, ToolError> {
-        let checklist =
-            load_audit_checklist(&self.project_root, "maintain_audit_checklist.json")?;
+        let checklist = load_audit_checklist(&self.project_root, "maintain_audit_checklist.json")?;
         let focus = args
             .get("focus")
             .and_then(|v| v.as_str())
@@ -66,10 +64,7 @@ impl Tool for MaintainAuditTool {
                 .map_err(|e| ToolError::Message(e.to_string()))?;
             let repo = ProjectRepo::new(&conn);
             let scan = repo
-                .render_maintain_scan_block(
-                    &self.project_id,
-                    xujing_db::DEFAULT_SHORT_LORE_CHARS,
-                )
+                .render_maintain_scan_block(&self.project_id, xujing_db::DEFAULT_SHORT_LORE_CHARS)
                 .unwrap_or_else(|e| format!("（体检失败：{e}）"));
             let mut parts = Vec::new();
             parts.push(

@@ -61,7 +61,10 @@ impl LoreLookupAgent {
             buf.push_str("（无）\n");
         } else {
             for e in &lore {
-                buf.push_str(&format!("- [{}] {}：{}\n", e.entry_type, e.title, e.content));
+                buf.push_str(&format!(
+                    "- [{}] {}：{}\n",
+                    e.entry_type, e.title, e.content
+                ));
             }
         }
         Ok(buf)

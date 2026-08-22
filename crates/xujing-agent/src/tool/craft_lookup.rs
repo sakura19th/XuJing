@@ -1,7 +1,6 @@
 //! craft_lookup
 use super::*;
 
-
 pub struct StubCraftLookup;
 
 #[async_trait]
@@ -72,10 +71,7 @@ impl Tool for CraftLookupTool {
     }
 
     async fn invoke(&self, args: Value) -> Result<ToolResult, ToolError> {
-        let query = args
-            .get("query")
-            .and_then(|v| v.as_str())
-            .unwrap_or("");
+        let query = args.get("query").and_then(|v| v.as_str()).unwrap_or("");
         let type_filter = args
             .get("type")
             .and_then(|v| v.as_str())
@@ -117,7 +113,12 @@ impl Tool for CraftLookupTool {
         let titles: Vec<_> = found
             .iter()
             .take(8)
-            .map(|c| format!("[{}]{}v{}·{}", c.craft_type, c.title, c.version, c.source_path))
+            .map(|c| {
+                format!(
+                    "[{}]{}v{}·{}",
+                    c.craft_type, c.title, c.version, c.source_path
+                )
+            })
             .collect();
         Ok(ToolResult {
             summary: format!(
