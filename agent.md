@@ -145,7 +145,7 @@
 |------|------|
 | main / narrative | 结对导演：澄清+卡片提问+强制异步委派域 Agent；禁止亲自写正文/写库 |
 | worldbuild | 开书必做维（仅设定、不含剧情与开场；清单见 `worldbuild_checklist.json`；禁写 scene） |
-| outline | 方向级纲领；O1 写开场 scene（地点/时间/初始处境/激励事件），第1章须落地该开场；O5 审计**仅用户主动**；不审未发生后续洞 |
+| outline | 方向级纲领；O1 写开场 scene（地点/时间/初始处境/激励事件），第1章须落地该开场；O2/O3/O4 含剧情循环（螺旋上升）要素；O5 审计**仅用户主动**；不审未发生后续洞 |
 | body | 自由正文/跳过细纲；B2 title+正文 → audit → 拟写入；**非**默认写章 |
 | drive | **默认写章**：效果确认→细纲→审细纲→**整章一次写正文**→`body_audit`(full) 审正文→采纳；草稿 SessionMeta |
 | polish | 抗AI > style_ref > 技法；默认真微调；可结构大改；仅 `chapter_body` |

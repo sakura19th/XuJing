@@ -329,6 +329,18 @@ mod tests {
     }
 
     #[test]
+    fn templates_include_plot_loop() {
+        let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../templates");
+        let eng = TemplateEngine::from_dir(&dir).expect("load templates");
+        let ctx = system_template_ctx();
+        for name in ["outline_system.jinja", "shuangdian_system.jinja"] {
+            let out = eng.render(name, &ctx).unwrap_or_else(|e| panic!("{name}: {e}"));
+            assert!(out.contains("螺旋上升"), "{name} missing plot_loop spiral rule");
+            assert!(out.contains("原地打转"), "{name} missing plot_loop no-spin rule");
+        }
+    }
+
+    #[test]
     fn templates_include_creative_flare() {
         let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../templates");
         let eng = TemplateEngine::from_dir(&dir).expect("load templates");
