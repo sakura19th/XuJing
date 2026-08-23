@@ -87,6 +87,12 @@ function tail(s, n) {
   return lines.slice(-n).join('\n');
 }
 
+/** Workdir for CLI calls whose project dir may not exist yet (init/llm-check target a new dir);
+ *  a non-existent workdir makes the shell reject the whole command before the CLI can create it. */
+function workdirIfExists(dir) {
+  return existsSync(dir) ? dir : undefined;
+}
+
 export function registerTools(ctx, config) {
   ctx.tools.register(
     defineTool({
@@ -564,6 +570,128 @@ export function registerTools(ctx, config) {
           narrativeTail: report?.narrativeTail ?? '',
           stderrTail: '',
         };
+      },
+    }),
+  );
+
+  ctx.tools.register(
+    defineTool({
+      name: 'xujing_init',
+      description:
+        'Create a brand-new xujing fiction project: directory + .xujing/world.db + xujing.toml + placeholder files (PROJECT.md, WORLD.md, NARRATIVE.md, style_reference.txt, extractor/, reference/). Idempotent: a dir that already has .xujing/world.db is left untouched (use a different path for a fresh project). Use this when there is no initialized project — the engine itself asks to run "xujing init" when world.db is missing. Then pass the project dir to xujing_exec.',
+      parameters: {
+        name: { type: 'string', description: '项目/书名；缺省取目标目录名。' },
+        path: { type: 'string', description: '项目目标目录；缺省用 project。' },
+        project: { type: 'string', description: 'xujing 项目根目录（默认会话工作目录）。' },
+      },
+      output: {
+        schema: {
+          type: 'object',
+          additionalProperties: false,
+          properties: {
+            exitCode: { type: 'integer', required: true },
+            projectDir: { type: 'string' },
+            stdoutTail: { type: 'string' },
+            stderrTail: { type: 'string' },
+            denied: { type: 'boolean' },
+          },
+        },
+        render: (_args, value) => [{
+          type: 'text',
+          text:
+            `[exit ${value.exitCode}] xujing init → ${value.projectDir || '?'}\n` +
+            (value.denied ? '[sandbox denied]\n' : '') +
+            (value.stdoutTail ? `${value.stdoutTail}\n` : '') +
+            (value.stderrTail ? `[stderr tail]\n${value.stderrTail}\n` : ''),
+        }],
+      },
+      async execute(args, exec) {
+        const project = projectDir(config, exec, args.project);
+        const target = (args.path && args.path.trim() !== '') ? args.path.trim() : project;
+        const repo = resolveRepo(project);
+        const bin = resolveBin(config, repo);
+        let cmd = `& ${pwshQuote(bin)} init --path ${pwshQuote(target)}`;
+        if (args.name && args.name.trim() !== '') cmd += ` --name ${pwshQuote(args.name)}`;
+        const run = await runShell(ctx, exec, { command: cmd, workdir: workdirIfExists(project) });
+        return { exitCode: run.exitCode ?? -1, projectDir: target, stdoutTail: tail(run.stdout, 30), stderrTail: tail(run.stderr, 20), denied: run.denied };
+      },
+    }),
+  );
+
+  ctx.tools.register(
+    defineTool({
+      name: 'xujing_unlock',
+      description:
+        'Force-clear a stuck xujing CLI run lock (.xujing/cli.lock) for a project. The lock is advisory; use this when a crashed/interrupted run leaves the lock held and new xujing_exec calls refuse to start.',
+      parameters: {
+        project: { type: 'string', description: 'xujing 项目根目录（默认会话工作目录）。' },
+      },
+      output: {
+        schema: {
+          type: 'object',
+          additionalProperties: false,
+          properties: {
+            exitCode: { type: 'integer', required: true },
+            projectDir: { type: 'string' },
+            stdoutTail: { type: 'string' },
+            stderrTail: { type: 'string' },
+            denied: { type: 'boolean' },
+          },
+        },
+        render: (_args, value) => [{
+          type: 'text',
+          text:
+            `[exit ${value.exitCode}] unlock ${value.projectDir || '?'}\n` +
+            (value.denied ? '[sandbox denied]\n' : '') +
+            (value.stdoutTail ? `${value.stdoutTail}\n` : '') +
+            (value.stderrTail ? `[stderr tail]\n${value.stderrTail}\n` : ''),
+        }],
+      },
+      async execute(args, exec) {
+        const project = projectDir(config, exec, args.project);
+        const repo = resolveRepo(project);
+        const bin = resolveBin(config, repo);
+        const run = await runShell(ctx, exec, { command: `& ${pwshQuote(bin)} unlock --project ${pwshQuote(project)}`, workdir: workdirIfExists(project) });
+        return { exitCode: run.exitCode ?? -1, projectDir: project, stdoutTail: tail(run.stdout, 30), stderrTail: tail(run.stderr, 20), denied: run.denied };
+      },
+    }),
+  );
+
+  ctx.tools.register(
+    defineTool({
+      name: 'xujing_llm_check',
+      description:
+        'Send one very short "complete" to the current default LLM profile to verify the endpoint/key/model work. Uses the profile named by ~/.xujing/llm.toml [llm].default; makes a network call to the provider. Returns OK with a preview, or a note when the default is the stub provider (no network).',
+      parameters: {
+        project: { type: 'string', description: 'xujing 项目根目录（默认会话工作目录）。' },
+      },
+      output: {
+        schema: {
+          type: 'object',
+          additionalProperties: false,
+          properties: {
+            exitCode: { type: 'integer', required: true },
+            projectDir: { type: 'string' },
+            stdoutTail: { type: 'string' },
+            stderrTail: { type: 'string' },
+            denied: { type: 'boolean' },
+          },
+        },
+        render: (_args, value) => [{
+          type: 'text',
+          text:
+            `[exit ${value.exitCode}] llm-check ${value.projectDir || '?'}\n` +
+            (value.denied ? '[sandbox denied]\n' : '') +
+            (value.stdoutTail ? `${value.stdoutTail}\n` : '') +
+            (value.stderrTail ? `[stderr tail]\n${value.stderrTail}\n` : ''),
+        }],
+      },
+      async execute(args, exec) {
+        const project = projectDir(config, exec, args.project);
+        const repo = resolveRepo(project);
+        const bin = resolveBin(config, repo);
+        const run = await runShell(ctx, exec, { command: `& ${pwshQuote(bin)} llm-check --project ${pwshQuote(project)}`, workdir: workdirIfExists(project) });
+        return { exitCode: run.exitCode ?? -1, projectDir: project, stdoutTail: tail(run.stdout, 30), stderrTail: tail(run.stderr, 20), denied: run.denied };
       },
     }),
   );

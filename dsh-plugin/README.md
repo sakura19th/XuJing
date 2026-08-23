@@ -30,6 +30,9 @@ dsh plugin --profile web add <本目录绝对路径>
 | `xujing_gate_answer` | 提交对当前卡片的决定（choice a/b/c 或 0/1/2 + 可选 note；多题用 answers） |
 | `xujing_gate_wait` | 等待 dsh 任务收尾并返回最终报告（章节/灯色/错误），清理任务与邮箱文件 |
 | `xujing_db_query` | 只读查询 `world.db`（列出表 / 单条 SELECT，看章节正文与世界状态） |
+| `xujing_init` | 新建 xujing 项目（目录 + `.xujing/world.db` + `xujing.toml` + 占位文件）；已初始化目录自动跳过（幂等） |
+| `xujing_unlock` | 强制清除卡死的 CLI 运行锁 `.xujing/cli.lock` |
+| `xujing_llm_check` | 用全局默认 profile（`~/.xujing/llm.toml`）向端点发一条极短 complete 验证连通性（发起真实网络请求） |
 | `xujing_build` | `cargo build --release -p xujing-cli` 重编译引擎（改代码后） |
 
 另注册运行时 skill `xujing-autopilot`（循环 SOP + 现代网文审核标准，SSOT 指向
