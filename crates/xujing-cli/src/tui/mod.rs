@@ -252,17 +252,19 @@ async fn run_loop(
     // 按需重绘：gen 消息 / 事件 / 动画节流 / 光标翻转 触发，空闲时阻塞在 poll 不 draw
     let mut needs_draw = true;
     let mut next_anim = std::time::Instant::now();
+    let mut gen_activity_tick: u32 = 0;
 
     loop {
         sync_status(params);
         if input.tick_blink() {
             needs_draw = true;
         }
-        // 动画（goal 坞 / 思维链动效 / 审计等待）按 100ms 节流推进
+        // 动画（goal 坞 / 思维链动效 / 生成状态 / 审计等待）按 100ms 节流推进
         let anim_active = params.session_meta.goal.is_some()
             || matches!(
                 ui_mode,
-                UiMode::Extracting { .. }
+                UiMode::Generating { .. }
+                    | UiMode::Extracting { .. }
                     | UiMode::Auditing { .. }
                     | UiMode::GoalGateJudging { .. }
             );
@@ -272,16 +274,24 @@ async fn run_loop(
             if params.session_meta.goal.is_some() {
                 goal_dock_tick = goal_dock_tick.wrapping_add(1);
             }
+            if matches!(ui_mode, UiMode::Generating { .. }) {
+                gen_activity_tick = gen_activity_tick.wrapping_add(1);
+                tick_generating_activity(&mut lines, &extract_preview, gen_activity_tick as u8);
+            }
             if matches!(ui_mode, UiMode::Extracting { .. }) {
                 tick_extract_thinking(&mut lines, &mut extract_preview);
             }
             if let UiMode::Auditing { tool, tick, .. } = &mut ui_mode {
                 *tick = tick.wrapping_add(1);
-                tick_audit_waiting(&mut lines, tool, *tick);
+                let stage = extract_preview
+                    .focused()
+                    .map(|b| b.stage.as_str())
+                    .filter(|s| !s.is_empty());
+                tick_audit_waiting(&mut lines, tool, *tick, stage);
             }
             if let UiMode::GoalGateJudging { tick, .. } = &mut ui_mode {
                 *tick = tick.wrapping_add(1);
-                tick_audit_waiting(&mut lines, "goal_gate", *tick);
+                tick_audit_waiting(&mut lines, "goal_gate", *tick, None);
             }
             needs_draw = true;
         }

@@ -304,8 +304,8 @@ mod audit_waiting_tests {
             ChatLine::new(LineKind::System, "正在执行 outline_audit…".into()),
             ChatLine::new(LineKind::ExtractPreview, "### 1. 绿灯".into()),
         ];
-        tick_audit_waiting(&mut lines, "outline_audit", 0);
-        tick_audit_waiting(&mut lines, "outline_audit", 2);
+        tick_audit_waiting(&mut lines, "outline_audit", 0, None);
+        tick_audit_waiting(&mut lines, "outline_audit", 2, None);
         assert_eq!(waiting_count(&lines), 1);
         assert!(lines.iter().any(|l| matches!(l.kind, LineKind::ExtractPreview)));
         assert!(lines
@@ -326,8 +326,33 @@ mod audit_waiting_tests {
                 "正在执行 outline_audit… ⠙ 请稍候（Esc 取消等待）".into(),
             ),
         ];
-        tick_audit_waiting(&mut lines, "outline_audit", 4);
+        tick_audit_waiting(&mut lines, "outline_audit", 4, None);
         assert_eq!(waiting_count(&lines), 1);
+    }
+
+    #[test]
+    fn compact_stage_uses_single_activity_line() {
+        use super::{tick_audit_waiting, LineKind};
+        let mut lines = vec![ChatLine::new(
+            LineKind::System,
+            "正在执行 body_audit…".into(),
+        )];
+        tick_audit_waiting(&mut lines, "body_audit", 1, Some("审计 · 评分"));
+        assert_eq!(
+            lines
+                .iter()
+                .filter(|l| matches!(l.kind, LineKind::Thinking))
+                .count(),
+            1
+        );
+        assert!(!lines.iter().any(|l| {
+            matches!(l.kind, LineKind::System)
+                && l.text.starts_with("正在执行 ")
+                && l.text.contains('…')
+        }));
+        assert!(lines
+            .iter()
+            .any(|l| l.text.contains("body_audit") && l.text.contains("审计 · 评分")));
     }
 }
 
@@ -1240,6 +1265,7 @@ mod extract_preview_domain_tests {
             ExtractProgress::Stage {
                 label: "pe · 段效 · 第1装箱分析".into(),
             },
+            false,
         );
         apply_extract_progress(
             &mut lines,
@@ -1249,6 +1275,7 @@ mod extract_preview_domain_tests {
                 stage: "pe · 段效 · 第1装箱分析".into(),
                 text: "pe想".into(),
             },
+            false,
         );
         assert_eq!(preview.focus.as_deref(), Some("pe"));
         assert!(preview.by_domain.contains_key("pe"));
@@ -1267,6 +1294,7 @@ mod extract_preview_domain_tests {
                 stage: "wv · 世界观 · 第1装箱分析".into(),
                 text: "wv想".into(),
             },
+            false,
         );
         assert_eq!(preview.focus.as_deref(), Some("pe"), "他域思维链不得抢焦点");
         assert!(preview.by_domain.contains_key("wv"));
@@ -1275,6 +1303,165 @@ mod extract_preview_domain_tests {
         assert!(thinking.text.contains("── pe ──"));
         assert!(thinking.text.contains("── wv ──"));
         assert!(!lines.iter().any(|l| l.text.starts_with("【并行】") && l.text.contains("思维链:")));
+    }
+
+    #[test]
+    fn compact_mode_single_status_no_preview_wall() {
+        use super::{apply_extract_progress, clear_activity_status_line, LineKind};
+        let mut lines = Vec::<ChatLine>::new();
+        let mut preview = ExtractPreviewState::default();
+        let mut thinking = ThinkingPanel::default();
+
+        apply_extract_progress(
+            &mut lines,
+            &mut preview,
+            &mut thinking,
+            ExtractProgress::Stage {
+                label: "Agent · 生成中".into(),
+            },
+            true,
+        );
+        apply_extract_progress(
+            &mut lines,
+            &mut preview,
+            &mut thinking,
+            ExtractProgress::LlmDelta {
+                stage: "工具 · db_query".into(),
+                text: "{\"rows\":[]}".into(),
+            },
+            true,
+        );
+        assert_eq!(
+            lines
+                .iter()
+                .filter(|l| matches!(l.kind, LineKind::Thinking))
+                .count(),
+            1
+        );
+        assert!(!lines.iter().any(|l| matches!(l.kind, LineKind::ExtractPreview)));
+        assert!(!lines.iter().any(|l| matches!(l.kind, LineKind::ExtractStage)));
+
+        clear_activity_status_line(&mut lines);
+        assert!(!lines.iter().any(|l| matches!(l.kind, LineKind::Thinking)));
+    }
+
+    #[test]
+    fn non_compact_still_emits_extract_preview() {
+        use super::{apply_extract_progress, LineKind};
+        let mut lines = Vec::<ChatLine>::new();
+        let mut preview = ExtractPreviewState::default();
+        let mut thinking = ThinkingPanel::default();
+
+        apply_extract_progress(
+            &mut lines,
+            &mut preview,
+            &mut thinking,
+            ExtractProgress::LlmDelta {
+                stage: "pe · 段效".into(),
+                text: "line1\nline2".into(),
+            },
+            false,
+        );
+        assert!(lines.iter().any(|l| matches!(l.kind, LineKind::ExtractPreview)));
+    }
+}
+
+#[cfg(test)]
+mod compact_generating_tests {
+    use super::{
+        apply_extract_progress, apply_narrative_chunk, current_turn_narrative_idx,
+        extract_progress_compact, refresh_activity_status_line, ChatLine, ExtractPreviewState,
+        LineKind, ThinkingPanel, TurnPhase, UiMode,
+    };
+    use xujing_craft::ExtractProgress;
+
+    fn user(t: &str) -> ChatLine {
+        ChatLine::new(LineKind::User, t.into())
+    }
+
+    #[test]
+    fn phase_tool_and_chunks_single_narrative() {
+        let mut lines = vec![user("问"), ChatLine::new(LineKind::Tool, "旧工具".into())];
+        apply_extract_progress(
+            &mut lines,
+            &mut ExtractPreviewState::default(),
+            &mut ThinkingPanel::default(),
+            ExtractProgress::Stage {
+                label: "Agent · 工具调用".into(),
+            },
+            true,
+        );
+        refresh_activity_status_line(&mut lines, "工具 · db_query");
+        apply_narrative_chunk(&mut lines, "第一段");
+        apply_narrative_chunk(&mut lines, "第二段");
+        assert_eq!(
+            lines
+                .iter()
+                .filter(|l| matches!(l.kind, LineKind::Narrative))
+                .count(),
+            1
+        );
+        assert_eq!(
+            lines
+                .iter()
+                .find(|l| matches!(l.kind, LineKind::Narrative))
+                .map(|l| l.text.as_str()),
+            Some("第一段第二段")
+        );
+        assert_eq!(current_turn_narrative_idx(&lines), Some(3));
+    }
+
+    #[test]
+    fn goal_nudge_turn_starts_new_narrative_block() {
+        // Goal 自动续跑轮不推 User 行，只推「Goal · …」标记行：正文不得拼进上一轮 Narrative
+        let mut lines = vec![
+            user("第一问"),
+            ChatLine::new(LineKind::Narrative, "第一轮旧正文".into()),
+        ];
+        lines.push(ChatLine::new(
+            LineKind::System,
+            "Goal · 续跑：写第2章".into(),
+        ));
+        apply_narrative_chunk(&mut lines, "新正文A");
+        apply_narrative_chunk(&mut lines, "新正文B");
+        let narratives: Vec<&str> = lines
+            .iter()
+            .filter(|l| matches!(l.kind, LineKind::Narrative))
+            .map(|l| l.text.as_str())
+            .collect();
+        assert_eq!(narratives, vec!["第一轮旧正文", "新正文A新正文B"]);
+        assert_eq!(current_turn_narrative_idx(&lines), Some(3));
+    }
+
+    #[test]
+    fn tick_generating_not_rebuilt_after_streaming_starts() {
+        use super::tick_generating_activity;
+        let mut lines = vec![user("问")];
+        let preview = ExtractPreviewState::default();
+        apply_narrative_chunk(&mut lines, "正文已开始");
+        tick_generating_activity(&mut lines, &preview, 3);
+        assert!(
+            !lines.iter().any(|l| matches!(l.kind, LineKind::Thinking)),
+            "正文流式开始后 tick 不得在正文下方重建状态行"
+        );
+        // 无正文时仍正常维护状态行动效
+        let mut lines2 = vec![user("问")];
+        tick_generating_activity(&mut lines2, &preview, 3);
+        assert!(lines2.iter().any(|l| matches!(l.kind, LineKind::Thinking)));
+    }
+
+    #[test]
+    fn headless_never_compact() {
+        // 无头按行增量打印，原地刷新会吞掉工具摘要/进度：紧凑单行仅限 TUI
+        let gen = UiMode::Generating {
+            cancel: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
+            turn: 1,
+            user_text: "问".into(),
+            phase: TurnPhase::Streaming,
+        };
+        assert!(!extract_progress_compact(&gen, true));
+        assert!(extract_progress_compact(&gen, false));
+        assert!(!extract_progress_compact(&UiMode::Idle, false));
     }
 }
 

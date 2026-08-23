@@ -1,5 +1,6 @@
 //! Goal 编排子模块。
 use super::*;
+use crate::tui::refresh_activity_status_line;
 
 /// 后台跑斜杠 `/… audit`，主循环显示转圈等待。
 pub(crate) fn start_slash_audit(
@@ -54,9 +55,24 @@ pub(crate) fn start_slash_audit(
     });
 }
 
-pub(crate) fn tick_audit_waiting(lines: &mut Vec<ChatLine>, tool: &str, tick: u32) {
+pub(crate) fn tick_audit_waiting(
+    lines: &mut Vec<ChatLine>,
+    tool: &str,
+    tick: u32,
+    compact_stage: Option<&str>,
+) {
     const FRAMES: &[&str] = &["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
     let frame = FRAMES[(tick as usize / 2) % FRAMES.len()];
+    if let Some(stage) = compact_stage.filter(|s| !s.is_empty()) {
+        let text = format!("正在执行 {tool}… {frame} · {stage}");
+        refresh_activity_status_line(lines, &text);
+        lines.retain(|l| {
+            !(matches!(l.kind, LineKind::System)
+                && l.text.starts_with("正在执行 ")
+                && l.text.contains('…'))
+        });
+        return;
+    }
     let text = format!("正在执行 {tool}… {frame} 请稍候（Esc 取消等待）");
     let is_waiting = |l: &ChatLine| {
         matches!(l.kind, LineKind::System)

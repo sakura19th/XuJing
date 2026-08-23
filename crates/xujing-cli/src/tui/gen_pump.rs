@@ -3,6 +3,15 @@ use super::*;
 
 use crate::gate_sink::GateSink;
 
+/// 生成/审计紧凑单行仅限 TUI：无头模式按行增量打印，原地刷新的状态行会吞掉工具摘要/进度。
+pub(crate) fn extract_progress_compact(ui_mode: &UiMode, headless: bool) -> bool {
+    !headless
+        && matches!(
+            ui_mode,
+            UiMode::Generating { .. } | UiMode::Auditing { .. }
+        )
+}
+
 /// 排空当前 gen 通道；返回是否收到过消息。
 pub(crate) async fn pump_gen_msgs(
     gen_rx: &mut mpsc::UnboundedReceiver<GenMsg>,
@@ -46,6 +55,7 @@ while let Ok(msg) = gen_rx.try_recv() {
                 TurnPhase::ToolCalling => "Agent · 工具调用",
                 TurnPhase::Extracting => "Agent · 状态提取",
             };
+            let compact = extract_progress_compact(ui_mode, headless);
             apply_extract_progress(
                 lines,
                 extract_preview,
@@ -53,6 +63,7 @@ while let Ok(msg) = gen_rx.try_recv() {
                 ExtractProgress::Stage {
                     label: label.into(),
                 },
+                compact,
             );
             if phase == TurnPhase::ToolCalling {
                 remove_assembling_lines(lines);
@@ -67,9 +78,14 @@ while let Ok(msg) = gen_rx.try_recv() {
             lines.retain(|l| {
                 !(matches!(l.kind, LineKind::System) && l.text.contains("工具调用中"))
             });
-            // 完整正文已由 UiProgressBridge → ExtractProgress 进尾窗；此处只留短摘要行
-            let short = trunc_tool_summary_line(&summary, 100);
-            lines.push(ChatLine::new(LineKind::Tool, short));
+            if extract_progress_compact(ui_mode, headless) {
+                let short = trunc_tool_summary_line(&summary, 60);
+                refresh_activity_status_line(lines, &format!("工具 · {short}"));
+            } else {
+                // 完整正文已由 UiProgressBridge → ExtractProgress 进尾窗；此处只留短摘要行
+                let short = trunc_tool_summary_line(&summary, 100);
+                lines.push(ChatLine::new(LineKind::Tool, short));
+            }
             *follow_bottom = true;
         }
         GenMsg::NeedUserInput {
@@ -152,7 +168,14 @@ while let Ok(msg) = gen_rx.try_recv() {
                 TurnPhase::ToolCalling => "工具调用",
                 TurnPhase::Extracting => "状态提取",
             };
-            lines.push(sys(format!("协作 · `{task_name}` · {label}")));
+            if extract_progress_compact(ui_mode, headless) {
+                refresh_activity_status_line(
+                    lines,
+                    &format!("协作 · `{task_name}` · {label}"),
+                );
+            } else {
+                lines.push(sys(format!("协作 · `{task_name}` · {label}")));
+            }
             *follow_bottom = true;
         }
         GenMsg::CollabToolSummary { task_name, summary } => {
@@ -197,6 +220,7 @@ while let Ok(msg) = gen_rx.try_recv() {
                 extract_preview,
                 thinking_panel,
                 progress,
+                extract_progress_compact(ui_mode, headless),
             );
             *follow_bottom = true;
         }

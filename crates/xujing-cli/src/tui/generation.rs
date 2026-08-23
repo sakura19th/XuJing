@@ -193,22 +193,35 @@ pub(crate) fn start_generation(
     });
 }
 
-/// 流式增量上屏：去掉「组装中」，追加到 Narrative 行；若已形成完整【技法】块则提前分色。
+/// 流式增量上屏：去掉「组装中」，追加到本轮 Narrative 行；若已形成完整【技法】块则提前分色。
+/// 回合边界 = 最后一条 User 行或「Goal · 」标记行（Goal 续跑轮不推 User 行）。
+pub(crate) fn current_turn_narrative_idx(lines: &[ChatLine]) -> Option<usize> {
+    let last_user = lines.iter().rposition(|l| matches!(l.kind, LineKind::User))?;
+    let boundary = lines
+        .iter()
+        .rposition(|l| matches!(l.kind, LineKind::System) && l.text.starts_with("Goal · "))
+        .map_or(last_user, |g| g.max(last_user));
+    lines
+        .iter()
+        .enumerate()
+        .skip(boundary + 1)
+        .rposition(|(_, l)| matches!(l.kind, LineKind::Narrative))
+        .map(|rel| boundary + 1 + rel)
+}
+
 pub(crate) fn apply_narrative_chunk(lines: &mut Vec<ChatLine>, delta: &str) {
     if delta.is_empty() {
         return;
     }
     remove_assembling_lines(lines);
-    if let Some(last) = lines.last_mut() {
-        if matches!(last.kind, LineKind::Narrative) {
-            last.text.push_str(delta);
-            last.rendered = None;
-            try_split_craft_check_streaming(lines);
-            return;
-        }
+    if let Some(idx) = current_turn_narrative_idx(lines) {
+        lines[idx].text.push_str(delta);
+        lines[idx].rendered = None;
+        try_split_craft_check_streaming_at(lines, idx);
+        return;
     }
     lines.push(ChatLine::new(LineKind::Narrative, delta.to_string()));
-    try_split_craft_check_streaming(lines);
+    try_split_craft_check_streaming_at(lines, lines.len() - 1);
 }
 
 pub(crate) const CRAFT_CHECK_START: &str = "【技法】";
@@ -245,28 +258,39 @@ pub(crate) fn split_craft_check_narrative(text: &str) -> Vec<(LineKind, String)>
     out
 }
 
-/// 流式：末尾 Narrative 已含完整【技法结束】时拆成 CraftCheck + Narrative。
-pub(crate) fn try_split_craft_check_streaming(lines: &mut Vec<ChatLine>) {
-    let Some(last) = lines.last() else {
+/// 流式：指定 Narrative 已含完整【技法结束】时拆成 CraftCheck + Narrative。
+pub(crate) fn try_split_craft_check_streaming_at(lines: &mut Vec<ChatLine>, idx: usize) {
+    let Some(line) = lines.get(idx) else {
         return;
     };
-    if !matches!(last.kind, LineKind::Narrative) {
+    if !matches!(line.kind, LineKind::Narrative) {
         return;
     }
-    if !last.text.contains(CRAFT_CHECK_END) {
+    if !line.text.contains(CRAFT_CHECK_END) {
         return;
     }
-    let parts = split_craft_check_narrative(&last.text);
+    let parts = split_craft_check_narrative(&line.text);
     if parts.len() < 2 && !matches!(parts.first().map(|p| &p.0), Some(LineKind::CraftCheck)) {
         return;
     }
     if parts.len() == 1 && matches!(parts[0].0, LineKind::Narrative) {
         return;
     }
-    lines.pop();
-    for (kind, text) in parts {
-        lines.push(ChatLine::new(kind, text));
+    lines.remove(idx);
+    for (i, (kind, text)) in parts.into_iter().enumerate() {
+        lines.insert(idx + i, ChatLine::new(kind, text));
     }
+}
+
+/// 流式：末尾 Narrative 已含完整【技法结束】时拆成 CraftCheck + Narrative。
+pub(crate) fn try_split_craft_check_streaming(lines: &mut Vec<ChatLine>) {
+    let Some(idx) = lines
+        .iter()
+        .rposition(|l| matches!(l.kind, LineKind::Narrative))
+    else {
+        return;
+    };
+    try_split_craft_check_streaming_at(lines, idx);
 }
 
 /// Done 定稿：去掉本轮流式末尾的 Narrative/CraftCheck，再按定稿文本拆分写入。

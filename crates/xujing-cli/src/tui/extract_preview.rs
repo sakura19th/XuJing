@@ -50,14 +50,54 @@ pub(crate) fn thinking_dots(frame: u8) -> &'static str {
 
 pub(crate) fn refresh_thinking_line(lines: &mut Vec<ChatLine>, frame: u8) {
     let text = format!("思考中 {}", thinking_dots(frame));
-    if let Some(last) = lines.last_mut() {
-        if matches!(last.kind, LineKind::Thinking) {
-            last.set_text(text);
-            return;
-        }
+    refresh_activity_status_line(lines, &text);
+}
+
+/// 生成/审计紧凑模式：主聊仅保留一条活动状态行（原地 `set_text`）。
+pub(crate) fn refresh_activity_status_line(lines: &mut Vec<ChatLine>, text: &str) {
+    if let Some(idx) = lines.iter().rposition(|l| matches!(l.kind, LineKind::Thinking)) {
+        lines[idx].set_text(text.to_string());
+        return;
     }
     lines.retain(|l| !matches!(l.kind, LineKind::Thinking));
-    lines.push(ChatLine::new(LineKind::Thinking, text));
+    lines.push(ChatLine::new(LineKind::Thinking, text.to_string()));
+}
+
+pub(crate) fn clear_activity_status_line(lines: &mut Vec<ChatLine>) {
+    lines.retain(|l| !matches!(l.kind, LineKind::Thinking));
+}
+
+/// `UiMode::Generating` 动画 tick：在已有阶段文案后追加动效点。
+/// 正文已开始流式且状态行已清时不重建，避免状态行插到正文下方闪烁。
+pub(crate) fn tick_generating_activity(lines: &mut Vec<ChatLine>, preview: &ExtractPreviewState, frame: u8) {
+    let has_status = lines.iter().any(|l| matches!(l.kind, LineKind::Thinking));
+    if !has_status && current_turn_narrative_idx(lines).is_some() {
+        return;
+    }
+    let base = preview
+        .focused()
+        .map(|b| b.stage.as_str())
+        .filter(|s| !s.is_empty())
+        .unwrap_or("Agent · 生成中");
+    refresh_activity_status_line(lines, &format!("{base} {}", thinking_dots(frame)));
+}
+
+fn touch_domain_stage(preview: &mut ExtractPreviewState, stage: &str, thinking: bool) {
+    let key = extract_progress_domain_key(stage);
+    let entry = preview
+        .by_domain
+        .entry(key.clone())
+        .or_insert_with(|| ExtractPreviewBuf {
+            stage: stage.to_string(),
+            acc: String::new(),
+            thinking,
+            think_frame: 0,
+        });
+    if entry.stage != stage {
+        entry.stage = stage.to_string();
+    }
+    entry.thinking = thinking;
+    preview.focus = Some(key);
 }
 
 pub(crate) fn tick_extract_thinking(lines: &mut Vec<ChatLine>, preview: &mut ExtractPreviewState) {
@@ -99,6 +139,7 @@ fn ensure_domain_buf(
     preview: &mut ExtractPreviewState,
     stage: &str,
     thinking: bool,
+    compact: bool,
 ) {
     let key = extract_progress_domain_key(stage);
     let switching = preview.focus.as_ref().map(|f| f != &key).unwrap_or(false);
@@ -133,16 +174,20 @@ fn ensure_domain_buf(
         }
     });
     if stage_changed || is_new {
-        let dup = lines
-            .last()
-            .map(|l| matches!(l.kind, LineKind::ExtractStage) && l.text == stage)
-            .unwrap_or(false);
-        if !dup && !stage.starts_with("【并行】") {
-            lines.push(ChatLine::new(LineKind::ExtractStage, stage.to_string()));
-        }
         entry.stage = stage.to_string();
         entry.thinking = thinking;
         entry.think_frame = 0;
+        if compact {
+            refresh_activity_status_line(lines, stage);
+        } else {
+            let dup = lines
+                .last()
+                .map(|l| matches!(l.kind, LineKind::ExtractStage) && l.text == stage)
+                .unwrap_or(false);
+            if !dup && !stage.starts_with("【并行】") {
+                lines.push(ChatLine::new(LineKind::ExtractStage, stage.to_string()));
+            }
+        }
     }
     preview.focus = Some(key);
 }
@@ -165,19 +210,34 @@ pub(crate) fn apply_extract_progress(
     preview: &mut ExtractPreviewState,
     thinking: &mut ThinkingPanel,
     progress: ExtractProgress,
+    compact: bool,
 ) {
     match progress {
         ExtractProgress::ReasoningDelta { stage, text } => {
             let key = extract_progress_domain_key(&stage);
             let is_focus = preview.focus.as_deref() == Some(key.as_str()) || preview.focus.is_none();
             if is_focus {
-                ensure_domain_buf(lines, preview, &stage, true);
+                if compact {
+                    touch_domain_stage(preview, &stage, true);
+                    if thinking.stream_to_chat {
+                        if let Some(buf) = preview.focused_mut() {
+                            buf.thinking = true;
+                            buf.stage = format!("思维链 · {stage}");
+                        }
+                        refresh_activity_status_line(
+                            lines,
+                            preview.focused().map(|b| b.stage.as_str()).unwrap_or(&stage),
+                        );
+                    }
+                } else {
+                    ensure_domain_buf(lines, preview, &stage, true, false);
+                }
             } else {
                 touch_domain_buf(preview, &stage);
             }
             thinking.append_domain(&key, &text);
             // 思维链正文只进侧栏；主聊最多一行动效（不写 ExtractPreview 墙）
-            if is_focus && thinking.stream_to_chat {
+            if !compact && is_focus && thinking.stream_to_chat {
                 if let Some(buf) = preview.focused_mut() {
                     buf.thinking = true;
                     buf.stage = format!("思维链 · {stage}");
@@ -188,66 +248,98 @@ pub(crate) fn apply_extract_progress(
                     .map(|b| b.think_frame)
                     .unwrap_or(0));
             }
-            refresh_parallel_status_line(lines, preview);
+            if !compact {
+                refresh_parallel_status_line(lines, preview);
+            }
         }
         ExtractProgress::Thinking { stage } => {
-            ensure_domain_buf(lines, preview, &stage, true);
-            if let Some(buf) = preview.focused_mut() {
-                if buf.acc.is_empty() && thinking.stream_to_chat {
-                    buf.thinking = true;
+            if compact {
+                touch_domain_stage(preview, &stage, true);
+                if let Some(buf) = preview.focused_mut() {
+                    if buf.acc.is_empty() && thinking.stream_to_chat {
+                        buf.thinking = true;
+                    }
                 }
-            }
-            if let Some(buf) = preview.focused() {
-                let key = extract_progress_domain_key(&stage);
-                if buf.thinking && buf.acc.is_empty() && thinking.domain_text(&key).is_empty() {
-                    refresh_thinking_line(lines, buf.think_frame);
+                refresh_activity_status_line(lines, &stage);
+            } else {
+                ensure_domain_buf(lines, preview, &stage, true, false);
+                if let Some(buf) = preview.focused_mut() {
+                    if buf.acc.is_empty() && thinking.stream_to_chat {
+                        buf.thinking = true;
+                    }
                 }
+                if let Some(buf) = preview.focused() {
+                    let key = extract_progress_domain_key(&stage);
+                    if buf.thinking && buf.acc.is_empty() && thinking.domain_text(&key).is_empty() {
+                        refresh_thinking_line(lines, buf.think_frame);
+                    }
+                }
+                refresh_parallel_status_line(lines, preview);
             }
-            refresh_parallel_status_line(lines, preview);
         }
         ExtractProgress::LlmDelta { stage, text } => {
             thinking.stop_chat_stream();
-            ensure_domain_buf(lines, preview, &stage, false);
-            if let Some(buf) = preview.focused_mut() {
-                buf.thinking = false;
-                buf.acc.push_str(&text);
+            if compact {
+                touch_domain_stage(preview, &stage, false);
+                if let Some(buf) = preview.focused_mut() {
+                    buf.thinking = false;
+                    buf.acc.push_str(&text);
+                }
+                refresh_activity_status_line(lines, &stage);
+            } else {
+                ensure_domain_buf(lines, preview, &stage, false, false);
+                if let Some(buf) = preview.focused_mut() {
+                    buf.thinking = false;
+                    buf.acc.push_str(&text);
+                }
+                lines.retain(|l| !matches!(l.kind, LineKind::Thinking));
+                if let Some(buf) = preview.focused() {
+                    refresh_extract_preview_lines(lines, &buf.acc);
+                }
+                refresh_parallel_status_line(lines, preview);
             }
-            lines.retain(|l| !matches!(l.kind, LineKind::Thinking));
-            if let Some(buf) = preview.focused() {
-                refresh_extract_preview_lines(lines, &buf.acc);
-            }
-            refresh_parallel_status_line(lines, preview);
         }
         other => {
             if let Some(label) = progress_stage_label(&other) {
                 let key = extract_progress_domain_key(&label);
                 let same_domain = preview.focus.as_deref() == Some(key.as_str());
-                if same_domain {
+                if same_domain && !compact {
                     finalize_extract_preview_inner(lines, preview);
                     lines.retain(|l| !matches!(l.kind, LineKind::ExtractPreview));
                     thinking.clear_domain(&key);
                 }
                 let waiting_llm = !matches!(other, ExtractProgress::Chunked { .. });
-                ensure_domain_buf(lines, preview, &label, waiting_llm);
-                if let Some(buf) = preview.by_domain.get_mut(&key) {
-                    buf.acc.clear();
-                    buf.thinking = waiting_llm;
-                    buf.think_frame = 0;
-                    buf.stage = label;
+                if compact {
+                    touch_domain_stage(preview, &label, waiting_llm);
+                    if let Some(buf) = preview.by_domain.get_mut(&key) {
+                        buf.acc.clear();
+                        buf.thinking = waiting_llm;
+                        buf.think_frame = 0;
+                    }
+                    refresh_activity_status_line(lines, &label);
+                } else {
+                    ensure_domain_buf(lines, preview, &label, waiting_llm, false);
+                    if let Some(buf) = preview.by_domain.get_mut(&key) {
+                        buf.acc.clear();
+                        buf.thinking = waiting_llm;
+                        buf.think_frame = 0;
+                        buf.stage = label;
+                    }
+                    if waiting_llm && preview.focus.as_deref() == Some(key.as_str()) {
+                        refresh_thinking_line(lines, preview
+                            .focused()
+                            .map(|b| b.think_frame)
+                            .unwrap_or(0));
+                    }
+                    refresh_parallel_status_line(lines, preview);
                 }
-                if waiting_llm && preview.focus.as_deref() == Some(key.as_str()) {
-                    refresh_thinking_line(lines, preview
-                        .focused()
-                        .map(|b| b.think_frame)
-                        .unwrap_or(0));
-                }
-                refresh_parallel_status_line(lines, preview);
             }
         }
     }
 }
 
 pub(crate) fn finalize_extract_preview(lines: &mut Vec<ChatLine>, preview: &mut ExtractPreviewState) {
+    clear_activity_status_line(lines);
     finalize_extract_preview_inner(lines, preview);
     preview.clear();
 }
