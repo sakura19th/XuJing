@@ -7,6 +7,7 @@
 
 | 日期 | 变更 |
 |------|------|
+| 2026-08-23 | **init 幂等防数据破坏**：对已含 `.xujing/world.db` 的目录重复 `xujing init` 幂等短路。原行为会无条件用默认配置覆盖 `xujing.toml`、`projects` 表新插一行并改写 `.xujing/project_id`，首个项目名下数据全部孤立——dsh 插件 `xujing_init` 把该路径暴露给模型后风险放大（误判「无项目」即在活项目上触发）。补防回归单测（toml 不重置、projects 不新增） |
 | 2026-08-23 | **dsh 插件冷启动引导工具**：新增 `xujing_init`（新建项目目录 + `.xujing/world.db` + `xujing.toml` + 占位文件，幂等）/ `xujing_llm_check`（用全局 `~/.xujing/llm.toml` default profile 验证端点连通，发真实网络请求）/ `xujing_unlock`（崩溃残留锁卡死 `xujing_exec` 时强制清除 `.xujing/cli.lock`）；系统提示词同步「无项目先 init → 长跑前 llm-check → 锁卡死 unlock」引导；README 工具表/注释头补全。审查修复：新工具 workdir 在目标目录不存在时省略（防 shell 在 CLI 建目录前拒绝执行）；llm_check 描述改指全局 llm.toml（项目内 [llm] 已迁移） |
 | 2026-08-22 | **剧情循环要素（螺旋上升）**：新增 `templates/plot_loop.jinja`（循环单元「抛噱头→蓄势→破局→兑现→抛下一噱头」+ 螺旋上升禁原地打转 + 噱头翻新 + 看点翻新 + 失得配平 + 收口续接），`outline_system.jinja`（include + O2 总纲循环链条 / O3 卷纲按循环单元分阶段 / O4 章纲标循环位置）与 `shuangdian_system.jinja`（include + S2 节点按循环单元落位、禁同类型连刷）接入；`outline_audit_checklist.json` 补一条黄灯项识别「原地打转」。workspace 版本 0.1.1→0.1.2 触发资源重解压 |
 | 2026-08-22 | **TUI 生成单行状态**：`UiMode::Generating`/`Auditing` 下阶段/工具/思维链动效合并为一条 `Thinking` 状态行原地刷新（不进主聊 `ExtractPreview` 墙）；`CollabPhase`/`ToolSummary` 生成中不叠行；正文按本轮 `User` 后单块 `Narrative` 流式拼接；审计等待与进度流协调；`/extract` 多行预览不变。审查修复：回合边界兼容 Goal 续跑轮（无 User 行，以「Goal · 」标记行兜底，防旧叙事被吞/误拼）；正文流式开始后 tick 不再重建状态行（防插到正文下方闪烁）；紧凑单行仅限 TUI——无头 exec 按行增量打印，保持 `Tool` 摘要行与多行预览不被原地刷新吞掉 |

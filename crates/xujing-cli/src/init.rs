@@ -10,6 +10,16 @@ pub fn init_project(path: &Path, name: &str) -> Result<()> {
     let xujing_dir = path.join(".xujing");
     fs::create_dir_all(&xujing_dir)?;
 
+    // 已初始化项目：幂等短路，禁止重置 toml/新插 projects 行孤立旧数据
+    let db_path = xujing_dir.join("world.db");
+    if db_path.exists() {
+        println!(
+            "目录已含 {}，视为已初始化；跳过重置（如需全新项目请换目录）。",
+            db_path.display()
+        );
+        return Ok(());
+    }
+
     write_default_config(path, name)?;
 
     // 项目指令占位
@@ -76,7 +86,6 @@ html 会自动去除标签后读取。\n\
     )?;
     ensure_default_llm_config()?;
 
-    let db_path = xujing_dir.join("world.db");
     let conn = open_db(&db_path).context("open sqlite")?;
     let repo = ProjectRepo::new(&conn);
     let project = repo
@@ -105,4 +114,33 @@ fn write_if_missing(path: &Path, content: &str) -> Result<()> {
         fs::write(path, content)?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 防回归：对已初始化目录重复 init 不得重置 xujing.toml、不得再插 projects 行孤立旧数据。
+    #[test]
+    fn reinit_on_initialized_dir_is_noop() {
+        let dir = std::env::temp_dir().join(format!("xujing-init-test-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        init_project(&dir, "book-a").expect("first init");
+
+        // 手改 toml 模拟用户配置，重复 init 后必须原样保留
+        let toml = dir.join("xujing.toml");
+        fs::write(&toml, "[project]\nname = \"user-edited\"\n").unwrap();
+        init_project(&dir, "book-b").expect("second init");
+
+        let text = fs::read_to_string(&toml).unwrap();
+        assert!(
+            text.contains("user-edited"),
+            "重复 init 重置了 xujing.toml: {text}"
+        );
+        let conn = open_db(&dir.join(".xujing").join("world.db")).unwrap();
+        let repo = ProjectRepo::new(&conn);
+        let project = repo.get_first_project().unwrap();
+        assert_eq!(project.name, "book-a", "重复 init 新插了 projects 行");
+        let _ = fs::remove_dir_all(&dir);
+    }
 }
