@@ -4,7 +4,7 @@
 {{ brief }}
 
 请只输出本章细纲稿（【技法】+【细纲】…【细纲结束】）。
-- **先技法后细纲（强制）**：对本轮可用的 global_crafts，先对 paragraph_effect / chapter_outline / character_case / shuangdian / foreshadowing 各做一次无 q 的 list（limit=200），再 get 选定；worldview 按需。禁止未 list 猜名 get。
+- **先技法后细纲（强制）**：对本轮可用的 global_crafts，先对 paragraph_effect / chapter_outline / character_case / shuangdian / foreshadowing 各做一次无 q 的 list（limit=200），再 get 选定；worldview 与 plot_loop（剧情循环）按需——题材/卷结构需要循环单元时再 list plot_loop；禁止未 list 猜名 get。
 - **基调门闩（强制）**：list 返回的 `tone_fit`：`mismatch` **禁止当主卡**；优先 get `match`，可辅用 `weak`。**零 match 时允许「未引用」**并在【技法】写明「基调不配/库无喜剧卡」，禁止换压抑/绝境/厉鬼/打脸卡硬顶，禁止空转连 get。
 - **局部读取（强制优先）**：`global_crafts_get` 传 `variants` 点名 **1～3 个**最相关 variant label，禁止无必要整卡全量 variants；get 未命中（count=0）时：有其它 match/weak 卡可换；全 mismatch 或无合适卡则跳过技法，禁止空转。
 - **主卡+辅卡组合（强制）**：选 **1 张主卡**（须 tone_fit≠mismatch）——其 structure 为本章主骨架（须清晰可施工）；可按需再从已读卡中选 **1~3 张辅卡**只取局部手法融入（开场钩 / 某 beat 写法 / 结尾收法 / 丰富·爽点密度）。禁止机械拼装多套完整 structure 成四不像；整体结构须连贯。

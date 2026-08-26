@@ -35,7 +35,9 @@ impl GateMode {
 }
 
 /// 单张门闩卡片等待 DSH 决定的超时（秒）。
-pub(crate) const GATE_TIMEOUT_SECS: u64 = 600;
+/// DSH 侧受轮询纪律限制（间隔 ≥1 分钟）且常等用户指令，600s 常被审计轮+人工确认挤爆，
+/// 导致「正文门闩卡已落盘但未及作答」→ 超时暂停 Goal。放宽到 3600s，仍在 4h 总时限内。
+pub(crate) const GATE_TIMEOUT_SECS: u64 = 3600;
 
 /// 门闩邮箱：`<project>/.xujing/gate.json`（卡片）与 `gate.answer.json`（答案）。
 pub(crate) struct GateSink {
@@ -73,9 +75,12 @@ impl GateSink {
         checklist: &str,
         summary: &str,
     ) -> Option<UserInputResponse> {
+        // gate_id 加进程 PID 前缀：同一 session 可能被多个 exec 进程先后 resume（如超时残留），
+        // 各自 seq 都从 0 起，若仅用 session-seq 会撞 id，导致新进程的答案被旧进程误消费。
         let gate_id = format!(
-            "{}-{}",
+            "{}-{}-{}",
             self.session_id,
+            std::process::id(),
             self.seq.fetch_add(1, Ordering::SeqCst)
         );
         let questions_value =

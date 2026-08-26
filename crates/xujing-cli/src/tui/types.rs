@@ -89,6 +89,8 @@ pub struct RunParams {
     pub writing_style_gc_extractor: Arc<xujing_craft::WritingStyleGcExtractor>,
     /// 伏笔技法提取器（去专名伏笔节奏卡，写入全局库）。
     pub foreshadowing_extractor: Arc<xujing_craft::ForeshadowingExtractor>,
+    /// 剧情循环技法提取器（去专名循环结构卡，写入全局库）。
+    pub plot_loop_extractor: Arc<xujing_craft::PlotLoopExtractor>,
     /// 自定义技法提取器。
     pub custom_extractor: Arc<CustomCraftExtractor>,
     pub outline_master: Arc<OutlineCraftExtractor>,
@@ -258,6 +260,8 @@ pub(crate) enum UserInputPurpose {
     DriveClarifyGate,
     /// 手动 /drive 重写已有正文章：确认重写 | 取消
     DriveRewriteConfirm,
+    /// 手动 /drive 同章门闩态且 brief 变化：继续门闩 | 重开闭环
+    DriveGateRestartConfirm,
 }
 
 impl UserInputPurpose {
@@ -278,6 +282,7 @@ impl UserInputPurpose {
             UserInputPurpose::DriveProseGate => "drive_prose",
             UserInputPurpose::DriveClarifyGate => "drive_clarify",
             UserInputPurpose::DriveRewriteConfirm => "drive_rewrite",
+            UserInputPurpose::DriveGateRestartConfirm => "drive_gate_restart",
         }
     }
 }

@@ -6,7 +6,8 @@ export type GlobalCraftDomain =
   | "shuangdian"
   | "volume_outline"
   | "writing_style"
-  | "foreshadowing";
+  | "foreshadowing"
+  | "plot_loop";
 
 export const GLOBAL_CRAFT_ENTRIES: {
   domain: GlobalCraftDomain;
@@ -53,6 +54,11 @@ export const GLOBAL_CRAFT_ENTRIES: {
     label: "伏笔技法",
     hint: "埋设/回声/回收节奏卡；同族并卡 6-10 张。CLI：/gc run fh",
   },
+  {
+    domain: "plot_loop",
+    label: "剧情循环技法",
+    hint: "循环单元/螺旋上升/噱头看点翻新的去专名循环结构卡；同族并卡 6-10 张。CLI：/gc run pl",
+  },
 ];
 
 export function isGlobalCraftDomain(s: string): s is GlobalCraftDomain {
@@ -61,4 +67,20 @@ export function isGlobalCraftDomain(s: string): s is GlobalCraftDomain {
 
 export function globalCraftLabel(domain: GlobalCraftDomain): string {
   return GLOBAL_CRAFT_ENTRIES.find((e) => e.domain === domain)?.label ?? domain;
+}
+
+const GLOBAL_CRAFT_CLI_SHORT: Record<GlobalCraftDomain, string> = {
+  paragraph_effect: "pe",
+  chapter_outline: "co",
+  worldview: "wv",
+  character_case: "cc",
+  shuangdian: "sd",
+  volume_outline: "vo",
+  writing_style: "ws",
+  foreshadowing: "fh",
+  plot_loop: "pl",
+};
+
+export function globalCraftCliShort(domain: GlobalCraftDomain): string {
+  return GLOBAL_CRAFT_CLI_SHORT[domain];
 }

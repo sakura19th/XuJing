@@ -280,6 +280,11 @@ pub(crate) async fn finish_user_input_cancel(
             params.session_meta.drive = None;
             persist_drive_runtime(params);
         }
+        UserInputPurpose::DriveGateRestartConfirm => {
+            lines.push(sys("已取消门闩重开确认。Drive 保持现状。"));
+            params.session_meta.drive = None;
+            persist_drive_runtime(params);
+        }
     }
 }
 
@@ -754,6 +759,18 @@ pub(crate) async fn apply_user_input_response(
         }
         UserInputPurpose::DriveRewriteConfirm => {
             handle_drive_rewrite_gate(
+                &resp,
+                ui_mode,
+                lines,
+                params,
+                turn,
+                tools,
+                gen_tx,
+                follow_bottom,
+            );
+        }
+        UserInputPurpose::DriveGateRestartConfirm => {
+            handle_drive_gate_restart_confirm(
                 &resp,
                 ui_mode,
                 lines,

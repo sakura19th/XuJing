@@ -24,7 +24,7 @@ pub(crate) fn do_commit(
     let is_character = params.status.agent_thread == "character";
     let is_shuangdian = params.status.agent_thread == "shuangdian";
     let mut sync_world_md = false;
-    let mut body_failed;
+    let body_failed;
     let mut msg;
     {
         let conn = params.conn.lock().map_err(|e| e.to_string())?;

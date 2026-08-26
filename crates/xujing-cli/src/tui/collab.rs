@@ -40,7 +40,6 @@ pub struct CollabMailboxItem {
 pub struct CollabSpawnContext {
     pub hub: Arc<CollabHub>,
     pub gen_tx: mpsc::UnboundedSender<GenMsg>,
-    pub project_root: PathBuf,
     pub project_id: String,
     pub instructions: String,
     pub window_tokens: u32,
@@ -691,7 +690,6 @@ pub(crate) fn build_collab_spawn_context(
     CollabSpawnContext {
         hub: params.collab_hub.clone(),
         gen_tx: gen_tx.clone(),
-        project_root: params.project_root.clone(),
         project_id: params.project_id.clone(),
         instructions: params.instructions.combined.clone(),
         window_tokens: params.window_tokens,

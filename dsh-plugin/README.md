@@ -47,7 +47,7 @@ dsh plugin --profile web add <本目录绝对路径>
 - **`gate:"auto"`**：`/goal-auto` 无人值守（xujing 内部 LLM 代确认），与旧版一致，仅作显式回退。
 
 门闩邮箱文件：`<project>/.xujing/gate.json`（卡片）与 `gate.answer.json`（答案），
-协议见 `crates/xujing-cli/src/gate_sink.rs`。单张卡超时（默认 600s）则 Goal 暂停并给出报告。
+协议见 `crates/xujing-cli/src/gate_sink.rs`。单张卡超时（默认 3600s）则 Goal 暂停并给出报告。
 
 ### Drive 写章闭环（dsh 门闩顺序）
 

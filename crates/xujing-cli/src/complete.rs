@@ -770,7 +770,7 @@ fn suggest_gc(
         let items = filter_static(
             &[
                 ("run", "提取并写入全局库"),
-                ("resume", "断点续跑（pe/co/wv/cc/sd/vo/ws/fh/all）"),
+                ("resume", "断点续跑（pe/co/wv/cc/sd/vo/ws/fh/pl/all）"),
                 ("runs", "列出全局提取记录"),
             ],
             &p,
@@ -835,8 +835,10 @@ fn suggest_gc(
                                 ("writing_style", "文风技法"),
                                 ("fh", "伏笔技法"),
                                 ("foreshadowing", "伏笔技法"),
-                                ("all", "八类全量提取"),
-                                ("全部", "八类全量提取"),
+                                ("pl", "剧情循环技法"),
+                                ("plot_loop", "剧情循环技法"),
+                                ("all", "九类全量提取"),
+                                ("全部", "九类全量提取"),
                             ],
                             &p,
                             true,
@@ -1075,6 +1077,9 @@ mod tests {
         assert!(labels.contains(&"ws"), "got {labels:?}");
         assert!(labels.contains(&"fh"), "got {labels:?}");
         assert!(labels.contains(&"foreshadowing"), "got {labels:?}");
+        assert!(labels.contains(&"pl"), "got {labels:?}");
+        assert!(labels.contains(&"plot_loop"), "got {labels:?}");
+        assert!(labels.contains(&"all"), "got {labels:?}");
     }
 
     #[test]

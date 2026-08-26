@@ -101,6 +101,9 @@ fn touch_domain_stage(preview: &mut ExtractPreviewState, stage: &str, thinking: 
 }
 
 pub(crate) fn tick_extract_thinking(lines: &mut Vec<ChatLine>, preview: &mut ExtractPreviewState) {
+    if preview.is_empty() {
+        return;
+    }
     let Some(buf) = preview.focused_mut() else {
         return;
     };
@@ -350,6 +353,9 @@ pub(crate) fn finalize_extract_preview_inner(
 ) {
     // 动效状态行不保留到终态（含 Esc 中断等 acc 为空的路径）
     lines.retain(|l| !matches!(l.kind, LineKind::Thinking));
+    if preview.is_empty() {
+        return;
+    }
     let Some(buf) = preview.focused() else {
         return;
     };

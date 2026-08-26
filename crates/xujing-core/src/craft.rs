@@ -31,6 +31,8 @@ pub enum CraftExtractKind {
     WritingStyleCase,
     /// 伏笔节奏技法（同族并卡）→ 全局库 domain=foreshadowing
     Foreshadowing,
+    /// 剧情循环技法（循环单元/螺旋上升/噱头看点翻新）→ 全局库 domain=plot_loop
+    PlotLoop,
 }
 
 impl CraftExtractKind {
@@ -51,6 +53,7 @@ impl CraftExtractKind {
             Self::VolumeOutline => "volume_outline",
             Self::WritingStyleCase => "writing_style_case",
             Self::Foreshadowing => "foreshadowing",
+            Self::PlotLoop => "plot_loop",
         }
     }
 
@@ -71,6 +74,7 @@ impl CraftExtractKind {
             Self::VolumeOutline => "卷纲技法",
             Self::WritingStyleCase => "文风技法",
             Self::Foreshadowing => "伏笔技法",
+            Self::PlotLoop => "剧情循环技法",
         }
     }
 
@@ -91,7 +95,8 @@ impl CraftExtractKind {
             | Self::ShuangdianCase
             | Self::VolumeOutline
             | Self::WritingStyleCase
-            | Self::Foreshadowing => {
+            | Self::Foreshadowing
+            | Self::PlotLoop => {
                 ""
             }
         }
@@ -109,6 +114,7 @@ impl CraftExtractKind {
                 | Self::VolumeOutline
                 | Self::WritingStyleCase
                 | Self::Foreshadowing
+                | Self::PlotLoop
         )
     }
 
@@ -124,6 +130,7 @@ impl CraftExtractKind {
                 | Self::VolumeOutline
                 | Self::WritingStyleCase
                 | Self::Foreshadowing
+                | Self::PlotLoop
         )
     }
 
@@ -144,6 +151,7 @@ impl CraftExtractKind {
             Self::VolumeOutline => "extractor_volume_outline",
             Self::WritingStyleCase => "extractor_writing_style_case",
             Self::Foreshadowing => "extractor_foreshadowing",
+            Self::PlotLoop => "extractor_plot_loop",
         }
     }
 
@@ -166,6 +174,7 @@ impl CraftExtractKind {
             "volume_outline" | "vo" | "卷纲" | "卷纲技法" => Some(Self::VolumeOutline),
             "writing_style_case" | "wsg" | "文风技法" => Some(Self::WritingStyleCase),
             "foreshadowing" | "fh" | "伏笔" | "伏笔技法" => Some(Self::Foreshadowing),
+            "plot_loop" | "pl" | "循环" | "剧情循环" | "循环技法" => Some(Self::PlotLoop),
             _ => None,
         }
     }
@@ -179,6 +188,7 @@ impl CraftExtractKind {
                 | Self::ShuangdianCase
                 | Self::VolumeOutline
                 | Self::Foreshadowing
+                | Self::PlotLoop
         )
     }
 }
@@ -420,6 +430,14 @@ assert_eq!(
             CraftExtractKind::parse("伏笔"),
             Some(CraftExtractKind::Foreshadowing)
         );
+        assert_eq!(
+            CraftExtractKind::parse("pl"),
+            Some(CraftExtractKind::PlotLoop)
+        );
+        assert_eq!(
+            CraftExtractKind::parse("剧情循环"),
+            Some(CraftExtractKind::PlotLoop)
+        );
         assert!(!CraftExtractKind::ParagraphEffect.writes_project_craft());
         assert!(CraftExtractKind::ChapterOutline.writes_global_craft());
         assert!(CraftExtractKind::Worldview.writes_global_craft());
@@ -436,6 +454,9 @@ assert_eq!(
         assert!(CraftExtractKind::Foreshadowing.writes_global_craft());
         assert!(!CraftExtractKind::Foreshadowing.writes_project_craft());
         assert!(CraftExtractKind::Foreshadowing.is_pure_technique_profile());
+        assert!(CraftExtractKind::PlotLoop.writes_global_craft());
+        assert!(!CraftExtractKind::PlotLoop.writes_project_craft());
+        assert!(CraftExtractKind::PlotLoop.is_pure_technique_profile());
         assert!(CraftExtractKind::Shuangdian.writes_project_craft());
         assert!(!CraftExtractKind::WritingStyle.writes_global_craft());
     }

@@ -34,8 +34,6 @@ pub enum CharDecision {
 
 pub struct RetroGrab {
     pub start_byte: usize,
-    #[allow(dead_code)]
-    pub grabbed: String,
 }
 
 pub enum FlushResult {
@@ -49,7 +47,6 @@ impl PasteBurst {
         PASTE_BURST_CHAR_INTERVAL + Duration::from_millis(1)
     }
 
-    #[cfg(test)]
     pub(crate) fn recommended_active_flush_delay() -> Duration {
         PASTE_BURST_ACTIVE_IDLE_TIMEOUT + Duration::from_millis(1)
     }
@@ -112,9 +109,9 @@ impl PasteBurst {
 
     pub fn flush_if_due(&mut self, now: Instant) -> FlushResult {
         let timeout = if self.is_active_internal() {
-            PASTE_BURST_ACTIVE_IDLE_TIMEOUT
+            Self::recommended_active_flush_delay()
         } else {
-            PASTE_BURST_CHAR_INTERVAL
+            Self::recommended_flush_delay()
         };
         let timed_out = self
             .last_plain_char_time
@@ -184,11 +181,8 @@ impl PasteBurst {
         let looks_pastey =
             grabbed.chars().any(char::is_whitespace) || grabbed.chars().count() >= 16;
         if looks_pastey {
-            self.begin_with_retro_grabbed(grabbed.clone(), now);
-            Some(RetroGrab {
-                start_byte,
-                grabbed,
-            })
+            self.begin_with_retro_grabbed(grabbed, now);
+            Some(RetroGrab { start_byte })
         } else {
             None
         }

@@ -401,6 +401,7 @@ fn allocate_column_widths(natural: &[usize], mins: &[usize], max_width: usize) -
     widths
 }
 
+#[cfg(test)]
 fn line_display_width(line: &Line<'_>) -> usize {
     line.spans
         .iter()

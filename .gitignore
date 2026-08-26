@@ -35,6 +35,7 @@ dsh-plugin/node_modules/
 _install_build.log
 .cursorindexingignore
 待深化项.md
+/.playwright-mcp/
 
 # OS
 Thumbs.db

@@ -904,11 +904,21 @@ pub(crate) fn maybe_continue_goal(
                     gen_tx,
                     follow_bottom,
                 ) {
-                    Ok(()) => {
+                    Ok(crate::tui::BeginDriveChapterResult::Started) => {
                         params.goal_active_item_id = Some(item_id);
                         lines.push(sys(format!(
             "Goal · Drive 闭环第{chapter_no}章（效果确认→细纲→正文→采纳）"
                         )));
+                    }
+                    Ok(crate::tui::BeginDriveChapterResult::RemountedGate { prose_gate }) => {
+                        params.goal_active_item_id = Some(item_id);
+                        let gate = if prose_gate { "正文" } else { "细纲" };
+                        lines.push(sys(format!(
+                            "Goal · Drive 第{chapter_no}章已恢复{gate}门闩"
+                        )));
+                    }
+                    Ok(crate::tui::BeginDriveChapterResult::WaitingConfirm) => {
+                        params.goal_active_item_id = Some(item_id);
                     }
                     Err(e) => lines.push(err(format!("Goal Drive 设章失败：{e}"))),
                 }

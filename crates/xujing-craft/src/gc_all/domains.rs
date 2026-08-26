@@ -1,4 +1,4 @@
-//! 八域顺序/并行执行（嵌套子目录 + 单元级续跑）。
+//! 九域顺序/并行执行（嵌套子目录 + 单元级续跑）。
 
 use super::*;
 use crate::checkpoint::{load_checkpoint, ExtractStage};
@@ -19,6 +19,7 @@ pub(super) fn domain_child_name(kind: CraftExtractKind) -> &'static str {
         CraftExtractKind::VolumeOutline => "vo",
         CraftExtractKind::WritingStyleCase => "wsg",
         CraftExtractKind::Foreshadowing => "fh",
+        CraftExtractKind::PlotLoop => "pl",
         _ => "gc",
     }
 }
@@ -38,6 +39,36 @@ fn dir_should_resume(dir: &Path, kind: CraftExtractKind) -> bool {
         Ok(Some(cp)) if cp.stage != ExtractStage::Done
     );
     incomplete || has_failed_units_for_kind(dir, kind)
+}
+
+/// 旧父账可能缺后加的域槽（例如升级前的八域 `all_`）。补齐后才能续跑并让父账收口。
+/// 子目录已存在时带上 `run_id`；已 Done 且无失败名单则直接标 Done，避免整域重跑。
+pub(super) fn ensure_domain_slots(cp: &mut GcAllCheckpoint, parent_dir: &Path) -> bool {
+    let mut changed = false;
+    for kind in GC_ALL_DOMAIN_ORDER {
+        let key = domain_key(*kind).to_string();
+        if cp.domains.contains_key(&key) {
+            continue;
+        }
+        changed = true;
+        let nested = parent_dir.join(domain_child_name(*kind));
+        let mut st = super::blank_domain_state();
+        if nested.is_dir() {
+            st.run_id = Some(domain_child_name(*kind).into());
+            let done = matches!(
+                load_checkpoint(&nested),
+                Ok(Some(c)) if c.stage == ExtractStage::Done
+            ) && !has_failed_units_for_kind(&nested, *kind);
+            if done {
+                st.status = GcAllDomainStatus::Done;
+            }
+        }
+        cp.domains.insert(key, st);
+    }
+    if changed {
+        apply_parent_stage(cp);
+    }
+    changed
 }
 
 /// 父账 Done 但仍有解析失败名单 → 仍须 resume 整单元补跑。
@@ -194,6 +225,9 @@ pub(super) async fn run_one_domain(
             CraftExtractKind::Foreshadowing => {
                 extractors.fh.resume_run(input, run_dir).await
             }
+            CraftExtractKind::PlotLoop => {
+                extractors.pl.resume_run(input, run_dir).await
+            }
             _ => extractors.pe.resume_run(input, run_dir).await,
         }
     } else {
@@ -216,6 +250,9 @@ pub(super) async fn run_one_domain(
             }
             CraftExtractKind::Foreshadowing => {
                 extractors.fh.run_full_in(input, run_dir).await
+            }
+            CraftExtractKind::PlotLoop => {
+                extractors.pl.run_full_in(input, run_dir).await
             }
             _ => extractors.pe.run_full_in(input, run_dir).await,
         }
@@ -246,20 +283,22 @@ pub(super) fn record_ok(
         .map(|d| has_failed_units_for_kind(d, kind))
         .unwrap_or(false);
     let fail_msg = "部分单元解析失败，可用 /gc resume 补跑".to_string();
-    if let Some(st) = cp.domains.get_mut(&key) {
-        // 有失败名单时勿标 Done，避免父账提前 done、挡住 resume 意图。
-        if has_fail {
-            st.status = GcAllDomainStatus::Failed;
-            st.error = Some(fail_msg.clone());
-        } else {
-            st.status = GcAllDomainStatus::Done;
-            st.error = None;
-        }
-        st.run_id = run_id.clone();
-        st.effects = effects;
-        st.variants = variants;
-        st.units = units;
+    let st = cp
+        .domains
+        .entry(key.clone())
+        .or_insert_with(super::blank_domain_state);
+    // 有失败名单时勿标 Done，避免父账提前 done、挡住 resume 意图。
+    if has_fail {
+        st.status = GcAllDomainStatus::Failed;
+        st.error = Some(fail_msg.clone());
+    } else {
+        st.status = GcAllDomainStatus::Done;
+        st.error = None;
     }
+    st.run_id = run_id.clone();
+    st.effects = effects;
+    st.variants = variants;
+    st.units = units;
     GcAllDomainResult {
         kind,
         domain: key,
@@ -280,11 +319,13 @@ pub(super) fn record_err(
     let key = domain_key(kind).to_string();
     let msg = e.to_string();
     let existing_run_id = cp.domains.get(&key).and_then(|s| s.run_id.clone());
-    if let Some(st) = cp.domains.get_mut(&key) {
-        st.status = GcAllDomainStatus::Failed;
-        st.error = Some(msg.clone());
-        // 保留 run_id，便于续跑接到同一子目录
-    }
+    let st = cp
+        .domains
+        .entry(key.clone())
+        .or_insert_with(super::blank_domain_state);
+    st.status = GcAllDomainStatus::Failed;
+    st.error = Some(msg.clone());
+    // 保留 run_id，便于续跑接到同一子目录
     GcAllDomainResult {
         kind,
         domain: key,
@@ -371,6 +412,7 @@ pub(super) fn domain_tag(kind: CraftExtractKind) -> &'static str {
         CraftExtractKind::VolumeOutline => "vo",
         CraftExtractKind::WritingStyleCase => "ws",
         CraftExtractKind::Foreshadowing => "fh",
+        CraftExtractKind::PlotLoop => "pl",
         _ => "gc",
     }
 }
@@ -407,6 +449,9 @@ pub(super) async fn run_domains(
     focus: Option<String>,
     roster: Vec<String>,
 ) -> Result<GcAllResult, EvolutionError> {
+    if ensure_domain_slots(cp, parent_dir) {
+        write_all_checkpoint(parent_dir, cp)?;
+    }
     super::chunk_run::run_domains_chunk_aligned(
         extractors, base, opts, parent_dir, cp, focus, roster,
     )

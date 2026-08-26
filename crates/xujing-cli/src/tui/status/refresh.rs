@@ -111,6 +111,8 @@ pub(crate) fn apply_resume(
     lines: &mut Vec<ChatLine>,
     turn: &mut u32,
     follow_bottom: &mut bool,
+    ui_mode: &mut UiMode,
+    gen_tx: &mpsc::UnboundedSender<GenMsg>,
 ) -> Result<(), String> {
     let (meta, events) = params
         .session_store
@@ -137,6 +139,16 @@ pub(crate) fn apply_resume(
         lines.push(event_to_line(&ev));
     }
     *follow_bottom = true;
+    if matches!(ui_mode, UiMode::Idle) {
+        let _ = crate::tui::maybe_restore_drive_gate(
+            params,
+            ui_mode,
+            lines,
+            gen_tx,
+            follow_bottom,
+            crate::tui::DriveGateRestoreHint::Interactive,
+        );
+    }
     Ok(())
 }
 

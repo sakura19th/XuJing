@@ -80,7 +80,7 @@ fn make_unit_input(
     input
 }
 
-/// 按装箱对齐执行八域：每箱并行分析（共享前缀），全书结束后再 finalize。
+/// 按装箱对齐执行九域：每箱并行分析（共享前缀），全书结束后再 finalize。
 pub(super) async fn run_domains_chunk_aligned(
     extractors: &GcAllExtractors,
     base: &EvolutionInput,

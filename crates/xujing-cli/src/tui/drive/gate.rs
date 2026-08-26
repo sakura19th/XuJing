@@ -82,6 +82,149 @@ pub(crate) fn show_drive_beats_gate(
     );
 }
 
+/// `/resume` 与无头 DSH 恢复门闩时的提示风格。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum DriveGateRestoreHint {
+    /// 交互式 /resume：不额外打 DSH 前缀行。
+    Interactive,
+    /// 无头 DSH 循环 Idle 边界。
+    DshHeadless,
+}
+
+/// drive 是否停在可重挂门闩态且章号一致。
+pub(crate) fn drive_gate_resumeable(chapter_no: i64, stage: DriveStage) -> bool {
+    matches!(
+        stage,
+        DriveStage::AuditBeats
+            | DriveStage::AuditProse
+            | DriveStage::WaitingModifyBeats
+            | DriveStage::WaitingModifyProse
+    ) && chapter_no >= 1
+}
+
+/// 手动 `/drive` 同章停在门闩态且 brief 变化时，应弹「继续门闩 / 重开闭环」确认。
+pub(crate) fn manual_drive_needs_gate_restart_confirm(
+    goal_item_id: Option<&str>,
+    existing_brief: &str,
+    new_brief: &str,
+) -> bool {
+    goal_item_id.is_none() && existing_brief.trim() != new_brief.trim()
+}
+
+/// `begin_drive_chapter` 结果：供 Goal 文案区分重挂 vs 新开。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum BeginDriveChapterResult {
+    /// 新建或重走闭环（含效果澄清起笔）。
+    Started,
+    /// 同章停在门闩态，已重挂细纲/正文卡。
+    RemountedGate { prose_gate: bool },
+    /// 等待用户确认（重写 / 门闩重开）。
+    WaitingConfirm,
+}
+
+/// 若 drive 停在等门闩态，重挂对应卡片。返回是否已挂卡。
+pub(crate) fn maybe_restore_drive_gate(
+    params: &mut RunParams,
+    ui_mode: &mut UiMode,
+    lines: &mut Vec<ChatLine>,
+    gen_tx: &mpsc::UnboundedSender<GenMsg>,
+    follow_bottom: &mut bool,
+    hint: DriveGateRestoreHint,
+) -> bool {
+    let Some((stage, audited)) = params.session_meta.drive.as_ref().map(|d| {
+        (
+            d.stage,
+            d.last_audit.contains("【审计】"),
+        )
+    }) else {
+        return false;
+    };
+    match stage {
+        DriveStage::WaitingModifyBeats => {
+            if hint == DriveGateRestoreHint::DshHeadless {
+                lines.push(sys("DSH 门闩：修改未带修改意见，重新挂细纲门闩…"));
+            }
+            show_drive_beats_gate(params, ui_mode, lines, gen_tx, follow_bottom, audited);
+            true
+        }
+        DriveStage::WaitingModifyProse => {
+            if hint == DriveGateRestoreHint::DshHeadless {
+                lines.push(sys("DSH 门闩：修改未带修改意见，重新挂正文门闩…"));
+            }
+            show_drive_prose_gate(params, ui_mode, lines, gen_tx, follow_bottom, audited);
+            true
+        }
+        DriveStage::AuditBeats => {
+            if hint == DriveGateRestoreHint::DshHeadless {
+                let tip = if audited {
+                    "DSH 门闩：恢复细纲门闩（审计完成）…"
+                } else {
+                    "DSH 门闩：恢复细纲门闩（细纲已就绪）…"
+                };
+                lines.push(sys(tip));
+            } else {
+                lines.push(sys("Drive · 已恢复细纲门闩。"));
+            }
+            show_drive_beats_gate(params, ui_mode, lines, gen_tx, follow_bottom, audited);
+            true
+        }
+        DriveStage::AuditProse => {
+            if hint == DriveGateRestoreHint::DshHeadless {
+                let tip = if audited {
+                    "DSH 门闩：恢复正文门闩（审计完成）…"
+                } else {
+                    "DSH 门闩：恢复正文门闩（正文已就绪）…"
+                };
+                lines.push(sys(tip));
+            } else {
+                lines.push(sys("Drive · 已恢复正文门闩。"));
+            }
+            show_drive_prose_gate(params, ui_mode, lines, gen_tx, follow_bottom, audited);
+            true
+        }
+        _ => false,
+    }
+}
+
+fn remount_drive_gate(
+    params: &mut RunParams,
+    goal_item_id: Option<String>,
+    ui_mode: &mut UiMode,
+    lines: &mut Vec<ChatLine>,
+    gen_tx: &mpsc::UnboundedSender<GenMsg>,
+    follow_bottom: &mut bool,
+) -> BeginDriveChapterResult {
+    params.status.agent_thread = "drive".into();
+    params.session_force_main = false;
+    persist_agent_thread(params);
+    if let Some(d) = params.session_meta.drive.as_mut() {
+        if let Some(id) = goal_item_id {
+            d.goal_item_id = Some(id);
+        }
+    }
+    persist_drive_runtime(params);
+    let audited = params
+        .session_meta
+        .drive
+        .as_ref()
+        .map(|d| d.last_audit.contains("【审计】"))
+        .unwrap_or(false);
+    let prose_gate = matches!(
+        params.session_meta.drive.as_ref().map(|d| d.stage),
+        Some(DriveStage::AuditProse) | Some(DriveStage::WaitingModifyProse)
+    );
+    match params.session_meta.drive.as_ref().map(|d| d.stage) {
+        Some(DriveStage::AuditBeats) | Some(DriveStage::WaitingModifyBeats) => {
+            show_drive_beats_gate(params, ui_mode, lines, gen_tx, follow_bottom, audited);
+        }
+        Some(DriveStage::AuditProse) | Some(DriveStage::WaitingModifyProse) => {
+            show_drive_prose_gate(params, ui_mode, lines, gen_tx, follow_bottom, audited);
+        }
+        _ => {}
+    }
+    BeginDriveChapterResult::RemountedGate { prose_gate }
+}
+
 pub(crate) fn show_drive_prose_gate(
     params: &mut RunParams,
     ui_mode: &mut UiMode,
@@ -196,8 +339,58 @@ pub(crate) fn begin_drive_chapter(
     tools: &Arc<ToolRegistry>,
     gen_tx: &mpsc::UnboundedSender<GenMsg>,
     follow_bottom: &mut bool,
-) -> Result<(), String> {
+) -> Result<BeginDriveChapterResult, String> {
     set_writing_chapter(params, chapter_no)?;
+    // resume 断点恢复：drive 运行时已存在且停在「等门闩」态（审计完成/等待修改意见），
+    // 不新建重置（会丢正文/审计状态重跑整轮），保留草稿并重挂对应门闩卡。
+    // 触发路径：/goal resume 后计划项重派 SetChapterAndDriveNudge → 本函数。
+    // 仅当章号一致才挂回；旧 drive 残留（如上一章已采纳入库但 runtime 未清）须走正常新建路径。
+    if let Some(existing) = params.session_meta.drive.as_ref() {
+        let resumeable = existing.chapter_no == chapter_no
+            && drive_gate_resumeable(chapter_no, existing.stage);
+        if resumeable {
+            if manual_drive_needs_gate_restart_confirm(
+                goal_item_id.as_deref(),
+                &existing.brief,
+                brief,
+            ) {
+                if let Some(d) = params.session_meta.drive.as_mut() {
+                    d.brief = brief.to_string();
+                }
+                persist_drive_runtime(params);
+                lines.push(sys(format!(
+                    "Drive · 第{chapter_no}章草稿停在门闩态，且写作要求已变化。请选择继续门闩或重开闭环…"
+                )));
+                enter_or_llm_gate(
+                    ui_mode,
+                    lines,
+                    params,
+                    gen_tx,
+                    follow_bottom,
+                    yes_no_request(
+                        "drive_gate_restart",
+                        "门闩重开确认",
+                        &format!("第{chapter_no}章已有细纲/正文草稿停在门闩，是否按新要求重开闭环？"),
+                        "继续门闩",
+                        "保留草稿，重挂当前细纲/正文门闩卡",
+                        "重开闭环",
+                        "清空草稿，重新走 效果确认→细纲→审计→正文→采纳",
+                    ),
+                    UserInputPurpose::DriveGateRestartConfirm,
+                );
+                return Ok(BeginDriveChapterResult::WaitingConfirm);
+            }
+            return Ok(remount_drive_gate(
+                params,
+                goal_item_id,
+                ui_mode,
+                lines,
+                gen_tx,
+                follow_bottom,
+            ));
+        }
+    }
+    params.status.agent_thread = "drive".into();
     // 幂等守卫：手动路径（无 goal_item_id）且该章已有正文 → 弹确认，防误覆盖已写章
     if goal_item_id.is_none() && chapter_has_body_in_db(params, chapter_no)? {
         let mut rt = params
@@ -231,7 +424,7 @@ pub(crate) fn begin_drive_chapter(
             ),
             UserInputPurpose::DriveRewriteConfirm,
         );
-        return Ok(());
+        return Ok(BeginDriveChapterResult::WaitingConfirm);
     }
     params.status.agent_thread = "drive".into();
     params.session_force_main = false;
@@ -249,7 +442,62 @@ pub(crate) fn begin_drive_chapter(
         gen_tx,
         follow_bottom,
     );
-    Ok(())
+    Ok(BeginDriveChapterResult::Started)
+}
+
+/// 门闩重开确认：继续门闩 → 重挂；重开 → 清草稿重走闭环。
+pub(crate) fn handle_drive_gate_restart_confirm(
+    resp: &UserInputResponse,
+    ui_mode: &mut UiMode,
+    lines: &mut Vec<ChatLine>,
+    params: &mut RunParams,
+    turn: &mut u32,
+    tools: &Arc<ToolRegistry>,
+    gen_tx: &mpsc::UnboundedSender<GenMsg>,
+    follow_bottom: &mut bool,
+) {
+    let label = resp.selected_label("drive_gate_restart").unwrap_or("");
+    let (chapter_no, brief, goal_item_id) = params
+        .session_meta
+        .drive
+        .as_ref()
+        .map(|d| (d.chapter_no, d.brief.clone(), d.goal_item_id.clone()))
+        .unwrap_or((0, String::new(), None));
+    if label.contains("重开") {
+        params.status.agent_thread = "drive".into();
+        params.session_force_main = false;
+        persist_agent_thread(params);
+        let mut rt = DriveRuntime::start(chapter_no, &brief);
+        rt.goal_item_id = goal_item_id;
+        params.session_meta.drive = Some(rt);
+        persist_drive_runtime(params);
+        launch_drive_generation(
+            params,
+            ui_mode,
+            lines,
+            turn,
+            tools,
+            gen_tx,
+            follow_bottom,
+        );
+        return;
+    }
+    if label.contains("继续") {
+        let _ = remount_drive_gate(
+            params,
+            goal_item_id,
+            ui_mode,
+            lines,
+            gen_tx,
+            follow_bottom,
+        );
+        return;
+    }
+    lines.push(sys(format!(
+        "门闩重开确认收到未识别选项「{label}」，已取消。"
+    )));
+    params.session_meta.drive = None;
+    persist_drive_runtime(params);
 }
 
 /// 该章是否已有入库正文（幂等守卫查询；doc 缺失时按 project+chapter 兜底）。
@@ -463,7 +711,37 @@ pub(crate) fn handle_drive_prose_gate(
 
 #[cfg(test)]
 mod tests {
-    use super::parse_drive_chapter_brief;
+    use super::{
+        drive_gate_resumeable, manual_drive_needs_gate_restart_confirm, parse_drive_chapter_brief,
+    };
+    use xujing_core::DriveStage;
+
+    #[test]
+    fn drive_gate_resumeable_matches_waiting_stages() {
+        assert!(drive_gate_resumeable(3, DriveStage::AuditBeats));
+        assert!(drive_gate_resumeable(3, DriveStage::WaitingModifyProse));
+        assert!(!drive_gate_resumeable(3, DriveStage::GenBeats));
+        assert!(!drive_gate_resumeable(0, DriveStage::AuditBeats));
+    }
+
+    #[test]
+    fn manual_restart_confirm_only_when_brief_changes_without_goal() {
+        assert!(!manual_drive_needs_gate_restart_confirm(
+            Some("item"),
+            "写第3章",
+            "写第3章 冲突"
+        ));
+        assert!(manual_drive_needs_gate_restart_confirm(
+            None,
+            "写第3章",
+            "写第3章 冲突"
+        ));
+        assert!(!manual_drive_needs_gate_restart_confirm(
+            None,
+            "写第3章",
+            "写第3章"
+        ));
+    }
 
     #[test]
     fn parse_write_drive_brief_with_and_without_rest() {

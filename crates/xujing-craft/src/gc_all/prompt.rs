@@ -7,7 +7,7 @@ use xujing_core::CraftExtractKind;
 use xujing_llm::ChatMessage;
 use xujing_templates::TemplateEngine;
 
-/// 组装三 message：system（八域相同）+ document user（八域相同）+ task user（仅本域）。
+/// 组装三 message：system（九域相同）+ document user（九域相同）+ task user（仅本域）。
 pub(crate) fn build_analyze_messages(
     eng: &TemplateEngine,
     kind: CraftExtractKind,
@@ -76,6 +76,7 @@ fn task_template(kind: CraftExtractKind) -> &'static str {
         CraftExtractKind::VolumeOutline => "extractor_volume_outline_task.jinja",
         CraftExtractKind::WritingStyleCase => "extractor_writing_style_task.jinja",
         CraftExtractKind::Foreshadowing => "extractor_foreshadowing_task.jinja",
+        CraftExtractKind::PlotLoop => "extractor_plot_loop_task.jinja",
         _ => "extractor_worldview_task.jinja",
     }
 }
@@ -127,6 +128,11 @@ mod tests {
         assert_ne!(pe, wv);
         assert!(pe.contains("段落效果"));
         assert!(wv.contains("世界观"));
+
+        let pl = render_task(&eng, CraftExtractKind::PlotLoop, &json!({})).unwrap();
+        assert!(pl.contains("剧情循环"));
+        assert!(pl.contains("plot_loop_signals"));
+        assert_ne!(pl, wv);
 
         let msgs = build_analyze_messages(
             &eng,

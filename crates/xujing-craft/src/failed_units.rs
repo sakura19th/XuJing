@@ -15,6 +15,7 @@ pub fn failed_units_filename(kind: CraftExtractKind) -> Option<&'static str> {
         CraftExtractKind::VolumeOutline => Some("vo_failed_units.json"),
         CraftExtractKind::WritingStyleCase => Some("wsg_failed_units.json"),
         CraftExtractKind::Foreshadowing => Some("fh_failed_units.json"),
+        CraftExtractKind::PlotLoop => Some("pl_failed_units.json"),
         _ => None,
     }
 }
@@ -197,8 +198,8 @@ mod tests {
             Some("pe_failed_units.json")
         );
         assert_eq!(
-            failed_units_filename(CraftExtractKind::WritingStyleCase),
-            Some("wsg_failed_units.json")
+            failed_units_filename(CraftExtractKind::PlotLoop),
+            Some("pl_failed_units.json")
         );
     }
 }

@@ -122,7 +122,15 @@ pub(crate) async fn handle_slash_session(
             lines.push(err("未找到会话。用 /resume 打开选择器，或 /sessions 查看。"));
             return true;
         };
-        if let Err(e) = apply_resume(params, &id, lines, turn, follow_bottom) {
+        if let Err(e) = apply_resume(
+            params,
+            &id,
+            lines,
+            turn,
+            follow_bottom,
+            ui_mode,
+            _gen_tx,
+        ) {
             lines.push(err(e));
         }
         return true;

@@ -272,6 +272,7 @@ impl InputHistory {
         Self::default()
     }
 
+    #[cfg(test)]
     pub fn is_browsing(&self) -> bool {
         self.cursor.is_some()
     }

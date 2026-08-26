@@ -551,6 +551,15 @@ mod extract_strip_tests {
         assert_eq!(domain_of(k12), CraftExtractKind::Foreshadowing);
         assert_eq!(f12, "遮天.txt");
 
+        let (k13, f13, u13, _, _, _, _) = parse_gc_run_args("pl 遮天.txt --chunk").unwrap();
+        assert_eq!(domain_of(k13), CraftExtractKind::PlotLoop);
+        assert_eq!(f13, "遮天.txt");
+        assert_eq!(u13, ExtractUnitMode::TokenChunk);
+
+        let (k14, f14, _, _, _, _, _) = parse_gc_run_args("剧情循环 遮天.txt").unwrap();
+        assert_eq!(domain_of(k14), CraftExtractKind::PlotLoop);
+        assert_eq!(f14, "遮天.txt");
+
         // 全量：默认 chunk + 默认并行；--sequential 顺序
         let (t_all, f_all, u_all, _, _, _, p_all) =
             parse_gc_run_args("all 凡人.txt --parallel").unwrap();

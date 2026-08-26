@@ -14,7 +14,7 @@ use serde::Serialize;
 use tokio::sync::mpsc;
 
 use xujing_agent::ToolRegistry;
-use xujing_core::{DriveStage, GoalStatus, SessionStore};
+use xujing_core::{GoalStatus, SessionStore};
 use xujing_db::ProjectRepo;
 
 use crate::gate_sink::{GateMode, GateSink};
@@ -135,7 +135,7 @@ pub(crate) async fn run(mut params: RunParams, req: HeadlessRequest) -> Result<H
     )
     .await;
 
-    // 安全上限：auto 60 分钟；dsh 模式卡片逐张等人决策（单卡最长 600s），放宽到 4 小时。
+    // 安全上限：auto 60 分钟；dsh 模式卡片逐张等人决策（单卡最长 GATE_TIMEOUT_SECS），放宽到 4 小时。
     let wall_secs = if matches!(req.gate, GateMode::Dsh) {
         4 * 3600
     } else {
@@ -220,37 +220,14 @@ pub(crate) async fn run(mut params: RunParams, req: HeadlessRequest) -> Result<H
         // 重新挂对应门闩卡；卡上下文已提示 DSH 须带 note 重答，不至空转到总超时。
         // 仅 dsh：auto 模式保持原行为（无人值守路径不产生 WaitingModify* 卡）。
         if gate_sink.is_some() && !gate_paused && matches!(ui_mode, UiMode::Idle) {
-            let waiting = params.session_meta.drive.as_ref().map(|d| {
-                (
-                    d.stage,
-                    d.last_audit.contains("【审计】"),
-                )
-            });
-            match waiting {
-                Some((DriveStage::WaitingModifyBeats, audited)) => {
-                    lines.push(tui::sys("DSH 门闩：修改未带修改意见，重新挂细纲门闩…"));
-                    tui::show_drive_beats_gate(
-                        &mut params,
-                        &mut ui_mode,
-                        &mut lines,
-                        &gen_tx,
-                        &mut follow_bottom,
-                        audited,
-                    );
-                }
-                Some((DriveStage::WaitingModifyProse, audited)) => {
-                    lines.push(tui::sys("DSH 门闩：修改未带修改意见，重新挂正文门闩…"));
-                    tui::show_drive_prose_gate(
-                        &mut params,
-                        &mut ui_mode,
-                        &mut lines,
-                        &gen_tx,
-                        &mut follow_bottom,
-                        audited,
-                    );
-                }
-                _ => {}
-            }
+            tui::maybe_restore_drive_gate(
+                &mut params,
+                &mut ui_mode,
+                &mut lines,
+                &gen_tx,
+                &mut follow_bottom,
+                tui::DriveGateRestoreHint::DshHeadless,
+            );
         }
 
         flush(&lines, &mut rendered);
@@ -275,7 +252,7 @@ pub(crate) async fn run(mut params: RunParams, req: HeadlessRequest) -> Result<H
             }
         }
         if tokio::time::Instant::now() >= deadline {
-            lines.push(tui::err("无头执行超时（3600s），中止。"));
+            lines.push(tui::err(format!("无头执行超时（{wall_secs}s），中止。")));
             break;
         }
         tokio::time::sleep(Duration::from_millis(25)).await;

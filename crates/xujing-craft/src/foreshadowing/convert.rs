@@ -98,32 +98,33 @@ fn merge_item_into(existing: &mut Value, incoming: &Value) {
         "release",
         "risk",
     ] {
-        if existing.get(key).is_none() || existing.get(key).map(|v| v.is_null()).unwrap_or(false) {
-            if let Some(v) = incoming.get(key) {
-                if !v.is_null() {
-                    existing[key] = v.clone();
-                }
-            }
-        } else if let Some(sub) = incoming.get(key).and_then(|v| v.as_object()) {
-            if let Some(dst) = existing.get_mut(key).and_then(|v| v.as_object_mut()) {
-                for (k, v) in sub {
-                    dst.entry(k.clone()).or_insert_with(|| v.clone());
-                }
-            }
-        }
+        merge_string_field_prefer_longer(existing, incoming, key);
     }
     for key in ["name"] {
-        if existing.get(key).is_none()
-            || existing
-                .get(key)
-                .and_then(|v| v.as_str())
-                .map(|s| s.trim().is_empty())
-                .unwrap_or(true)
-        {
-            if let Some(v) = incoming.get(key) {
-                existing[key] = v.clone();
-            }
+        merge_string_field_prefer_longer(existing, incoming, key);
+    }
+}
+
+/// 字符串字段：取更长非空（与 merge_delta「更完整者优先」对齐）。
+fn merge_string_field_prefer_longer(existing: &mut Value, incoming: &Value, key: &str) {
+    let inc = incoming
+        .get(key)
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+    let cur = existing
+        .get(key)
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+    match (cur, inc) {
+        (None, Some(i)) => {
+            existing[key] = Value::String(i.to_string());
         }
+        (Some(c), Some(i)) if i.len() > c.len() => {
+            existing[key] = Value::String(i.to_string());
+        }
+        _ => {}
     }
 }
 
@@ -132,7 +133,7 @@ pub fn inject_unit_no(delta: &mut Value, chapter_no: i64, token_chunk: bool) {
     let unit_label = if token_chunk {
         format!("装箱{chapter_no}")
     } else {
-        chapter_no.to_string()
+        format!("第{chapter_no}章")
     };
     let Some(items) = delta
         .get_mut("foreshadow_signals")
@@ -239,6 +240,8 @@ pub fn cap_delta_source_refs(delta: &Value) -> Value {
     out
 }
 
+/// 空池/merge 失败时的占位卡（生产路径不再 auto_commit，保留供测试与诊断）。
+#[allow(dead_code)]
 pub fn fallback_foreshadowing_effect(title: &str, slug: &str, deltas: &[Value]) -> GcEffectInput {
     let profile = json!({
         "family": "",

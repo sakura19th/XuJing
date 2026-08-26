@@ -28,7 +28,7 @@ pub(super) struct GlobalExtractStartBody {
     chapters: Option<String>,
     #[serde(default)]
     chunks: Option<String>,
-    /// paragraph_effect | chapter_outline | worldview | character_case | shuangdian | volume_outline | writing_style | foreshadowing | all（默认 paragraph_effect）
+    /// paragraph_effect | chapter_outline | worldview | character_case | shuangdian | volume_outline | writing_style | foreshadowing | plot_loop | all（默认 paragraph_effect）
     #[serde(default)]
     kind: Option<String>,
     /// 人物案例聚焦角色（可选）。
@@ -184,10 +184,13 @@ pub(super) async fn api_global_extract_start(
             "foreshadowing" | "fh" | "伏笔" | "伏笔技法" => {
                 (DOMAIN_FORESHADOWING, "伏笔技法")
             }
+            "plot_loop" | "pl" | "循环" | "剧情循环" | "循环技法" => {
+                (DOMAIN_PLOT_LOOP, "剧情循环技法")
+            }
             other => {
                 return Err(err_json(
                 StatusCode::BAD_REQUEST,
-                format!("不支持的 extract kind：{other}（paragraph_effect|chapter_outline|worldview|character_case|shuangdian|volume_outline|writing_style|foreshadowing|all）"),
+                format!("不支持的 extract kind：{other}（paragraph_effect|chapter_outline|worldview|character_case|shuangdian|volume_outline|writing_style|foreshadowing|plot_loop|all）"),
             ));
             }
         }
@@ -365,7 +368,8 @@ pub(super) async fn api_global_extract_start(
         let sdc = ShuangdianGcExtractor::new(provider.clone());
         let vo = VolumeOutlineExtractor::new(provider.clone());
         let wsg = WritingStyleGcExtractor::new(provider.clone());
-        let fh = ForeshadowingExtractor::new(provider);
+        let fh = ForeshadowingExtractor::new(provider.clone());
+        let pl = PlotLoopExtractor::new(provider);
         let input = EvolutionInput {
             path: Some(path_str.clone()),
             project_id,
@@ -402,6 +406,7 @@ pub(super) async fn api_global_extract_start(
             DOMAIN_VOLUME_OUTLINE => vo.run_full(input).await,
             DOMAIN_WRITING_STYLE => wsg.run_full(input).await,
             DOMAIN_FORESHADOWING => fh.run_full(input).await,
+            DOMAIN_PLOT_LOOP => pl.run_full(input).await,
             _ => pe.run_full(input).await,
         };
 

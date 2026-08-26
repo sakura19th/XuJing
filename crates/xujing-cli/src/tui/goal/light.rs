@@ -402,7 +402,7 @@ fn extract_audit_red_checklist(report: &str) -> Option<String> {
 pub(crate) fn audit_excerpt_for_fix(report: &str) -> String {
     let budget = 4000usize;
     let mut out = String::new();
-    let mut push = |out: &mut String, text: &str| {
+    let push = |out: &mut String, text: &str| {
         let remain = budget.saturating_sub(out.chars().count());
         if remain == 0 {
             return;

@@ -36,6 +36,7 @@ pub(crate) fn start_global_domain_extract(
         CraftExtractKind::VolumeOutline => xujing_db::DOMAIN_VOLUME_OUTLINE,
         CraftExtractKind::WritingStyleCase => xujing_db::DOMAIN_WRITING_STYLE,
         CraftExtractKind::Foreshadowing => xujing_db::DOMAIN_FORESHADOWING,
+        CraftExtractKind::PlotLoop => xujing_db::DOMAIN_PLOT_LOOP,
         _ => xujing_db::DOMAIN_PARAGRAPH_EFFECT,
     };
     let catalog = match open_global_crafts_db() {
@@ -79,6 +80,7 @@ pub(crate) fn start_global_domain_extract(
     let vo = params.volume_outline_extractor.clone();
     let wsg = params.writing_style_gc_extractor.clone();
     let fh = params.foreshadowing_extractor.clone();
+    let pl = params.plot_loop_extractor.clone();
 
     tokio::spawn(async move {
         let forward = tokio::spawn(async move {
@@ -131,6 +133,9 @@ pub(crate) fn start_global_domain_extract(
             }
             CraftExtractKind::Foreshadowing => {
                 fh.run_full(input).await.map_err(|e| e.to_string())
+            }
+            CraftExtractKind::PlotLoop => {
+                pl.run_full(input).await.map_err(|e| e.to_string())
             }
             _ => pe.run_full(input).await.map_err(|e| e.to_string()),
         };
@@ -223,6 +228,7 @@ pub(crate) fn parse_gc_kind(s: &str) -> Option<CraftExtractKind> {
             Some(CraftExtractKind::WritingStyleCase)
         }
         "fh" | "foreshadowing" | "伏笔" | "伏笔技法" => Some(CraftExtractKind::Foreshadowing),
+        "pl" | "plot_loop" | "循环" | "剧情循环" | "循环技法" => Some(CraftExtractKind::PlotLoop),
         other => CraftExtractKind::parse(other),
     }
 }
@@ -353,7 +359,7 @@ pub(crate) fn parse_gc_run_args(
         let kind = parse_gc_kind(first).unwrap();
         if !kind.writes_global_craft() {
             return Err(format!(
-                "「{}」是项目技法，请用 /extract run；/gc 仅支持 pe|co|wv|cc|sd|vo|ws|fh|all",
+                "「{}」是项目技法，请用 /extract run；/gc 仅支持 pe|co|wv|cc|sd|vo|ws|fh|pl|all",
                 kind.label()
             ));
         }

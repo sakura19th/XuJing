@@ -18,6 +18,7 @@ pub const DOMAIN_SHUANGDIAN: &str = "shuangdian";
 pub const DOMAIN_VOLUME_OUTLINE: &str = "volume_outline";
 pub const DOMAIN_WRITING_STYLE: &str = "writing_style";
 pub const DOMAIN_FORESHADOWING: &str = "foreshadowing";
+pub const DOMAIN_PLOT_LOOP: &str = "plot_loop";
 
 /// 提取合并阶段注入的「已有目录」全量上限；覆盖整库而非仅最近一批。
 pub const GLOBAL_CATALOG_FULL_LIMIT: usize = 5000;
@@ -32,6 +33,7 @@ pub const KNOWN_GLOBAL_CRAFT_DOMAINS: &[&str] = &[
     DOMAIN_VOLUME_OUTLINE,
     DOMAIN_WRITING_STYLE,
     DOMAIN_FORESHADOWING,
+    DOMAIN_PLOT_LOOP,
 ];
 
 pub fn is_known_global_craft_domain(domain: &str) -> bool {
@@ -436,16 +438,22 @@ pub(super) fn merge_cc_notes(existing_profile: &str, new_profile: &str) -> Strin
         return new_profile.to_string();
     };
     let split_notes = |v: &Value| -> Vec<String> {
-        v.get("notes")
-            .and_then(|n| n.as_str())
-            .map(|s| {
-                s.lines()
-                    .map(|line| line.trim())
-                    .filter(|line| !line.is_empty())
-                    .map(|line| line.to_string())
-                    .collect()
-            })
-            .unwrap_or_default()
+        match v.get("notes") {
+            Some(Value::String(s)) => s
+                .lines()
+                .map(|line| line.trim())
+                .filter(|line| !line.is_empty())
+                .map(|line| line.to_string())
+                .collect(),
+            Some(Value::Array(a)) => a
+                .iter()
+                .filter_map(|x| x.as_str())
+                .map(|line| line.trim())
+                .filter(|line| !line.is_empty())
+                .map(|line| line.to_string())
+                .collect(),
+            _ => Vec::new(),
+        }
     };
     let existing_lines = split_notes(&existing_value);
     let new_lines = split_notes(&new_value);
@@ -721,6 +729,7 @@ mod tests {
         assert!(is_known_global_craft_domain(DOMAIN_VOLUME_OUTLINE));
         assert!(is_known_global_craft_domain(DOMAIN_WRITING_STYLE));
         assert!(is_known_global_craft_domain(DOMAIN_FORESHADOWING));
+        assert!(is_known_global_craft_domain(DOMAIN_PLOT_LOOP));
         assert!(!is_known_global_craft_domain("nope"));
         let dir = tempdir().unwrap();
         let path = dir.path().join("g.db");
@@ -842,6 +851,17 @@ mod tests {
             merged2["notes"].as_str().unwrap(),
             "来源：《A》\n来源：《C》\n来源：《D》"
         );
+
+        // 数组 notes（merge 模板偶发）按元素去重并集后收成字符串
+        let existing_arr = json!({ "notes": ["来源：《A》", "公共行"] }).to_string();
+        let new_arr = json!({ "notes": ["公共行", "来源：《B》"], "other": "n" }).to_string();
+        let merged3: Value =
+            serde_json::from_str(&merge_cc_notes(&existing_arr, &new_arr)).unwrap();
+        assert_eq!(
+            merged3["notes"].as_str().unwrap(),
+            "来源：《A》\n公共行\n来源：《B》"
+        );
+        assert_eq!(merged3["other"].as_str().unwrap(), "n");
     }
 
     #[test]
@@ -969,6 +989,54 @@ mod tests {
         assert!(notes.contains("来源：《B》"));
         assert_eq!(notes.matches("公共：先抑后扬").count(), 1);
         assert_eq!(profile["type"].as_str().unwrap(), "打脸");
+    }
+
+    #[test]
+    fn plot_loop_commit_accumulates_notes_across_books() {
+        let dir = tempdir().unwrap();
+        let path = dir.path().join("pl.db");
+        let conn = open_global_crafts_db_at(&path).unwrap();
+        let repo = GlobalCraftsRepo::new(&conn);
+        let make_pending = |notes: &str| PendingGlobalEffectsUpdate {
+            source_path: "extractor/a.txt".into(),
+            source_title: "a".into(),
+            effects: vec![GcEffectInput {
+                name: "螺旋升级·境界抬升循环".into(),
+                slug: "spiral-realm-loop".into(),
+                when_to_use: "长篇升级流".into(),
+                prompt_block: "按剧情循环卡提示写作".into(),
+                domain: DOMAIN_PLOT_LOOP.into(),
+                profile_json: json!({
+                    "family": "螺旋上升",
+                    "loop_cell": "抛噱头→受挫→寻路→突破",
+                    "notes": notes,
+                })
+                .to_string(),
+                variants: vec![],
+            }],
+            paragraphs: vec![],
+            run_checkpoint_path: String::new(),
+            committed: false,
+        };
+
+        repo.commit_pending(&make_pending("来源：《遮天》\n公共：每轮兑现换档"))
+            .unwrap();
+        repo.commit_pending(&make_pending("公共：每轮兑现换档\n来源：《凡人修仙传》"))
+            .unwrap();
+
+        let hit = repo
+            .get_effects_by_names(
+                DOMAIN_PLOT_LOOP,
+                &["螺旋升级·境界抬升循环".into()],
+            )
+            .unwrap();
+        assert_eq!(hit.len(), 1);
+        let profile: Value = serde_json::from_str(&hit[0].effect.profile_json).unwrap();
+        let notes = profile["notes"].as_str().unwrap();
+        assert!(notes.contains("来源：《遮天》"));
+        assert!(notes.contains("来源：《凡人修仙传》"));
+        assert_eq!(notes.matches("公共：每轮兑现换档").count(), 1);
+        assert_eq!(profile["family"].as_str().unwrap(), "螺旋上升");
     }
 
     #[test]

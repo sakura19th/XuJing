@@ -282,17 +282,6 @@ pub(crate) fn try_split_craft_check_streaming_at(lines: &mut Vec<ChatLine>, idx:
     }
 }
 
-/// 流式：末尾 Narrative 已含完整【技法结束】时拆成 CraftCheck + Narrative。
-pub(crate) fn try_split_craft_check_streaming(lines: &mut Vec<ChatLine>) {
-    let Some(idx) = lines
-        .iter()
-        .rposition(|l| matches!(l.kind, LineKind::Narrative))
-    else {
-        return;
-    };
-    try_split_craft_check_streaming_at(lines, idx);
-}
-
 /// Done 定稿：去掉本轮流式末尾的 Narrative/CraftCheck，再按定稿文本拆分写入。
 pub(crate) fn finalize_narrative_with_craft_split(lines: &mut Vec<ChatLine>, narrative: &str) {
     while matches!(

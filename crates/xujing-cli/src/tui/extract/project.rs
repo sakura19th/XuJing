@@ -436,7 +436,8 @@ pub(crate) fn outline_extractor_for(params: &RunParams, kind: CraftExtractKind) 
         | CraftExtractKind::ShuangdianCase
         | CraftExtractKind::VolumeOutline
         | CraftExtractKind::WritingStyleCase
-        | CraftExtractKind::Foreshadowing => {
+        | CraftExtractKind::Foreshadowing
+        | CraftExtractKind::PlotLoop => {
             unreachable!("writing_style/custom/global crafts 不应调用 outline_extractor_for")
         }
     }

@@ -96,13 +96,15 @@ impl<'a> GlobalCraftsRepo<'a> {
             } else {
                 normalize_effect_slug(&eff.slug)
             };
-            // character_case / shuangdian / foreshadowing 类型共享卡：同一 (domain, slug) 再次提交时，把库内既有卡的
-            // profile_json.notes 与本次 notes 做按行去重并集（上游在 notes 里写入稳定的
-            // `来源：《书名》` 行），跨书提交只累积来源、不整卡覆盖；其它 domain 保持原覆盖语义。
+            // character_case / shuangdian / foreshadowing / plot_loop 类型共享卡：同一 (domain, slug)
+            // 再次提交时，把库内既有卡的 profile_json.notes 与本次 notes 做按行去重并集（上游在
+            // notes 里写入稳定的 `来源：《书名》` 行），跨书提交只累积来源、不整卡覆盖；其它
+            // domain 保持原覆盖语义。
             let mut profile_json = eff.profile_json.trim().to_string();
             if domain == DOMAIN_CHARACTER_CASE
                 || domain == DOMAIN_SHUANGDIAN
                 || domain == DOMAIN_FORESHADOWING
+                || domain == DOMAIN_PLOT_LOOP
             {
                 if let Some(existing_profile) = self.get_effect_profile_by_slug(domain, &slug)? {
                     profile_json = merge_cc_notes(&existing_profile, &profile_json);

@@ -268,7 +268,16 @@ pub fn list_extractor_runs(project_root: &Path) -> Result<Vec<ExtractRunInfo>, E
         if id.is_empty() {
             continue;
         }
-        let stage = infer_stage(&p);
+        let mut stage = infer_stage(&p);
+        // 旧八域 `all_` 完成账的 generic checkpoint 仍是 Done，但缺 plot_loop 槽。
+        // 列表/无参 resume 必须以补槽后的父账为准，否则会漏掉补跑。
+        if id.starts_with("all_") {
+            if let Some(cp) = crate::load_all_checkpoint(&p) {
+                if !crate::all_checkpoint_is_complete(&cp) && stage == ExtractStage::Done {
+                    stage = ExtractStage::Analyzing;
+                }
+            }
+        }
         let checkpoint = load_checkpoint(&p)?;
         let source_path = checkpoint
             .as_ref()

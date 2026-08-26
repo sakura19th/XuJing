@@ -1,4 +1,4 @@
-//! 全局段效 Web 提取 job（进程内 + 可选落盘 pending）。
+//! 全局段效 Web 提取 job（进程内；确认 API 可从落盘旁路恢复）。
 
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -100,18 +100,6 @@ impl GlobalExtractStore {
 
 pub fn jobs_dir(xujing_dir: &Path) -> PathBuf {
     xujing_dir.join("global_extract_jobs")
-}
-
-pub fn persist_pending(
-    xujing_dir: &Path,
-    job_id: &str,
-    pending: &PendingGlobalEffectsUpdate,
-) -> Result<(), String> {
-    let dir = jobs_dir(xujing_dir);
-    fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    let path = dir.join(format!("{job_id}.json"));
-    let body = serde_json::to_string_pretty(pending).map_err(|e| e.to_string())?;
-    fs::write(path, body).map_err(|e| e.to_string())
 }
 
 pub fn load_pending(

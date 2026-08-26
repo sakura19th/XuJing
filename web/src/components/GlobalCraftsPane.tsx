@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { api } from "../api/client";
 import {
+  globalCraftCliShort,
   globalCraftLabel,
   type GlobalCraftDomain,
 } from "../globalCraftDomains";
@@ -491,7 +492,7 @@ export function GlobalCraftsPane({ domain, selectedId, onSelect }: Props) {
           <button
             type="button"
             disabled={job?.status === "running"}
-            title="八类默认并行全量提取；默认按 token 装箱；先点名主角+4；各域全书同款切窗"
+            title="九类默认并行全量提取；默认按 token 装箱；先点名主角+4；各域全书同款切窗"
             onClick={() => startExtract("all", extractParallel)}
           >
             提取全部
@@ -626,7 +627,7 @@ export function GlobalCraftsPane({ domain, selectedId, onSelect }: Props) {
             ))}
             {list.length === 0 && (
               <li className="muted">
-                {`暂无效果卡。上方选书提取，或 CLI：/gc run ${domain === "paragraph_effect" ? "pe" : domain === "chapter_outline" ? "co" : domain === "character_case" ? "cc" : domain === "shuangdian" ? "sd" : domain === "volume_outline" ? "vo" : domain === "writing_style" ? "ws" : domain === "foreshadowing" ? "fh" : "wv"} …`}
+                {`暂无效果卡。上方选书提取，或 CLI：/gc run ${globalCraftCliShort(domain)} …`}
 
               </li>
             )}
@@ -677,7 +678,8 @@ export function GlobalCraftsPane({ domain, selectedId, onSelect }: Props) {
                     domain === "shuangdian" ||
                     domain === "volume_outline" ||
                     domain === "writing_style" ||
-                    domain === "foreshadowing") &&
+                    domain === "foreshadowing" ||
+                    domain === "plot_loop") &&
                     detail.profile_json && (
                       <details open>
                         <summary>
@@ -691,6 +693,8 @@ export function GlobalCraftsPane({ domain, selectedId, onSelect }: Props) {
                                   ? "文风九维（profile_json）"
                                   : domain === "foreshadowing"
                                     ? "伏笔节奏卡（profile_json）"
+                                    : domain === "plot_loop"
+                                      ? "循环结构卡（profile_json）"
                                 : "结构化设定（profile_json）"}
                         </summary>
                         <pre className="prompt-block">

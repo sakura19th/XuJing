@@ -310,7 +310,7 @@ pub(crate) fn start_gc_resume(
         match latest_incomplete_run_where(&params.project_root, is_global_extract_run) {
             Ok(Some(p)) => p,
             Ok(None) => {
-                lines.push(err("没有可续跑的全局技法提取记录（pe/co/wv/cc/sd/vo/ws/fh/all 均为 done 或为空）。用 /gc runs 查看。"));
+                lines.push(err("没有可续跑的全局技法提取记录（pe/co/wv/cc/sd/vo/ws/fh/pl/all 均为 done 或为空）。用 /gc runs 查看。"));
                 return;
             }
             Err(e) => {
@@ -396,6 +396,7 @@ pub(crate) fn start_global_kind_resume(
         CraftExtractKind::VolumeOutline => xujing_db::DOMAIN_VOLUME_OUTLINE,
         CraftExtractKind::WritingStyleCase => xujing_db::DOMAIN_WRITING_STYLE,
         CraftExtractKind::Foreshadowing => xujing_db::DOMAIN_FORESHADOWING,
+        CraftExtractKind::PlotLoop => xujing_db::DOMAIN_PLOT_LOOP,
         _ => xujing_db::DOMAIN_PARAGRAPH_EFFECT,
     };
     let cancel = Arc::new(AtomicBool::new(false));
@@ -423,6 +424,7 @@ pub(crate) fn start_global_kind_resume(
     let vo = params.volume_outline_extractor.clone();
     let wsg = params.writing_style_gc_extractor.clone();
     let fh = params.foreshadowing_extractor.clone();
+    let pl = params.plot_loop_extractor.clone();
 
     let catalog = match open_global_crafts_db() {
         Ok(conn) => {
@@ -498,6 +500,9 @@ pub(crate) fn start_global_kind_resume(
             }
             CraftExtractKind::Foreshadowing => {
                 fh.resume_run(input, run_dir).await.map_err(|e| e.to_string())
+            }
+            CraftExtractKind::PlotLoop => {
+                pl.resume_run(input, run_dir).await.map_err(|e| e.to_string())
             }
             _ => pe.resume_run(input, run_dir).await.map_err(|e| e.to_string()),
         };

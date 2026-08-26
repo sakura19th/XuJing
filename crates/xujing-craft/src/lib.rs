@@ -17,6 +17,7 @@ mod reverse;
 mod shuangdian_case;
 mod strategy;
 mod foreshadowing;
+mod plot_loop;
 mod volume_outline;
 mod worldview;
 mod writing_style;
@@ -67,10 +68,11 @@ pub use strategy::{
     EvolutionInput, EvolutionStrategy, ExtractProgress, ExtractUnitMode, NoopEvolution, StageLlm,
 };
 pub use foreshadowing::ForeshadowingExtractor;
+pub use plot_loop::PlotLoopExtractor;
 pub use gc_all::{
-    load_all_checkpoint, resume_global_all, run_global_all, CharacterRoster, GcAllCheckpoint,
-    GcAllDomainResult, GcAllDomainStatus, GcAllExtractors, GcAllOpts, GcAllResult,
-    GC_ALL_DOMAIN_ORDER,
+    all_checkpoint_is_complete, load_all_checkpoint, resume_global_all, run_global_all,
+    CharacterRoster, GcAllCheckpoint, GcAllDomainResult, GcAllDomainStatus, GcAllExtractors,
+    GcAllOpts, GcAllResult, GC_ALL_DOMAIN_ORDER,
 };
 pub use volume_outline::VolumeOutlineExtractor;
 pub use worldview::{worldview_effect_from_pool, WorldviewExtractor};

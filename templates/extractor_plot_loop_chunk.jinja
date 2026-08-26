@@ -1,0 +1,9 @@
+{% include "extractor_plot_loop_task.jinja" %}
+
+{% if window_total > 1 %}
+本窗：{{ window_index }} / {{ window_total }}
+{% endif %}
+{% if chapter_no %}章号提示：{{ chapter_no }}
+{% endif %}
+【正文】
+{{ chapter_text }}

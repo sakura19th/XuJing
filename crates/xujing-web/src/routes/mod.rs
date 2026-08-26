@@ -30,16 +30,17 @@ use xujing_craft::{
     default_templates_engine, has_fallback_degraded, list_extractor_novels, propose_effects_merge,
     run_global_all, ChapterOutlineExtractor, CharacterCaseExtractor, EvolutionInput,
     ExtractProgress, ExtractSlice, ForeshadowingExtractor, GcAllExtractors, GcAllOpts,
-    ParagraphEffectExtractor, ShuangdianGcExtractor, StageLlm, VolumeOutlineExtractor,
-    WorldviewExtractor, WritingStyleGcExtractor,
+    ParagraphEffectExtractor, PlotLoopExtractor, ShuangdianGcExtractor, StageLlm,
+    VolumeOutlineExtractor, WorldviewExtractor, WritingStyleGcExtractor,
 };
 use xujing_db::{
     delete_row, display_chapter_heading, editable_columns, get_row_as_json, insert_row,
     is_editable_table, list_user_tables, open_global_crafts_db, query_table_page,
     table_row_key_column, update_row, CraftsBundle, GcEffectPatch, GcMergePatch, GcVariantInput,
     GcVariantPatch, GlobalCraftsRepo, ProjectRepo, DOMAIN_CHAPTER_OUTLINE, DOMAIN_CHARACTER_CASE,
-    DOMAIN_FORESHADOWING, DOMAIN_PARAGRAPH_EFFECT, DOMAIN_SHUANGDIAN, DOMAIN_VOLUME_OUTLINE,
-    DOMAIN_WORLDVIEW, DOMAIN_WRITING_STYLE, EDITABLE_TABLES, GLOBAL_CATALOG_FULL_LIMIT,
+    DOMAIN_FORESHADOWING, DOMAIN_PARAGRAPH_EFFECT, DOMAIN_PLOT_LOOP, DOMAIN_SHUANGDIAN,
+    DOMAIN_VOLUME_OUTLINE, DOMAIN_WORLDVIEW, DOMAIN_WRITING_STYLE, EDITABLE_TABLES,
+    GLOBAL_CATALOG_FULL_LIMIT,
 };
 use xujing_llm::{
     build_llm_provider, fallback_audit_system, fallback_generate_system, run_compare,

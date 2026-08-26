@@ -715,6 +715,21 @@ pub(crate) fn parse_effects_merge(raw: &str, default_domain: &str) -> Vec<GcEffe
     parse_effects_value(&v, default_domain)
 }
 
+/// variant `source_refs`：兼容字符串或字符串数组（逗号连接）。
+pub(crate) fn parse_variant_source_refs(vv: &Value) -> String {
+    match vv.get("source_refs") {
+        Some(Value::String(s)) => s.trim().to_string(),
+        Some(Value::Array(a)) => a
+            .iter()
+            .filter_map(|x| x.as_str())
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .collect::<Vec<_>>()
+            .join(","),
+        _ => String::new(),
+    }
+}
+
 /// 从已解析的 `{"effects":[...]}` JSON 值中提取 effect 卡列表；供合并输出与分批合并复用。
 pub(crate) fn parse_effects_value(v: &Value, default_domain: &str) -> Vec<GcEffectInput> {
     let arr = v
@@ -774,11 +789,7 @@ pub(crate) fn parse_effects_value(v: &Value, default_domain: &str) -> Vec<GcEffe
                             .and_then(|x| x.as_str())
                             .unwrap_or("")
                             .to_string(),
-                        source_refs: vv
-                            .get("source_refs")
-                            .and_then(|x| x.as_str())
-                            .unwrap_or("")
-                            .to_string(),
+                        source_refs: parse_variant_source_refs(vv),
                     })
                     .collect()
             })
@@ -1014,6 +1025,41 @@ pub(crate) fn default_templates_dir() -> Option<PathBuf> {
         .map(|c| c.join("templates"))
         .filter(|p| p.is_dir())
         .or_else(xujing_assets::templates_dir)
+}
+
+#[cfg(test)]
+mod parse_effects_tests {
+    use super::{parse_effects_value, parse_variant_source_refs};
+    use serde_json::json;
+
+    #[test]
+    fn parse_variant_source_refs_accepts_string_or_array() {
+        assert_eq!(
+            parse_variant_source_refs(&json!({"source_refs": "第12章,第15章"})),
+            "第12章,第15章"
+        );
+        assert_eq!(
+            parse_variant_source_refs(&json!({"source_refs": ["第12章", "第15章"]})),
+            "第12章,第15章"
+        );
+    }
+
+    #[test]
+    fn parse_effects_value_reads_array_source_refs() {
+        let v = json!({
+            "effects": [{
+                "name": "测试卡",
+                "domain": "plot_loop",
+                "variants": [{
+                    "label": "v1",
+                    "source_refs": ["第3章", "第5章"]
+                }]
+            }]
+        });
+        let effects = parse_effects_value(&v, "plot_loop");
+        assert_eq!(effects.len(), 1);
+        assert_eq!(effects[0].variants[0].source_refs, "第3章,第5章");
+    }
 }
 
 fn write_co_checkpoint(

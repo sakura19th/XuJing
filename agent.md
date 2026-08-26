@@ -18,7 +18,7 @@
 
 - 产品：CLI 优先的 AI 交互式小说引擎。
 - 世界状态 **SSOT** = 项目 `world.db`（`.xujing/world.db`）。
-- **全局技法库** = 本机 `~/.xujing/global_crafts.db`（跨项目；不进 world.db）：`paragraph_effect` / `chapter_outline` / `worldview` / `character_case` / `shuangdian` / `volume_outline` / `writing_style` / `foreshadowing`。
+- **全局技法库** = 本机 `~/.xujing/global_crafts.db`（跨项目；不进 world.db）：`paragraph_effect` / `chapter_outline` / `worldview` / `character_case` / `shuangdian` / `volume_outline` / `writing_style` / `foreshadowing` / `plot_loop`。
 - Web：浏览 + **空闲时**白名单表编辑；CLI 持锁时只读。全局技法库可独立浏览/编辑/提取（不依赖 ProjectLock）。
 - 「叙事技法（Craft）」≠ Codex Skills；勿混名。
 
@@ -78,9 +78,9 @@
 | Agent | 点名 domain |
 |-------|-------------|
 | worldbuild | `worldview` |
-| outline | `chapter_outline` / `worldview` / `shuangdian` / `volume_outline` / `foreshadowing` |
+| outline | `chapter_outline` / `worldview` / `shuangdian` / `volume_outline` / `foreshadowing` / `plot_loop` |
 | body | `paragraph_effect` / `chapter_outline` / `character_case` / `shuangdian` / `writing_style`（`foreshadowing` 按需） |
-| drive | **仅细纲 gen**：`paragraph_effect` / `chapter_outline` / `character_case` / `shuangdian` / `foreshadowing`（`worldview` 按需）；**不**消费全局 `writing_style`（靠 style_reference）；正文/改稿/澄清禁选型 |
+| drive | **仅细纲 gen**：`paragraph_effect` / `chapter_outline` / `character_case` / `shuangdian` / `foreshadowing` / `plot_loop`（`worldview` 按需）；**不**消费全局 `writing_style`（靠 style_reference）；正文/改稿/澄清禁选型 |
 | character | `character_case`（`worldview` 按需） |
 | shuangdian | `shuangdian`；S2 加 `volume_outline` |
 | polish | 重排时 `paragraph_effect`（可辅 `chapter_outline`/`character_case`/`writing_style`） |
@@ -111,23 +111,24 @@
 | | `/extract` | `/gc` / `/global-crafts` |
 |--|------------|--------------------------|
 | 写哪 | 项目 `world.db`（crafts_* / reverse_*） | 本机 `global_crafts.db` |
-| kind / domain | `writing_style`（默认）、`outline_master`/`vc`/`beats`、`character`、`shuangdian`、`custom` | `pe`/`co`/`wv`/`cc`/`sd`/`vo`/`ws`/`fh`/`all` |
-| 拒绝 | pe/co/wv/cc/sd/vo/fh → 请改 `/gc`；`ws` 仍是项目文风 | — |
+| kind / domain | `writing_style`（默认）、`outline_master`/`vc`/`beats`、`character`、`shuangdian`、`custom` | `pe`/`co`/`wv`/`cc`/`sd`/`vo`/`ws`/`fh`/`pl`/`all` |
+| 拒绝 | pe/co/wv/cc/sd/vo/fh/pl → 请改 `/gc`；`ws` 仍是项目文风 | — |
 | reverse | 人手；既有 kind → `reverse_runs`/`reverse_payloads`（只读蓝本）；`custom` → `reverse_custom`；**不**写世界表 | — |
 | resume | 无参只选**项目**最新未完成；全局 run 自动分流 `/gc` | 无参只选**全局**最新未完成 |
 | 消费 | `craft_lookup` / 归属槽注入 | `global_crafts_list` / `global_crafts_get` |
 
 切分：`--chapters` / `--chunks`（范围 N 或 A-B）；`/gc` 另有 `--chapter`/`--chunk` 互斥；`[extractor].window_tokens`（0=不切窗）；`[extractor].max_parallel`（默认 4，`/gc run all` 同箱并行域数上限）。`[extractor].dir` 须为项目内相对路径。UTF-8 失败回退 GBK。细则：`xujing-craft` + `templates/extractor_*`。**文风 `style_path`**：五选一主型（修辞密集/克制留白/节奏驱动/中国网文/混合）；`混合型` 仅无主型时用；合并后非法或全「混合」时按分段众数与 one_liner 回退纠正。
 
-`/gc run all`：八类 pe→co→wv→cc→sd→vo→ws→fh；默认 chunk、点名主角+4、强制不切窗、按箱对齐并行（`--sequential` 串行）；父 run 前缀 `all_`；失败保留 `run_id`；`/gc resume` 对未完成域走 `resume_run`，禁止整域 `run_full` 开新目录。单窗 LLM 失败记 `*_failed_units.json`。`wv|cc` 全书 merge 失败用累积 pool 确定性入库（不写空壳卡）。
+`/gc run all`：九类 pe→co→wv→cc→sd→vo→ws→fh→pl；默认 chunk、点名主角+4、强制不切窗、按箱对齐并行（`--sequential` 串行）；父 run 前缀 `all_`；失败保留 `run_id`；`/gc resume` 对未完成域走 `resume_run`，禁止整域 `run_full` 开新目录。旧八域 `all_` 完成账在列表/无参 resume 视为未完成（stage 显示 `incomplete`），续跑会补 `plot_loop` 槽并收口。单窗 LLM 失败记 `*_failed_units.json`。`wv|cc` 全书 merge 失败用累积 pool 确定性入库（不写空壳卡）；`fh|pl` 全书零信号跳过入库（不写空壳卡）。
 
 ### 写作与技法优先级
 
 1. 项目根 `style_reference.txt`（硬加载·最高）
 2. 项目 `reference/` 参考文档（世界观/设定/时间线等，支持 txt/md/html；仅注入目录清单，**按需 `reference_read` 读全文**；涉设定核对时硬约束，不凭空猜测）
-3. 全局技法八类（生成侧优先 list→get 选型；本章首次 list **禁 `q`**、`limit=200`；get 单次可点名 1～8 张卡，选 **1 张主卡**定主 structure + 1~3 张辅卡取局部手法组合，禁机械拼装多套 structure；返回含各卡 `profile_json` 结构化参考，仅作结构/节奏参考，禁止照搬专名或原文）
+3. 全局技法九类（生成侧优先 list→get 选型；本章首次 list **禁 `q`**、`limit=200`；get 单次可点名 1～8 张卡，选 **1 张主卡**定主 structure + 1~3 张辅卡取局部手法组合，禁机械拼装多套 structure；返回含各卡 `profile_json` 结构化参考，仅作结构/节奏参考，禁止照搬专名或原文）
    - **文风**：`style_reference.txt` > 全局 `writing_style` > 项目 `crafts_writing_styles`；body 自由写强制 list/get 主文风卡；**Drive 不消费全局 writing_style 卡**（靠 style_reference 注入），正文仍禁技法选型
    - **伏笔**：全局 `foreshadowing` 为可换皮节奏卡；outline 起草 `foreshadow_json` 前与 Drive 细纲强制；不落地项目 `/extract`
+   - **剧情循环**：全局 `plot_loop` 为可换皮循环结构卡；outline 起草卷/章纲前与 Drive 细纲按需；不落地项目 `/extract`
 4. 项目 `crafts_*`（辅助）
 5. 内置中国网文默认（`config/default_cn_web_novel_style.txt`）
 
@@ -168,7 +169,7 @@
 /style-sample [期望|gen|save] /craft /usage /scene /character /model /history /save
 ```
 
-- `/resume`：恢复 transcript + agent_thread + goal runtime；**不覆盖 world.db**（库回退用 `/rewind`）。
+- `/resume`：恢复 transcript + agent_thread + goal runtime；**不覆盖 world.db**（库回退用 `/rewind`）。若 drive 停在细纲/正文门闩态，resume 后自动重挂对应门闩卡（不自动续跑 Goal LLM）。
 - Tab 补全来自 `CommandRegistry`（禁 TUI 硬编码指令名列表）。
 - 确认 UI：统一可点击问答卡片（非打字 Yes/No）。
 
@@ -214,7 +215,7 @@ Web API 权威：[`crates/xujing-web/src/routes/`](crates/xujing-web/src/routes/
 
 | 簇 | 代表（约行） |
 |----|----------------|
-| craft 同构提取 | `paragraph_effect/`（已拆 tests）、`volume_outline`、`worldview`/`character_case`/`shuangdian`/`foreshadowing`/`reverse` |
+| craft 同构提取 | `paragraph_effect/`（已拆 tests）、`volume_outline`、`worldview`/`character_case`/`shuangdian`/`foreshadowing`/`plot_loop`/`reverse` |
 | db | `repo/mod`、`migrate`、`body_repo`/`maintain_repo`/`outline_repo`/`global_crafts`/`crafts` |
 | cli / agent / core | `complete`、`tui/editor`、`goal.rs`、`tool_loop`、`continue_loop`、`generation`、`launcher/` |
 | web | `web/src/styles/app.css`、`GlobalCraftsPane.tsx` |

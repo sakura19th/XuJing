@@ -49,7 +49,7 @@ use xujing_core::{
     CollaborationRegistry, Evaluator, JsonlSessionStore, NoopCollaborationHub, NoopEvaluator,
     ProjectLock, SessionStore, WorldSnapshotStore,
 };
-use xujing_craft::{CustomCraftExtractor, EvolutionRegistry, NoopEvolution, OutlineCraftExtractor, ParagraphEffectExtractor, ChapterOutlineExtractor, WorldviewExtractor, CharacterCaseExtractor, ShuangdianGcExtractor, VolumeOutlineExtractor, ForeshadowingExtractor, WritingStyleGcExtractor, WorldReverseExtractor, WritingStyleExtractor};
+use xujing_craft::{CustomCraftExtractor, EvolutionRegistry, NoopEvolution, OutlineCraftExtractor, ParagraphEffectExtractor, ChapterOutlineExtractor, WorldviewExtractor, CharacterCaseExtractor, ShuangdianGcExtractor, VolumeOutlineExtractor, ForeshadowingExtractor, PlotLoopExtractor, WritingStyleGcExtractor, WorldReverseExtractor, WritingStyleExtractor};
 use xujing_core::CraftExtractKind;
 use xujing_db::{open_db, ProjectRepo};
 use xujing_llm::{ChatMessage, LlmRequest};
@@ -765,6 +765,7 @@ fn build_run_params(p: SessionPrelude) -> Result<tui::RunParams> {
     let volume_outline_extractor = Arc::new(VolumeOutlineExtractor::new(provider.clone()));
     let writing_style_gc_extractor = Arc::new(WritingStyleGcExtractor::new(provider.clone()));
     let foreshadowing_extractor = Arc::new(ForeshadowingExtractor::new(provider.clone()));
+    let plot_loop_extractor = Arc::new(PlotLoopExtractor::new(provider.clone()));
     let custom_extractor = Arc::new(CustomCraftExtractor::new(provider.clone()));
     let outline_master = Arc::new(OutlineCraftExtractor::new(
         CraftExtractKind::OutlineMaster,
@@ -798,6 +799,7 @@ fn build_run_params(p: SessionPrelude) -> Result<tui::RunParams> {
     evolution.register(volume_outline_extractor.clone());
     evolution.register(writing_style_gc_extractor.clone());
     evolution.register(foreshadowing_extractor.clone());
+    evolution.register(plot_loop_extractor.clone());
     evolution.register(custom_extractor.clone());
     evolution.register(outline_master.clone());
     evolution.register(outline_volume_chapter.clone());
@@ -930,6 +932,7 @@ fn build_run_params(p: SessionPrelude) -> Result<tui::RunParams> {
         volume_outline_extractor,
         writing_style_gc_extractor,
         foreshadowing_extractor,
+        plot_loop_extractor,
         custom_extractor,
         outline_master,
         outline_volume_chapter,

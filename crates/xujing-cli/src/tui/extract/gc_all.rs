@@ -50,7 +50,7 @@ pub(crate) fn start_global_all_extract(
         _ => " · 点名主角+4".into(),
     };
     lines.push(sys(format!(
-        "全量提取 · 八类全局技法（写入全局库{}{}{}{}）：{} · Esc 可取消",
+        "全量提取 · 九类全局技法（写入全局库{}{}{}{}）：{} · Esc 可取消",
         mode_note,
         limit_note,
         par_note,
@@ -71,6 +71,7 @@ pub(crate) fn start_global_all_extract(
         vo: params.volume_outline_extractor.clone(),
         wsg: params.writing_style_gc_extractor.clone(),
         fh: params.foreshadowing_extractor.clone(),
+        pl: params.plot_loop_extractor.clone(),
     };
     let provider = params.provider.clone();
 
@@ -164,6 +165,7 @@ pub(crate) fn start_global_all_resume(
         vo: params.volume_outline_extractor.clone(),
         wsg: params.writing_style_gc_extractor.clone(),
         fh: params.foreshadowing_extractor.clone(),
+        pl: params.plot_loop_extractor.clone(),
     };
     let provider = params.provider.clone();
 

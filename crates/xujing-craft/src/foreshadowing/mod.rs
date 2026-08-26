@@ -4,7 +4,7 @@
 mod convert;
 
 use convert::{
-    cap_delta_source_refs, fallback_foreshadowing_effect, inject_unit_no, merge_window_delta,
+    cap_delta_source_refs, inject_unit_no, merge_window_delta,
     normalize_fh_effect, pool_foreshadow_signals_slice,
 };
 use crate::chapter_outline::{
@@ -454,16 +454,23 @@ impl ForeshadowingExtractor {
         emit_progress(&input.progress, ExtractProgress::Merging);
 
         let pool_slice = pool_foreshadow_signals_slice(pool.as_ref());
-        let mut effects = if pool_slice.is_empty() {
-            vec![fallback_foreshadowing_effect(
-                &source_title,
-                &forced_slug,
-                &pool_slice,
-            )]
-        } else {
-            self.merge_book(&source_title, &forced_slug, &pool_slice, &input)
-                .await?
-        };
+        if pool_slice.is_empty() {
+            if let Some(ref dir) = run_dir {
+                let _ = std::fs::write(dir.join("foreshadowing_merge.json"), "[]");
+                write_fh_checkpoint(
+                    dir,
+                    &path_str,
+                    ExtractStage::Analyzing,
+                    chapter_base + chapters.len(),
+                )?;
+            }
+            return Err(EvolutionError::Message(
+                "伏笔 · 全书无有效信号，跳过入库（不写空壳卡）".into(),
+            ));
+        }
+        let mut effects = self
+            .merge_book(&source_title, &forced_slug, &pool_slice, &input)
+            .await?;
         for e in &mut effects {
             normalize_fh_effect(e, &source_title);
             e.domain = DOMAIN_FORESHADOWING.into();
@@ -986,7 +993,7 @@ mod tests {
             ]
         });
         inject_unit_no(&mut delta, 3, false);
-        assert_eq!(delta["foreshadow_signals"][0]["source_refs"][0], "3");
+        assert_eq!(delta["foreshadow_signals"][0]["source_refs"][0], "第3章");
         assert_eq!(
             delta["foreshadow_signals"][1]["source_refs"][0],
             "模型输出",

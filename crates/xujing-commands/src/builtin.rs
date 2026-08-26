@@ -281,7 +281,7 @@ impl SlashCommand for ExtractCommand {
                 })
             }
             _ => Err(CommandError::Message(
-                "用法：/extract | /extract run [kind] [文件] [--chunks=N|A-B] [--chapters=N|A-B] [--brief \"…\"] | /extract reverse [kind] [文件] [--chunks=N|A-B] [--chapters=N|A-B] [--brief \"…\"] | /extract runs | /extract resume [run] | /extract back <stage> [run]\n项目技法 kind：writing_style|outline_*|character|shuangdian|custom；全局技法请用 /gc run pe|co|wv|cc|sd|vo|ws|fh|all"
+                "用法：/extract | /extract run [kind] [文件] [--chunks=N|A-B] [--chapters=N|A-B] [--brief \"…\"] | /extract reverse [kind] [文件] [--chunks=N|A-B] [--chapters=N|A-B] [--brief \"…\"] | /extract runs | /extract resume [run] | /extract back <stage> [run]\n项目技法 kind：writing_style|outline_*|character|shuangdian|custom；全局技法请用 /gc run pe|co|wv|cc|sd|vo|ws|fh|pl|all"
                     .into(),
             )),
         }
@@ -309,7 +309,7 @@ fn gc_slash_execute(args: &str) -> Result<CommandResult, CommandError> {
             message: format!("__GC__resume__{rest}"),
         }),
         _ => Err(CommandError::Message(
-            "用法：/gc | /gc run [pe|co|wv|cc|sd|vo|ws|fh|all] [文件] [--chapter[=N|A-B]|--chunk[=N|A-B]] [--character=名字] [--sequential|--parallel] | /gc runs | /gc resume [run]\n别名：/global-crafts；all=八类全量（默认 chunk+并行）；--sequential 顺序；pe/co/wv/cc/sd/vo/ws/fh/all 均可 resume → ~/.xujing/global_crafts.db"
+            "用法：/gc | /gc run [pe|co|wv|cc|sd|vo|ws|fh|pl|all] [文件] [--chapter[=N|A-B]|--chunk[=N|A-B]] [--character=名字] [--sequential|--parallel] | /gc runs | /gc resume [run]\n别名：/global-crafts；all=九类全量（默认 chunk+并行）；--sequential 顺序；pe/co/wv/cc/sd/vo/ws/fh/pl/all 均可 resume → ~/.xujing/global_crafts.db"
                 .into(),
         )),
     }

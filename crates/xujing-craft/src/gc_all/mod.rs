@@ -1,4 +1,4 @@
-//! `/gc run all`：点名角色 + 八域顺序/并行编排（全书同款切窗，无优例筛选）。
+//! `/gc run all`：点名角色 + 九域顺序/并行编排（全书同款切窗，无优例筛选）。
 
 mod domains;
 pub(crate) mod prompt;
@@ -10,6 +10,7 @@ use crate::character_case::CharacterCaseExtractor;
 use crate::checkpoint::{write_checkpoint, ExtractCheckpoint, ExtractStage};
 use crate::chunk::{build_gc_analysis_units, ChapterSpan, ChunkOptions};
 use crate::foreshadowing::ForeshadowingExtractor;
+use crate::plot_loop::PlotLoopExtractor;
 use crate::paragraph_effect::ParagraphEffectExtractor;
 use crate::shuangdian_case::ShuangdianGcExtractor;
 use crate::volume_outline::VolumeOutlineExtractor;
@@ -29,8 +30,8 @@ use std::sync::Arc;
 use xujing_core::CraftExtractKind;
 use xujing_db::{
     open_global_crafts_db, GlobalCraftsRepo, DOMAIN_CHAPTER_OUTLINE, DOMAIN_CHARACTER_CASE,
-    DOMAIN_FORESHADOWING, DOMAIN_PARAGRAPH_EFFECT, DOMAIN_SHUANGDIAN, DOMAIN_VOLUME_OUTLINE,
-    DOMAIN_WORLDVIEW, DOMAIN_WRITING_STYLE, GLOBAL_CATALOG_FULL_LIMIT,
+    DOMAIN_FORESHADOWING, DOMAIN_PARAGRAPH_EFFECT, DOMAIN_PLOT_LOOP, DOMAIN_SHUANGDIAN,
+    DOMAIN_VOLUME_OUTLINE, DOMAIN_WORLDVIEW, DOMAIN_WRITING_STYLE, GLOBAL_CATALOG_FULL_LIMIT,
 };
 use xujing_llm::LlmProvider;
 use xujing_templates::TemplateEngine;
@@ -47,6 +48,7 @@ pub const GC_ALL_DOMAIN_ORDER: &[CraftExtractKind] = &[
     CraftExtractKind::VolumeOutline,
     CraftExtractKind::WritingStyleCase,
     CraftExtractKind::Foreshadowing,
+    CraftExtractKind::PlotLoop,
 ];
 
 pub struct GcAllExtractors {
@@ -58,6 +60,7 @@ pub struct GcAllExtractors {
     pub vo: Arc<VolumeOutlineExtractor>,
     pub wsg: Arc<WritingStyleGcExtractor>,
     pub fh: Arc<ForeshadowingExtractor>,
+    pub pl: Arc<PlotLoopExtractor>,
 }
 
 impl GcAllExtractors {
@@ -70,7 +73,8 @@ impl GcAllExtractors {
             sdc: Arc::new(ShuangdianGcExtractor::new(provider.clone())),
             vo: Arc::new(VolumeOutlineExtractor::new(provider.clone())),
             wsg: Arc::new(WritingStyleGcExtractor::new(provider.clone())),
-            fh: Arc::new(ForeshadowingExtractor::new(provider)),
+            fh: Arc::new(ForeshadowingExtractor::new(provider.clone())),
+            pl: Arc::new(PlotLoopExtractor::new(provider)),
         }
     }
 }
@@ -208,6 +212,7 @@ fn domain_key(kind: CraftExtractKind) -> &'static str {
         CraftExtractKind::VolumeOutline => DOMAIN_VOLUME_OUTLINE,
         CraftExtractKind::WritingStyleCase => DOMAIN_WRITING_STYLE,
         CraftExtractKind::Foreshadowing => DOMAIN_FORESHADOWING,
+        CraftExtractKind::PlotLoop => DOMAIN_PLOT_LOOP,
         _ => DOMAIN_PARAGRAPH_EFFECT,
     }
 }
@@ -240,6 +245,11 @@ fn domains_all_done(cp: &GcAllCheckpoint) -> bool {
             Some(GcAllDomainStatus::Done)
         )
     })
+}
+
+/// 九域是否都已 Done。`load_all_checkpoint` 会先给旧账补槽，故升级前的八域完成账在此为 false。
+pub fn all_checkpoint_is_complete(cp: &GcAllCheckpoint) -> bool {
+    domains_all_done(cp)
 }
 
 fn apply_parent_stage(cp: &mut GcAllCheckpoint) {
@@ -287,8 +297,10 @@ pub fn load_all_checkpoint(dir: &Path) -> Option<GcAllCheckpoint> {
         let Ok(text) = std::fs::read_to_string(dir.join(name)) else {
             continue;
         };
-        if let Ok(cp) = serde_json::from_str::<GcAllCheckpoint>(&text) {
+        if let Ok(mut cp) = serde_json::from_str::<GcAllCheckpoint>(&text) {
             if cp.kind == "all" && !cp.domains.is_empty() {
+                // 旧八域父账没有 plot_loop 槽：内存里补齐，便于列表显示与续跑收口
+                domains::ensure_domain_slots(&mut cp, dir);
                 return Some(cp);
             }
         }
@@ -302,20 +314,21 @@ fn cancelled(flag: &Option<Arc<AtomicBool>>) -> bool {
         .unwrap_or(false)
 }
 
+fn blank_domain_state() -> GcAllDomainState {
+    GcAllDomainState {
+        status: GcAllDomainStatus::Pending,
+        run_id: None,
+        error: None,
+        effects: 0,
+        variants: 0,
+        units: 0,
+    }
+}
+
 fn empty_domain_map() -> HashMap<String, GcAllDomainState> {
     let mut m = HashMap::new();
     for kind in GC_ALL_DOMAIN_ORDER {
-        m.insert(
-            domain_key(*kind).to_string(),
-            GcAllDomainState {
-                status: GcAllDomainStatus::Pending,
-                run_id: None,
-                error: None,
-                effects: 0,
-                variants: 0,
-                units: 0,
-            },
-        );
+        m.insert(domain_key(*kind).to_string(), blank_domain_state());
     }
     m
 }
@@ -505,8 +518,11 @@ pub async fn resume_global_all(
 
     let focus = roster_focus_string(&cp.roster);
     let roster = cp.roster.clone();
-    if !domains_all_done(&cp) {
-        cp.stage = "domains".into();
+    let slots_added = domains::ensure_domain_slots(&mut cp, &parent_dir);
+    if slots_added || !domains_all_done(&cp) {
+        if !domains_all_done(&cp) {
+            cp.stage = "domains".into();
+        }
         write_all_checkpoint(&parent_dir, &cp)?;
     }
     run_domains(
@@ -532,6 +548,7 @@ impl Clone for GcAllExtractors {
             vo: self.vo.clone(),
             wsg: self.wsg.clone(),
             fh: self.fh.clone(),
+            pl: self.pl.clone(),
         }
     }
 }
@@ -540,6 +557,7 @@ impl Clone for GcAllExtractors {
 mod tests {
     use super::*;
     use crate::ExtractUnitMode;
+    use std::collections::HashMap;
     use tempfile::tempdir;
     use xujing_llm::StubProvider;
 
@@ -594,7 +612,7 @@ mod tests {
         )
         .await
         .expect("all stub");
-        assert_eq!(result.domains.len(), 8);
+        assert_eq!(result.domains.len(), 9);
         assert!(!result.roster.is_empty());
         assert!(result.pe_units.is_empty());
         assert!(result.co_units.is_empty());
@@ -604,7 +622,7 @@ mod tests {
             .and_then(|s| s.to_str())
             .unwrap()
             .starts_with("all_"));
-        for name in ["pe", "co", "wv", "cc", "sdc", "vo", "wsg", "fh"] {
+        for name in ["pe", "co", "wv", "cc", "sdc", "vo", "wsg", "fh", "pl"] {
             assert!(
                 parent.join(name).is_dir(),
                 "嵌套子目录缺失：{name}"
@@ -682,7 +700,7 @@ mod tests {
         )
         .await
         .expect("all parallel stub");
-        assert_eq!(result.domains.len(), 8);
+        assert_eq!(result.domains.len(), 9);
         let parent = result.parent_run_dir.unwrap();
         let cp = load_all_checkpoint(&parent).expect("parent checkpoint");
         assert_eq!(cp.mode, "parallel");
@@ -1017,6 +1035,156 @@ mod tests {
             cp.domains.get(key).map(|s| &s.status),
             Some(GcAllDomainStatus::Failed)
         ));
+    }
+
+    fn eight_domain_done_map() -> HashMap<String, GcAllDomainState> {
+        let mut m = empty_domain_map();
+        m.remove(domain_key(CraftExtractKind::PlotLoop));
+        for st in m.values_mut() {
+            st.status = GcAllDomainStatus::Done;
+        }
+        m
+    }
+
+    fn sample_all_checkpoint(domains: HashMap<String, GcAllDomainState>) -> GcAllCheckpoint {
+        GcAllCheckpoint {
+            kind: "all".into(),
+            source_path: "book.txt".into(),
+            mode: "sequential".into(),
+            stage: "done".into(),
+            roster: vec![],
+            pe_units: vec![],
+            co_units: vec![],
+            domains,
+            extract_unit: ExtractUnitMode::TokenChunk,
+            max_chunks: None,
+            max_chapters: None,
+            chunk_tokens: None,
+            window_tokens: None,
+            parallel: false,
+            max_parallel: 4,
+        }
+    }
+
+    #[test]
+    fn ensure_domain_slots_fills_plot_loop_on_old_checkpoint() {
+        let dir = tempdir().unwrap();
+        let mut cp = sample_all_checkpoint(eight_domain_done_map());
+        assert!(!cp
+            .domains
+            .contains_key(domain_key(CraftExtractKind::PlotLoop)));
+        assert!(!domains_all_done(&cp));
+        assert!(domains::ensure_domain_slots(&mut cp, dir.path()));
+        let pl = cp
+            .domains
+            .get(domain_key(CraftExtractKind::PlotLoop))
+            .expect("应补 plot_loop 槽");
+        assert!(matches!(pl.status, GcAllDomainStatus::Pending));
+        assert_eq!(cp.stage, "domains");
+        assert!(!domains_all_done(&cp));
+        assert!(!domains::ensure_domain_slots(&mut cp, dir.path()));
+    }
+
+    #[test]
+    fn ensure_domain_slots_marks_done_child_complete() {
+        let dir = tempdir().unwrap();
+        let parent = dir.path();
+        let pl_dir = parent.join("pl");
+        std::fs::create_dir_all(&pl_dir).unwrap();
+        let child = ExtractCheckpoint::new(ExtractStage::Done, "book.txt").with_kind("plot_loop");
+        write_checkpoint(&pl_dir, &child).unwrap();
+
+        let mut cp = sample_all_checkpoint(eight_domain_done_map());
+        assert!(domains::ensure_domain_slots(&mut cp, parent));
+        let pl = cp
+            .domains
+            .get(domain_key(CraftExtractKind::PlotLoop))
+            .expect("应补 plot_loop 槽");
+        assert!(matches!(pl.status, GcAllDomainStatus::Done));
+        assert_eq!(pl.run_id.as_deref(), Some("pl"));
+        assert!(domains_all_done(&cp));
+        assert_eq!(cp.stage, "done");
+    }
+
+    #[test]
+    fn load_all_checkpoint_fills_missing_plot_loop() {
+        let dir = tempdir().unwrap();
+        let cp = sample_all_checkpoint(eight_domain_done_map());
+        write_all_checkpoint(dir.path(), &cp).unwrap();
+        let loaded = load_all_checkpoint(dir.path()).expect("应读到 all checkpoint");
+        assert!(
+            loaded
+                .domains
+                .contains_key(domain_key(CraftExtractKind::PlotLoop)),
+            "加载旧八域 checkpoint 应补 plot_loop"
+        );
+        assert!(!domains_all_done(&loaded));
+        assert!(!all_checkpoint_is_complete(&loaded));
+    }
+
+    #[test]
+    fn list_extractor_runs_treats_old_eight_domain_done_as_incomplete() {
+        let proj = tempdir().unwrap();
+        let run = crate::runs_root(proj.path()).join("all_old_eight");
+        std::fs::create_dir_all(&run).unwrap();
+        let cp = sample_all_checkpoint(eight_domain_done_map());
+        // 模拟升级前落盘：当时八域齐则 generic=Done，不能走当前 write_all_checkpoint
+        //（新代码会因缺 plot_loop 把 generic 写成 Analyzing）。
+        std::fs::write(
+            run.join("all_checkpoint.json"),
+            serde_json::to_string_pretty(&cp).unwrap(),
+        )
+        .unwrap();
+        let generic = ExtractCheckpoint::new(ExtractStage::Done, "book.txt").with_kind("all");
+        write_checkpoint(&run, &generic).unwrap();
+        assert_eq!(
+            crate::load_checkpoint(&run).unwrap().unwrap().stage,
+            ExtractStage::Done
+        );
+
+        let listed = crate::list_extractor_runs(proj.path()).expect("list");
+        let row = listed
+            .iter()
+            .find(|r| r.id == "all_old_eight")
+            .expect("应列出 all_old_eight");
+        assert_eq!(
+            row.stage,
+            ExtractStage::Analyzing,
+            "旧八域完成账缺 plot_loop，无参 /gc resume 必须能拾到"
+        );
+    }
+
+    #[test]
+    fn record_ok_inserts_missing_plot_loop_key() {
+        use crate::paragraph_effect::ParagraphEffectExtractResult;
+        use xujing_db::{GcEffectInput, GcVariantInput, PendingGlobalEffectsUpdate};
+
+        let mut cp = sample_all_checkpoint(eight_domain_done_map());
+        let full = ParagraphEffectExtractResult {
+            pending: PendingGlobalEffectsUpdate {
+                effects: vec![GcEffectInput {
+                    variants: vec![GcVariantInput::default()],
+                    ..Default::default()
+                }],
+                ..Default::default()
+            },
+            run_dir: None,
+            chapters_analyzed: 2,
+            paragraphs_analyzed: 2,
+            auto_commit: Default::default(),
+        };
+        let row = domains::record_ok(&mut cp, CraftExtractKind::PlotLoop, &full);
+        assert!(row.ok);
+        let pl = cp
+            .domains
+            .get(domain_key(CraftExtractKind::PlotLoop))
+            .expect("record_ok 应对缺失键插入槽");
+        assert!(matches!(pl.status, GcAllDomainStatus::Done));
+        assert_eq!(pl.units, 2);
+        assert_eq!(pl.effects, 1);
+        apply_parent_stage(&mut cp);
+        assert!(domains_all_done(&cp));
+        assert_eq!(cp.stage, "done");
     }
 
     #[tokio::test]

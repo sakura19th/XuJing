@@ -184,6 +184,8 @@ if let UiMode::PickingSession {
                     lines,
                     turn,
                     follow_bottom,
+                    ui_mode,
+                    gen_tx,
                 ) {
                     Ok(()) => {}
                     Err(e) => lines.push(err(e)),
