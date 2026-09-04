@@ -1,0 +1,75 @@
+/* 虚静 design tokens — neutral gray + muted teal/ink accent */
+:root,
+[data-theme="light"] {
+  --bg: #f2f3f5;
+  --bg-elevated: #ffffff;
+  --bg-subtle: #e8eaed;
+  --bg-hover: #dde1e6;
+  --bg-prose: #fafaf9;
+  --border: #d0d4d9;
+  --border-strong: #a8b0b8;
+  --text: #1c2128;
+  --text-secondary: #4a5560;
+  --text-muted: #6e7781;
+  --accent: #2a6f7a;
+  --accent-hover: #235e68;
+  --accent-soft: #e2f0f2;
+  --accent-ink: #1a4a54;
+  --danger: #a33b3b;
+  --danger-soft: #f8eaea;
+  --success: #2d6a4f;
+  --warning: #8a6a1a;
+  --status-ok: #2d6a4f;
+  --status-warn: #8a6a1a;
+  --status-idle: #6e7781;
+  --light-green: #2d6a4f;
+  --light-yellow: #8a6a1a;
+  --light-grey: #9aa3ad;
+  --shadow-soft: 0 1px 0 color-mix(in srgb, var(--border) 80%, transparent);
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 10px;
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
+  --font-ui: "IBM Plex Sans", "PingFang SC", "Noto Sans SC", sans-serif;
+  --font-prose: "Literata", "Songti SC", "Noto Serif SC", serif;
+  --font-mono: "IBM Plex Mono", "Sarasa Mono SC", ui-monospace, monospace;
+  --topbar-h: 48px;
+  --left-w: 240px;
+  --right-w: 280px;
+  --chat-h: 220px;
+  --z-drawer: 40;
+  --z-overlay: 30;
+}
+
+[data-theme="dark"] {
+  --bg: #121417;
+  --bg-elevated: #1a1d21;
+  --bg-subtle: #22262b;
+  --bg-hover: #2a2f36;
+  --bg-prose: #16191d;
+  --border: #2e343c;
+  --border-strong: #4a5560;
+  --text: #e8eaed;
+  --text-secondary: #b0b8c0;
+  --text-muted: #7a8490;
+  --accent: #4a9eab;
+  --accent-hover: #5eb0bc;
+  --accent-soft: #1a3036;
+  --accent-ink: #7ec4ce;
+  --danger: #d47272;
+  --danger-soft: #3a2222;
+  --success: #5a9e7a;
+  --warning: #c4a04a;
+  --status-ok: #5a9e7a;
+  --status-warn: #c4a04a;
+  --status-idle: #7a8490;
+  --light-green: #5a9e7a;
+  --light-yellow: #c4a04a;
+  --light-grey: #5a6570;
+  --shadow-soft: none;
+}

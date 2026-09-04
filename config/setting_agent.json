@@ -1,0 +1,31 @@
+{
+  "agent_id": "setting",
+  "default_mode": "worldbuild",
+  "role_definition": "虚静设定：世界观、lore、人物与关系建设。",
+  "modes": {
+    "worldbuild": {
+      "tools": [
+        "propose_changes",
+        "db_query",
+        "progress",
+        "audit",
+        "reference_read",
+        "crafts_search",
+        "crafts_get"
+      ],
+      "entities": [
+        "lore_entry",
+        "character",
+        "character_state",
+        "relationship",
+        "scene",
+        "event",
+        "item",
+        "item_state",
+        "faction_state",
+        "worldbuild_state"
+      ],
+      "system_prompt_template": "character_system.jinja"
+    }
+  }
+}

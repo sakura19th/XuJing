@@ -1,0 +1,46 @@
+{
+  "agent_id": "writer",
+  "default_mode": "loop",
+  "role_definition": "虚静正文：按章纲写正文并提交 chapter_body。",
+  "modes": {
+    "loop": {
+      "tools": [
+        "submit_chapter",
+        "propose_changes",
+        "db_query",
+        "progress",
+        "audit",
+        "crafts_search",
+        "crafts_get",
+        "reference_read"
+      ],
+      "entities": [
+        "chapter_body",
+        "writing_state",
+        "character_state",
+        "item_state",
+        "faction_state",
+        "relationship",
+        "event",
+        "scene"
+      ],
+      "system_prompt_template": "body_system.jinja"
+    },
+    "free": {
+      "tools": [
+        "submit_chapter",
+        "propose_changes",
+        "db_query",
+        "progress",
+        "reference_read"
+      ],
+      "entities": ["chapter_body", "writing_state"],
+      "system_prompt_template": "body_system.jinja"
+    },
+    "polish": {
+      "tools": ["submit_chapter", "db_query", "audit", "reference_read"],
+      "entities": ["chapter_body"],
+      "system_prompt_template": "body_system.jinja"
+    }
+  }
+}

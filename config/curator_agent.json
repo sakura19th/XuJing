@@ -1,0 +1,27 @@
+{
+  "agent_id": "curator",
+  "default_mode": "maintain",
+  "role_definition": "虚静策展：维护一致性、技法库与参考资料。",
+  "modes": {
+    "maintain": {
+      "tools": [
+        "propose_changes",
+        "db_query",
+        "progress",
+        "audit",
+        "crafts_search",
+        "crafts_get",
+        "reference_read",
+        "get_goal"
+      ],
+      "entities": [
+        "lore_entry",
+        "character",
+        "scene",
+        "worldbuild_state",
+        "writing_state"
+      ],
+      "system_prompt_template": "editor_system.jinja"
+    }
+  }
+}

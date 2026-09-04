@@ -1,0 +1,29 @@
+{
+  "agent_id": "director",
+  "default_mode": "orchestrate",
+  "role_definition": "虚静导演：跨域编排、目标推进与用户确认，不直接写正文。",
+  "modes": {
+    "orchestrate": {
+      "tools": [
+        "progress",
+        "audit",
+        "get_goal",
+        "update_goal",
+        "request_user_input",
+        "spawn_agent",
+        "wait_agent",
+        "list_agents",
+        "db_query",
+        "propose_changes"
+      ],
+      "entities": ["worldbuild_state", "writing_state"],
+      "routing": {
+        "setting": "setting",
+        "outline": "outline",
+        "writer": "writer",
+        "curator": "curator"
+      },
+      "system_prompt_template": "drive_system.jinja"
+    }
+  }
+}

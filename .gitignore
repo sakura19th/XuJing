@@ -5,6 +5,10 @@
 /vendor/
 
 
+# Node
+node_modules/
+packages/*/dist/
+
 # Node / DSH 插件（本地捆绑的 DSH SDK 符号链接，机器相关，不入库）
 dsh-plugin/node_modules/
 
@@ -41,3 +45,12 @@ _install_build.log
 Thumbs.db
 Desktop.ini
 .DS_Store
+
+# TypeScript monorepo
+node_modules/
+packages/*/dist/
+packages/*/node_modules/
+web/dist/
+web/node_modules/
+*.tsbuildinfo
+.pnpm-store/
