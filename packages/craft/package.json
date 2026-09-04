@@ -1,0 +1,31 @@
+{
+  "name": "@xujing/craft",
+  "version": "0.1.0",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": ["dist"],
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run --passWithNoTests"
+  },
+  "dependencies": {
+    "@xujing/db": "workspace:*",
+    "@xujing/llm": "workspace:*",
+    "@xujing/templates": "workspace:*",
+    "better-sqlite3": "^11.8.1",
+    "iconv-lite": "^0.6.3"
+  },
+  "devDependencies": {
+    "@types/better-sqlite3": "^7.6.12",
+    "typescript": "^5.8.2",
+    "vitest": "^3.0.9"
+  }
+}

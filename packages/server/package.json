@@ -1,0 +1,35 @@
+{
+  "name": "@xujing/server",
+  "version": "0.1.0",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": ["dist"],
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run --passWithNoTests",
+    "start": "node dist/cli-entry.js"
+  },
+  "dependencies": {
+    "@hono/node-server": "^1.14.1",
+    "@xujing/core": "workspace:*",
+    "@xujing/db": "workspace:*",
+    "@xujing/llm": "workspace:*",
+    "@xujing/orchestrator": "workspace:*",
+    "better-sqlite3": "^11.8.1",
+    "hono": "^4.7.5",
+    "toml": "^3.0.0"
+  },
+  "devDependencies": {
+    "@types/better-sqlite3": "^7.6.12",
+    "typescript": "^5.8.2",
+    "vitest": "^3.0.9"
+  }
+}
