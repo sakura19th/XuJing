@@ -1,502 +1,140 @@
+import type {
+  ChapterDetail,
+  ChapterListItem,
+  ChatEvent,
+  DbPage,
+  DbTablesResponse,
+  GlobalCraftsResponse,
+  Health,
+  LlmConfig,
+  Meta,
+  OutlineTree,
+  ProjectInfo,
+  Proposal,
+  SessionsResponse,
+} from "../types";
+
+const TOKEN_KEY = "xujing.token";
+const PROJECT_KEY = "xujing.project";
+
+export function getAuthToken(): string {
+  return localStorage.getItem(TOKEN_KEY) ?? "";
+}
+
+export function setAuthToken(token: string): void {
+  if (token) localStorage.setItem(TOKEN_KEY, token);
+  else localStorage.removeItem(TOKEN_KEY);
+}
+
+export function getProjectPath(): string {
+  return localStorage.getItem(PROJECT_KEY) ?? "";
+}
+
+export function setProjectPath(path: string): void {
+  if (path) localStorage.setItem(PROJECT_KEY, path);
+  else localStorage.removeItem(PROJECT_KEY);
+}
+
+function authHeaders(): HeadersInit {
+  const token = getAuthToken();
+  return token ? { Authorization: `Bearer ${token}` } : {};
+}
+
+function withProject(path: string): string {
+  const project = getProjectPath();
+  if (!project) return path;
+  const sep = path.includes("?") ? "&" : "?";
+  return `${path}${sep}project=${encodeURIComponent(project)}`;
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(path, {
+  const res = await fetch(withProject(path), {
     ...init,
     headers: {
       Accept: "application/json",
       ...(init?.body ? { "Content-Type": "application/json" } : {}),
+      ...authHeaders(),
       ...init?.headers,
     },
   });
   if (!res.ok) {
     let msg = res.statusText;
     try {
-      const j = await res.json();
+      const j = (await res.json()) as { error?: string };
+      if (j?.error) msg = j.error;
+    } catch {
+      /* ignore */
+    }
+    const err = new Error(msg) as Error & { status?: number };
+    err.status = res.status;
+    throw err;
+  }
+  if (res.status === 204) return undefined as T;
+  return res.json() as Promise<T>;
+}
+
+export type ChatStreamHandlers = {
+  onEvent?: (ev: ChatEvent) => void;
+  signal?: AbortSignal;
+};
+
+/** Read SSE stream from POST /api/chat (ReadableStream). */
+export async function streamChat(
+  body: { message: string; agent?: string; chapterNo?: number },
+  handlers: ChatStreamHandlers = {},
+): Promise<void> {
+  const res = await fetch(withProject("/api/chat"), {
+    method: "POST",
+    headers: {
+      Accept: "text/event-stream",
+      "Content-Type": "application/json",
+      ...authHeaders(),
+    },
+    body: JSON.stringify(body),
+    signal: handlers.signal,
+  });
+  if (!res.ok) {
+    let msg = res.statusText;
+    try {
+      const j = (await res.json()) as { error?: string };
       if (j?.error) msg = j.error;
     } catch {
       /* ignore */
     }
     throw new Error(msg);
   }
-  if (res.status === 204) return undefined as T;
-  return res.json() as Promise<T>;
+  if (!res.body) throw new Error("无响应流");
+  await readSse(res.body, handlers.onEvent);
 }
 
-export const api = {
-  meta: () => request<import("./types").Meta>("/api/meta"),
-  outputs: (q?: string) => {
-    const qs = q ? `?q=${encodeURIComponent(q)}` : "";
-    return request<import("./types").OutputItem[]>(`/api/outputs${qs}`);
-  },
-  output: (id: string) =>
-    request<import("./types").OutputDetail>(`/api/outputs/${encodeURIComponent(id)}`),
-  sessions: () => request<import("./types").SessionItem[]>("/api/sessions"),
-  session: (id: string) =>
-    request<import("./types").SessionDetail>(`/api/sessions/${encodeURIComponent(id)}`),
-  chapters: () =>
-    request<import("./types").ChapterListItem[]>("/api/chapters"),
-  chapter: (id: string) =>
-    request<import("./types").ChapterDetail>(
-      `/api/chapters/${encodeURIComponent(id)}`,
-    ),
-  chapterRevisions: (id: string) =>
-    request<import("./types").ChapterRevisionMeta[]>(
-      `/api/chapters/${encodeURIComponent(id)}/revisions`,
-    ),
-  chapterRevision: (id: string, revId: string) =>
-    request<import("./types").ChapterRevisionDetail>(
-      `/api/chapters/${encodeURIComponent(id)}/revisions/${encodeURIComponent(revId)}`,
-    ),
-  restoreChapterRevision: (id: string, revId: string) =>
-    request<{
-      chapter: import("./types").ChapterDetail;
-      new_revision_id: string | null;
-    }>(
-      `/api/chapters/${encodeURIComponent(id)}/revisions/${encodeURIComponent(revId)}/restore`,
-      { method: "POST" },
-    ),
-  exportChaptersTxt: async () => {
-    const res = await fetch("/api/chapters/export.txt", {
-      headers: { Accept: "text/plain" },
-    });
-    if (!res.ok) {
-      let msg = res.statusText;
-      try {
-        const j = await res.json();
-        if (j?.error) msg = j.error;
-      } catch {
-        /* ignore */
-      }
-      throw new Error(msg);
-    }
-    const blob = await res.blob();
-    const cd = res.headers.get("Content-Disposition") ?? "";
-    const m = /filename="([^"]+)"/.exec(cd);
-    const filename = m?.[1] || "novel.txt";
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = filename;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    URL.revokeObjectURL(url);
-  },
-  exportCrafts: async () => {
-    const res = await fetch("/api/crafts/export", {
-      headers: { Accept: "application/json" },
-    });
-    if (!res.ok) {
-      let msg = res.statusText;
-      try {
-        const j = await res.json();
-        if (j?.error) msg = j.error;
-      } catch {
-        /* ignore */
-      }
-      throw new Error(msg);
-    }
-    const blob = await res.blob();
-    const cd = res.headers.get("Content-Disposition") ?? "";
-    const m = /filename="([^"]+)"/.exec(cd);
-    const filename = m?.[1] || "crafts.json";
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = filename;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    URL.revokeObjectURL(url);
-  },
-  importCrafts: (bundle: unknown) =>
-    request<{ ok: boolean; upserted: number }>("/api/crafts/import", {
-      method: "POST",
-      body: JSON.stringify(bundle),
-      headers: { "Content-Type": "application/json" },
-    }),
-  globalEffects: (opts?: { q?: string; domain?: string; limit?: number; offset?: number }) => {
-    const sp = new URLSearchParams();
-    if (opts?.q) sp.set("q", opts.q);
-    if (opts?.domain) sp.set("domain", opts.domain);
-    if (opts?.limit != null) sp.set("limit", String(opts.limit));
-    if (opts?.offset != null) sp.set("offset", String(opts.offset));
-    const qs = sp.toString();
-    return request<import("./types").GlobalEffectsListResponse>(
-      `/api/global-crafts/effects${qs ? `?${qs}` : ""}`,
-    );
-  },
-  globalEffect: (id: string) =>
-    request<import("./types").GlobalEffectDetail>(
-      `/api/global-crafts/effects/${encodeURIComponent(id)}`,
-    ),
-  createGlobalEffect: (body: {
-    name: string;
-    slug?: string;
-    when_to_use?: string;
-    prompt_block?: string;
-    domain?: string;
-  }) =>
-    request<import("./types").GlobalEffectDetail>("/api/global-crafts/effects", {
-      method: "POST",
-      body: JSON.stringify(body),
-      headers: { "Content-Type": "application/json" },
-    }),
-  updateGlobalEffect: (
-    id: string,
-    body: Partial<{
-      name: string;
-      slug: string;
-      when_to_use: string;
-      prompt_block: string;
-    }>,
-  ) =>
-    request<import("./types").GlobalEffectDetail>(
-      `/api/global-crafts/effects/${encodeURIComponent(id)}`,
-      {
-        method: "PUT",
-        body: JSON.stringify(body),
-        headers: { "Content-Type": "application/json" },
-      },
-    ),
-  deleteGlobalEffect: (id: string) =>
-    request<{ ok: boolean }>(
-      `/api/global-crafts/effects/${encodeURIComponent(id)}`,
-      { method: "DELETE" },
-    ),
-  globalEffectsMergePropose: (body: { profile: string; domain?: string }) =>
-    request<import("./types").EffectsMergeProposeResponse>(
-      "/api/global-crafts/effects/merge-propose",
-      {
-        method: "POST",
-        body: JSON.stringify(body),
-        headers: { "Content-Type": "application/json" },
-      },
-    ),
-  globalEffectsMergeApply: (body: {
-    clusters: import("./types").EffectsMergeCluster[];
-  }) =>
-    request<import("./types").EffectsMergeApplyResponse>(
-      "/api/global-crafts/effects/merge-apply",
-      {
-        method: "POST",
-        body: JSON.stringify(body),
-        headers: { "Content-Type": "application/json" },
-      },
-    ),
-  createGlobalVariant: (
-    effectId: string,
-    body: Partial<{
-      label: string;
-      factors: string[];
-      structure: string;
-      example_anon: string;
-      fit: string;
-      avoid: string;
-      source_refs: string;
-    }>,
-  ) =>
-    request<import("./types").GlobalVariant>(
-      `/api/global-crafts/effects/${encodeURIComponent(effectId)}/variants`,
-      {
-        method: "POST",
-        body: JSON.stringify(body),
-        headers: { "Content-Type": "application/json" },
-      },
-    ),
-  updateGlobalVariant: (
-    id: string,
-    body: Partial<{
-      label: string;
-      factors: string[];
-      structure: string;
-      example_anon: string;
-      fit: string;
-      avoid: string;
-      source_refs: string;
-    }>,
-  ) =>
-    request<import("./types").GlobalVariant>(
-      `/api/global-crafts/variants/${encodeURIComponent(id)}`,
-      {
-        method: "PUT",
-        body: JSON.stringify(body),
-        headers: { "Content-Type": "application/json" },
-      },
-    ),
-  deleteGlobalVariant: (id: string) =>
-    request<{ ok: boolean }>(
-      `/api/global-crafts/variants/${encodeURIComponent(id)}`,
-      { method: "DELETE" },
-    ),
-  globalExtractorNovels: () =>
-    request<import("./types").GlobalExtractorNovelsResponse>(
-      "/api/global-crafts/extractor-novels",
-    ),
-  startGlobalExtract: (body: {
-    file: string;
-    chapters?: string;
-    chunks?: string;
-    kind?: string;
-    character?: string;
-    parallel?: boolean;
-  }) =>
-    request<{ job_id: string }>("/api/global-crafts/extract", {
-      method: "POST",
-      body: JSON.stringify(body),
-      headers: { "Content-Type": "application/json" },
-    }),
-  globalExtractJob: (id: string) =>
-    request<import("./types").GlobalExtractJob>(
-      `/api/global-crafts/extract/${encodeURIComponent(id)}`,
-    ),
-  confirmGlobalExtract: (id: string) =>
-    request<{
-      ok: boolean;
-      effects_upserted: number;
-      variants_inserted: number;
-      variants_updated: number;
-    }>(`/api/global-crafts/extract/${encodeURIComponent(id)}/confirm`, {
-      method: "POST",
-    }),
-  discardGlobalExtract: (id: string) =>
-    request<{ ok: boolean }>(
-      `/api/global-crafts/extract/${encodeURIComponent(id)}/discard`,
-      { method: "POST" },
-    ),
-  exportGlobalCrafts: async (domain?: string) => {
-    const qs = domain
-      ? `?domain=${encodeURIComponent(domain)}`
-      : "";
-    const res = await fetch(`/api/global-crafts/export${qs}`, {
-      headers: { Accept: "application/json" },
-    });
-    if (!res.ok) {
-      let msg = res.statusText;
-      try {
-        const j = await res.json();
-        if (j?.error) msg = j.error;
-      } catch {
-        /* ignore */
-      }
-      throw new Error(msg);
-    }
-    const blob = await res.blob();
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = "global-crafts.json";
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    URL.revokeObjectURL(url);
-  },
-  dbTables: () => request<import("./types").DbTablesResponse>("/api/db/tables"),
-  dbPage: (table: string, offset = 0) =>
-    request<import("./types").DbPage>(
-      `/api/db/${encodeURIComponent(table)}?offset=${offset}`,
-    ),
-  dbRow: (table: string, id: string) =>
-    request<import("./types").DbRowResponse>(
-      `/api/db/${encodeURIComponent(table)}/${encodeURIComponent(id)}`,
-    ),
-  dbUpdate: (table: string, id: string, body: Record<string, unknown>) =>
-    request<{ ok: boolean; row: Record<string, unknown> }>(
-      `/api/db/${encodeURIComponent(table)}/${encodeURIComponent(id)}`,
-      { method: "PUT", body: JSON.stringify(body) },
-    ),
-  dbInsert: (table: string, body: Record<string, unknown>) =>
-    request<{ ok: boolean; id: string }>(`/api/db/${encodeURIComponent(table)}`, {
-      method: "POST",
-      body: JSON.stringify(body),
-    }),
-  dbDelete: (table: string, id: string) =>
-    request<{ ok: boolean }>(
-      `/api/db/${encodeURIComponent(table)}/${encodeURIComponent(id)}`,
-      { method: "DELETE" },
-    ),
-  settingsProject: () => request<import("./types").AppConfig>("/api/settings/project"),
-  saveProject: (cfg: import("./types").AppConfig) =>
-    request<{ ok: boolean }>("/api/settings/project", {
-      method: "PUT",
-      body: JSON.stringify(cfg),
-    }),
-  settingsDoc: (name: string) =>
-    request<{ name: string; path: string; content: string }>(
-      `/api/settings/doc/${encodeURIComponent(name)}`,
-    ),
-  saveDoc: (name: string, content: string) =>
-    request<{ ok: boolean }>(`/api/settings/doc/${encodeURIComponent(name)}`, {
-      method: "PUT",
-      body: JSON.stringify({ content }),
-    }),
-  settingsLlm: () =>
-    request<{
-      default: string;
-      http_proxy: string;
-      profiles: Record<
-        string,
-        {
-          provider: string;
-          model: string;
-          base_url: string;
-          api_key_masked: string;
-          has_api_key: boolean;
-          temperature: number | null;
-          top_p: number | null;
-          top_k: number | null;
-          has_extra_body: boolean;
-        }
-      >;
-      path: string;
-      note: string;
-    }>("/api/settings/llm"),
-  saveLlmProxy: (http_proxy: string) =>
-    request<{ ok: boolean; http_proxy: string; note?: string }>("/api/settings/llm", {
-      method: "PUT",
-      body: JSON.stringify({ http_proxy }),
-    }),
-  saveLlmSampling: (body: {
-    profile: string;
-    temperature: number | null;
-    top_p: number | null;
-    top_k: number | null;
-  }) =>
-    request<{
-      ok: boolean;
-      sampling?: {
-        profile: string;
-        temperature: number | null;
-        top_p: number | null;
-        top_k: number | null;
-      };
-      note?: string;
-    }>("/api/settings/llm", {
-      method: "PUT",
-      body: JSON.stringify(body),
-    }),
-  settingsAgent: (kind: string) =>
-    request<{
-      kind: string;
-      path: string;
-      is_project_override: boolean;
-      content: string;
-    }>(`/api/settings/agent/${encodeURIComponent(kind)}`),
-  saveAgent: (kind: string, content: string) =>
-    request<{ ok: boolean }>(`/api/settings/agent/${encodeURIComponent(kind)}`, {
-      method: "PUT",
-      body: JSON.stringify({ content }),
-    }),
-  compareProfiles: () =>
-    request<{
-      default: string;
-      default_auditor: string;
-      profiles: import("./types").CompareProfile[];
-      min_generators: number;
-      max_generators: number;
-      default_chapter_no?: number;
-      mode_default?: string;
-      modes?: import("./types").CompareModeMeta[];
-    }>("/api/compare/profiles"),
-  compareCreate: (body: {
-    prompt?: string;
-    system?: string;
-    generators: string[];
-    auditor: string;
-    mode?: string;
-    chapter_no?: number;
-    enable_tools?: boolean;
-  }) =>
-    request<{ run_id: string; mode?: string; chapter_no?: number | null }>(
-      "/api/compare/runs",
-      {
-        method: "POST",
-        body: JSON.stringify(body),
-      },
-    ),
-  compareList: () =>
-    request<import("./types").CompareRunListItem[]>("/api/compare/runs"),
-  compareRun: (id: string) =>
-    request<import("./types").CompareRunSnapshot>(
-      `/api/compare/runs/${encodeURIComponent(id)}`,
-    ),
-  compareSave: (id: string) =>
-    request<{ ok: boolean; output_id: string }>(
-      `/api/compare/runs/${encodeURIComponent(id)}/save`,
-      { method: "POST", body: "{}" },
-    ),
-  reviseSelection: async (
-    chapterId: string,
-    body: import("./types").SelectionReviseRequest,
-    opts?: {
-      signal?: AbortSignal;
-      onMeta?: (meta: { routed_agent: string }) => void;
-      onDelta?: (text: string) => void;
-    },
-  ): Promise<import("./types").SelectionReviseDone> => {
-    const res = await fetch(
-      `/api/chapters/${encodeURIComponent(chapterId)}/revise-selection`,
-      {
-        method: "POST",
-        headers: {
-          Accept: "text/event-stream",
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify(body),
-        signal: opts?.signal,
-      },
-    );
-    if (!res.ok) {
-      let msg = res.statusText;
-      try {
-        const j = await res.json();
-        if (j?.error) msg = j.error;
-      } catch {
-        /* ignore */
-      }
-      throw new Error(msg);
-    }
-    if (!res.body) throw new Error("无响应流");
-    return readReviseSelectionSse(res.body, opts);
-  },
-};
-
-async function readReviseSelectionSse(
+async function readSse(
   body: ReadableStream<Uint8Array>,
-  opts?: {
-    onMeta?: (meta: { routed_agent: string }) => void;
-    onDelta?: (text: string) => void;
-  },
-): Promise<import("./types").SelectionReviseDone> {
+  onEvent?: (ev: ChatEvent) => void,
+): Promise<void> {
   const reader = body.getReader();
   const decoder = new TextDecoder();
   let buf = "";
-  let done: import("./types").SelectionReviseDone | null = null;
-  let errorMsg: string | null = null;
 
   const flushBlock = (block: string) => {
     const lines = block.split(/\r?\n/);
-    let event = "message";
     const dataLines: string[] = [];
     for (const line of lines) {
-      if (line.startsWith("event:")) event = line.slice(6).trim();
-      else if (line.startsWith("data:")) dataLines.push(line.slice(5).trimStart());
+      if (line.startsWith("data:")) dataLines.push(line.slice(5).trimStart());
     }
-    if (dataLines.length === 0) return;
+    if (!dataLines.length) return;
     const data = dataLines.join("\n");
+    if (data === "[DONE]") return;
     try {
-      const j = JSON.parse(data);
-      if (event === "meta") opts?.onMeta?.(j);
-      else if (event === "delta" && typeof j.text === "string") opts?.onDelta?.(j.text);
-      else if (event === "done") done = j as import("./types").SelectionReviseDone;
-      else if (event === "error") errorMsg = j.error ?? data;
+      const ev = JSON.parse(data) as ChatEvent;
+      onEvent?.(ev);
     } catch {
       /* keep-alive / partial */
     }
   };
 
   while (true) {
-    const { value, done: eof } = await reader.read();
-    if (eof) break;
+    const { value, done } = await reader.read();
+    if (done) break;
     buf += decoder.decode(value, { stream: true });
     let idx: number;
     while ((idx = buf.indexOf("\n\n")) >= 0) {
@@ -504,11 +142,145 @@ async function readReviseSelectionSse(
       buf = buf.slice(idx + 2);
       flushBlock(block);
     }
-    if (errorMsg) throw new Error(errorMsg);
-    if (done) return done;
   }
   if (buf.trim()) flushBlock(buf);
-  if (errorMsg) throw new Error(errorMsg);
-  if (!done) throw new Error("选区改写未完成");
-  return done;
 }
+
+export const api = {
+  health: () => request<Health>("/api/health"),
+  meta: () => request<Meta>("/api/meta"),
+  projects: () => request<{ projects: ProjectInfo[] }>("/api/projects"),
+  openProject: (path: string) =>
+    request<ProjectInfo>("/api/projects", {
+      method: "POST",
+      body: JSON.stringify({ path }),
+    }),
+
+  chapters: () => request<ChapterListItem[]>("/api/chapters"),
+  chapter: (id: string) =>
+    request<ChapterDetail>(`/api/chapters/${encodeURIComponent(id)}`),
+  saveDraft: (id: string, body: { title?: string; body?: string; note?: string }) =>
+    request<{ ok: boolean }>(`/api/chapters/${encodeURIComponent(id)}/draft`, {
+      method: "PUT",
+      body: JSON.stringify(body),
+    }),
+  commitChapter: (id: string) =>
+    request<{ ok: boolean; proposalId: string }>(
+      `/api/chapters/${encodeURIComponent(id)}/commit`,
+      { method: "POST", body: "{}" },
+    ),
+
+  outlineTree: async (): Promise<OutlineTree | null> => {
+    const res = await fetch(withProject("/api/outline/tree"), {
+      headers: { Accept: "application/json", ...authHeaders() },
+    });
+    if (res.status === 404) return null;
+    if (!res.ok) {
+      let msg = res.statusText;
+      try {
+        const j = (await res.json()) as { error?: string };
+        if (j?.error) msg = j.error;
+      } catch {
+        /* ignore */
+      }
+      throw new Error(msg);
+    }
+    return res.json() as Promise<OutlineTree>;
+  },
+
+  proposals: () =>
+    request<{ proposals: Proposal[] }>("/api/proposals").then((r) => r.proposals),
+  approveProposal: (id: string) =>
+    request<{ ok: boolean; status: string }>(
+      `/api/proposals/${encodeURIComponent(id)}/approve`,
+      { method: "POST", body: "{}" },
+    ),
+  rejectProposal: (id: string) =>
+    request<{ ok: boolean; status: string }>(
+      `/api/proposals/${encodeURIComponent(id)}/reject`,
+      { method: "POST", body: "{}" },
+    ),
+
+  sessions: () => request<SessionsResponse>("/api/sessions"),
+
+  dbTables: () => request<DbTablesResponse>("/api/db/tables"),
+  dbPage: (table: string, offset = 0, limit = 50) =>
+    request<DbPage>(
+      `/api/db/${encodeURIComponent(table)}?offset=${offset}&limit=${limit}`,
+    ),
+  dbInsert: (table: string, fields: Record<string, unknown>) =>
+    request<{ id: string }>(`/api/db/${encodeURIComponent(table)}`, {
+      method: "POST",
+      body: JSON.stringify(fields),
+    }),
+  dbPatch: (table: string, id: string, fields: Record<string, unknown>) =>
+    request<{ ok: boolean }>(
+      `/api/db/${encodeURIComponent(table)}/${encodeURIComponent(id)}`,
+      { method: "PATCH", body: JSON.stringify(fields) },
+    ),
+  dbDelete: (table: string, id: string) =>
+    request<{ ok: boolean }>(
+      `/api/db/${encodeURIComponent(table)}/${encodeURIComponent(id)}`,
+      { method: "DELETE" },
+    ),
+
+  globalCrafts: (opts?: { domain?: string; limit?: number; offset?: number }) => {
+    const sp = new URLSearchParams();
+    if (opts?.domain) sp.set("domain", opts.domain);
+    if (opts?.limit != null) sp.set("limit", String(opts.limit));
+    if (opts?.offset != null) sp.set("offset", String(opts.offset));
+    const qs = sp.toString();
+    return request<GlobalCraftsResponse>(`/api/global-crafts${qs ? `?${qs}` : ""}`);
+  },
+  createGlobalCraft: (body: {
+    domain?: string;
+    name?: string;
+    slug?: string;
+    when_to_use?: string;
+    prompt_block?: string;
+    profile_json?: string;
+  }) =>
+    request<{ id: string }>("/api/global-crafts", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  updateGlobalCraft: (id: string, body: Record<string, unknown>) =>
+    request<{ ok: boolean }>(`/api/global-crafts/${encodeURIComponent(id)}`, {
+      method: "PUT",
+      body: JSON.stringify(body),
+    }),
+  deleteGlobalCraft: (id: string) =>
+    request<{ ok: boolean }>(`/api/global-crafts/${encodeURIComponent(id)}`, {
+      method: "DELETE",
+    }),
+
+  settingsLlm: () => request<LlmConfig>("/api/settings/llm"),
+  saveLlm: (cfg: LlmConfig) =>
+    request<{ ok: boolean }>("/api/settings/llm", {
+      method: "PUT",
+      body: JSON.stringify(cfg),
+    }),
+
+  /** Stub: call /api/secrets if present. */
+  secrets: async (): Promise<{ secrets?: unknown[]; note?: string; error?: string }> => {
+    const res = await fetch(withProject("/api/secrets"), {
+      headers: { Accept: "application/json", ...authHeaders() },
+    });
+    if (res.status === 404) {
+      return { note: "服务端暂未提供 /api/secrets；本地密钥请写在 ~/.xujing/llm.toml" };
+    }
+    if (!res.ok) {
+      let msg = res.statusText;
+      try {
+        const j = (await res.json()) as { error?: string };
+        if (j?.error) msg = j.error;
+      } catch {
+        /* ignore */
+      }
+      return { error: msg };
+    }
+    return res.json() as Promise<{ secrets?: unknown[] }>;
+  },
+
+  streamChat,
+};

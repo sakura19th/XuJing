@@ -232,9 +232,10 @@ export function registerProjectRoutes(app: Hono<{ Variables: Vars }>): void {
         (
           p.db
             .prepare(
-              `SELECT outline_chapter_id, status, word_count FROM chapters WHERE project_id = ?`,
+              `SELECT id, outline_chapter_id, status, word_count FROM chapters WHERE project_id = ?`,
             )
             .all(p.id) as Array<{
+            id: string;
             outline_chapter_id: string;
             status: string;
             word_count: number;
@@ -254,7 +255,12 @@ export function registerProjectRoutes(app: Hono<{ Variables: Vars }>): void {
                 : body.word_count > 0
                   ? 'yellow'
                   : 'grey';
-            return { ...ch, status_light: light, body_status: body?.status };
+            return {
+              ...ch,
+              status_light: light,
+              body_status: body?.status,
+              body_chapter_id: body?.id ?? null,
+            };
           }),
       }));
       const orphans = chapters
@@ -264,6 +270,7 @@ export function registerProjectRoutes(app: Hono<{ Variables: Vars }>): void {
           return {
             ...ch,
             status_light: body?.status === 'committed' ? 'green' : 'grey',
+            body_chapter_id: body?.id ?? null,
           };
         });
       return c.json({ volumes: tree, orphan_chapters: orphans });

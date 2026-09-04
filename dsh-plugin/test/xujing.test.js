@@ -17,6 +17,8 @@ import {
   gateFilePath,
   gateAnswerPath,
   buildExecCommand,
+  resolveApiUrl,
+  proposalToGateCard,
 } from '../lib/xujing.js';
 
 let failures = 0;
@@ -143,6 +145,25 @@ check('buildExecCommand emits --gate for dsh', () => {
   assert.ok(cmd.includes('dsh'));
   const auto = buildExecCommand({ bin: 'xujing', project: 'P', message: '/goal-auto 写', out: 'O.json' });
   assert.ok(!auto.includes('--gate'));
+});
+
+check('resolveApiUrl defaults to 7878', () => {
+  const prev = process.env.XUJING_URL;
+  delete process.env.XUJING_URL;
+  try {
+    assert.equal(resolveApiUrl({}), 'http://127.0.0.1:7878');
+    assert.equal(resolveApiUrl({ baseUrl: 'http://127.0.0.1:9000/' }), 'http://127.0.0.1:9000');
+  } finally {
+    if (prev === undefined) delete process.env.XUJING_URL;
+    else process.env.XUJING_URL = prev;
+  }
+});
+
+check('proposalToGateCard maps approve/reject options', () => {
+  const card = proposalToGateCard({ id: 'p1', status: 'pending', agent_id: 'writer' });
+  assert.equal(card.gateId, 'p1');
+  assert.equal(card.kind, 'proposal');
+  assert.equal(card.questions[0].options[0].label.includes('批准'), true);
 });
 
 if (failures > 0) {

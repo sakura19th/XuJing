@@ -96,11 +96,32 @@ export function requireProject(
   state: AppState,
   projectRoot?: string,
 ): ProjectHandle {
-  const root = projectRoot
-    ? path.resolve(projectRoot)
-    : state.defaultProjectRoot;
-  if (!root) {
-    throw new Error('no project open; POST /api/projects with { path }');
+  if (!projectRoot) {
+    if (!state.defaultProjectRoot) {
+      throw new Error('no project open; POST /api/projects with { path }');
+    }
+    return openProject(state, state.defaultProjectRoot);
   }
-  return openProject(state, root);
+
+  // Absolute / relative path first.
+  const asPath = path.resolve(projectRoot);
+  if (fs.existsSync(path.join(asPath, '.xujing', 'world.db'))) {
+    return openProject(state, asPath);
+  }
+
+  // Match already-open project by name or id (web client may pass short name).
+  for (const p of state.projects.values()) {
+    if (p.name === projectRoot || p.id === projectRoot || p.root === projectRoot) {
+      return p;
+    }
+  }
+
+  if (state.defaultProjectRoot) {
+    const def = openProject(state, state.defaultProjectRoot);
+    if (def.name === projectRoot || def.id === projectRoot) return def;
+  }
+
+  throw new Error(
+    `project not found: ${projectRoot} (pass absolute path or open via POST /api/projects)`,
+  );
 }

@@ -1,4 +1,4 @@
-// Tool registrations for the dsh-xujing plugin.
+// Tool registrations for the dsh-xujing plugin (HTTP-first against xujing serve).
 import { defineTool } from '@deepseek-ai/dsh-tools';
 import { mkdirSync, readFileSync, existsSync, rmSync, writeFileSync, renameSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -9,30 +9,34 @@ import {
   resolveProject,
   resolveRepo,
   resolveBin,
+  resolveApiUrl,
   buildExecCommand,
   parseExecReport,
   summarizeLlmToml,
   queryWorldDb,
   listTables,
-  readChapters,
   gateFilePath,
   gateAnswerPath,
   choiceToIndex,
   parseGateCard,
   buildGateAnswerJson,
+  ensureProjectOpen,
+  postChat,
+  listPendingProposals,
+  approveProposalHttp,
+  rejectProposalHttp,
+  proposalToGateCard,
+  apiFetch,
 } from './xujing.js';
 
 function projectDir(config, exec, explicit) {
   return explicit && explicit.trim() !== '' ? explicit.trim() : resolveProject(config, exec);
 }
 
-/** Resolve the sandbox policy and shell spec shared by foreground + background runs. */
 function resolveShellSpec(ctx, exec, { command, workdir, timeoutMs }) {
   if (ctx.shell === undefined) {
     throw new Error('xujing: shell executor not available in this composition');
   }
-  // Resolve the per-session sandbox policy (like the pwsh/bash tools do) so the
-  // confining executor uses the session workspace, not the boot-time cwd.
   const sandboxPolicy = ctx.shell.sandboxMode === undefined ? undefined : ctx.get('sandboxPolicy');
   if (ctx.shell.sandboxMode !== undefined && sandboxPolicy === undefined) {
     throw new Error('xujing: the mounted shell confines but ctx.sandboxPolicy is missing');
@@ -47,7 +51,6 @@ function resolveShellSpec(ctx, exec, { command, workdir, timeoutMs }) {
   });
 }
 
-/** Run a PowerShell command through the harness shell seam and normalize the result. */
 async function runShell(ctx, exec, { command, workdir, timeoutMs }) {
   const spec = resolveShellSpec(ctx, exec, { command, workdir, timeoutMs });
   const result = await ctx.shell.run(spec);
@@ -61,7 +64,6 @@ async function runShell(ctx, exec, { command, workdir, timeoutMs }) {
   };
 }
 
-/** Start a background PowerShell process (used by `--gate dsh` so DSH can answer while xujing waits). */
 function startShell(ctx, exec, { command, workdir }) {
   if (ctx.shell?.start === undefined) {
     throw new Error('xujing: shell start() (background) not available in this composition');
@@ -70,10 +72,9 @@ function startShell(ctx, exec, { command, workdir }) {
   return ctx.shell.start(spec);
 }
 
-/** Active `--gate dsh` background jobs, keyed by jobId. The DSH host is long-lived so this survives across tool calls. */
+/** Active jobs for gate:dsh (HTTP poll or legacy CLI). */
 const activeJobs = new Map();
 
-/** Atomic-enough JSON write (Windows rename cannot overwrite an existing file). Accepts an object or a pre-serialized string. */
 function writeJsonAtomic(path, value) {
   const text = typeof value === 'string' ? value : JSON.stringify(value, null, 0);
   const tmp = `${path}.tmp`;
@@ -87,10 +88,12 @@ function tail(s, n) {
   return lines.slice(-n).join('\n');
 }
 
-/** Workdir for CLI calls whose project dir may not exist yet (init/llm-check target a new dir);
- *  a non-existent workdir makes the shell reject the whole command before the CLI can create it. */
 function workdirIfExists(dir) {
   return existsSync(dir) ? dir : undefined;
+}
+
+function preferCli(config) {
+  return config?.preferCli === true || process.env.XUJING_PREFER_CLI === '1';
 }
 
 export function registerTools(ctx, config) {
@@ -98,7 +101,7 @@ export function registerTools(ctx, config) {
     defineTool({
       name: 'xujing_status',
       description:
-        'Report xujing engine health: binary version, project dir/name, CLI lock status, and the global LLM profile summary (api keys are masked). Local, no network.',
+        'Report xujing engine health via HTTP API (XUJING_URL, default http://127.0.0.1:7878): server version, project, LLM profiles. Falls back to local llm.toml summary.',
       parameters: {
         project: { type: 'string', description: 'xujing project dir; defaults to the session workspace.' },
       },
@@ -112,6 +115,7 @@ export function registerTools(ctx, config) {
             projectName: { type: 'string' },
             lockHeld: { type: 'boolean' },
             binary: { type: 'string' },
+            apiUrl: { type: 'string' },
             repoDir: { type: 'string' },
             llmDefault: { type: 'string' },
             llmProfiles: { type: 'array', items: { type: 'object', additionalProperties: false, properties: {
@@ -123,49 +127,59 @@ export function registerTools(ctx, config) {
         render: (_args, value) => [{
           type: 'text',
           text:
-            `xujing ${value.version || '?'} · binary ${value.binary || '?'}\n` +
+            `xujing ${value.version || '?'} · api ${value.apiUrl || '?'}\n` +
             `project: ${value.projectDir || '?'} (${value.projectName || '?'})\n` +
-            `repo: ${value.repoDir || '(未找到 Cargo.toml)'}\n` +
-            `CLI 锁: ${value.lockHeld ? '占用中' : '空闲'}\n` +
+            `repo: ${value.repoDir || '(未找到)'}\n` +
+            `write queue (TS): ${value.lockHeld ? 'busy/legacy lock' : 'idle'}\n` +
             `LLM default: ${value.llmDefault || '(未设置)'}\n` +
             `profiles: ${(value.llmProfiles || []).map((p) => `${p.name}=${p.provider}/${p.model}`).join(', ') || '(无)'}` +
             (value.error ? `\n[error] ${value.error}` : ''),
         }],
       },
       async execute(args, exec) {
-        const out = { version: '', projectDir: '', projectName: '', lockHeld: false, binary: '', repoDir: '', llmDefault: '', llmProfiles: [], error: '' };
+        const out = {
+          version: '', projectDir: '', projectName: '', lockHeld: false, binary: '',
+          apiUrl: resolveApiUrl(config), repoDir: '', llmDefault: '', llmProfiles: [], error: '',
+        };
         const errors = [];
         const project = projectDir(config, exec, args.project);
         out.projectDir = project;
+        out.repoDir = resolveRepo(project) || '';
+        out.binary = resolveBin(config, out.repoDir || null);
         try {
-          const repo = resolveRepo(project);
-          out.repoDir = repo || '';
-          out.binary = resolveBin(config, repo);
-          const version = await runShell(ctx, exec, { command: `& ${pwshQuote(out.binary)} --version` });
-          out.version = (version.stdout || '').trim().split(/\r?\n/)[0] || '';
-        } catch (e) {
-          errors.push(`version: ${String(e?.message ?? e)}`);
-        }
-        try {
-          out.lockHeld = existsSync(join(project, '.xujing', 'cli.lock'));
-          const cfgPath = join(project, 'xujing.toml');
-          if (existsSync(cfgPath)) {
-            const m = /name\s*=\s*"([^"]*)"/.exec(readFileSync(cfgPath, 'utf8'));
-            out.projectName = m?.[1] ?? '';
+          const health = await apiFetch(config, 'GET', '/api/health');
+          out.version = health?.version ? String(health.version) : 'ok';
+          try {
+            await ensureProjectOpen(config, project);
+            const meta = await apiFetch(config, 'GET', `/api/meta?project=${encodeURIComponent(project)}`);
+            out.projectName = meta?.project || '';
+            out.version = meta?.version || out.version;
+          } catch (e) {
+            errors.push(`project: ${String(e?.message ?? e)}`);
+          }
+          try {
+            const llm = await apiFetch(config, 'GET', '/api/settings/llm');
+            out.llmDefault = llm?.default || '';
+            out.llmProfiles = Object.entries(llm?.profiles || {}).map(([name, p]) => ({
+              name, provider: p.provider, model: p.model, baseUrl: p.base_url,
+            }));
+          } catch (e) {
+            errors.push(`llm api: ${String(e?.message ?? e)}`);
           }
         } catch (e) {
-          errors.push(`project: ${String(e?.message ?? e)}`);
-        }
-        try {
-          const llmPath = join(homedir(), '.xujing', 'llm.toml');
-          if (existsSync(llmPath)) {
-            const s = summarizeLlmToml(readFileSync(llmPath, 'utf8'));
-            out.llmDefault = s.default;
-            out.llmProfiles = s.profiles;
+          errors.push(`api: ${String(e?.message ?? e)}`);
+          try {
+            const llmPath = join(homedir(), '.xujing', 'llm.toml');
+            if (existsSync(llmPath)) {
+              const s = summarizeLlmToml(readFileSync(llmPath, 'utf8'));
+              out.llmDefault = s.default;
+              out.llmProfiles = s.profiles;
+            }
+          } catch (e2) {
+            errors.push(`llm: ${String(e2?.message ?? e2)}`);
           }
-        } catch (e) {
-          errors.push(`llm: ${String(e?.message ?? e)}`);
         }
+        out.lockHeld = existsSync(join(project, '.xujing', 'cli.lock'));
         out.error = errors.join('; ');
         return out;
       },
@@ -176,14 +190,14 @@ export function registerTools(ctx, config) {
     defineTool({
       name: 'xujing_exec',
       description:
-        'Run the xujing engine headlessly for one instruction/goal. gate="auto" (default) runs "/goal-auto" unattended (xujing confirms its own gates) and returns the final report. gate="dsh" starts the goal in background and returns immediately with a jobId; then use xujing_gate_read / xujing_gate_answer / xujing_gate_wait to decide each gate card yourself (like a human). Use one chapter/one goal item per call.',
+        'Run xujing via HTTP POST /api/chat (XUJING_URL). gate="auto" waits for completion; gate="dsh" starts chat then returns jobId so you can approve pending proposals via xujing_gate_* (HTTP /api/proposals). Set preferCli/XUJING_PREFER_CLI to spawn CLI instead.',
       parameters: {
-        message: { type: 'string', required: true, description: 'Instruction, e.g. "/goal 写第3章，都市爽文，主角绝境反击" (dsh mode) or "/goal-auto …"/plain text (auto mode).' },
+        message: { type: 'string', required: true, description: 'Instruction / goal text.' },
         project: { type: 'string', description: 'xujing project dir; defaults to the session workspace.' },
-        session: { type: 'string', description: 'Optional existing session id to resume.' },
-        autoConfirm: { type: 'boolean', description: 'When true (default), "/goal ..." is run unattended (LLM confirms).' },
-        gate: { type: 'string', enum: ['auto', 'dsh'], description: 'Gate mode: auto=unattended (default); dsh=DSH decides each gate card via the xujing_gate_* tools.' },
-        timeoutMs: { type: 'number', description: 'Timeout ms for auto mode. Default 3600000 (60 min). Ignored in dsh mode (background).' },
+        session: { type: 'string', description: 'Optional existing session id (CLI fallback).' },
+        autoConfirm: { type: 'boolean', description: 'Legacy CLI flag; HTTP auto-mode commits via gate tools or approve.' },
+        gate: { type: 'string', enum: ['auto', 'dsh'], description: 'auto=await chat; dsh=background + proposal gates.' },
+        timeoutMs: { type: 'number', description: 'Timeout ms for auto mode. Default 3600000.' },
       },
       output: {
         schema: {
@@ -213,40 +227,95 @@ export function registerTools(ctx, config) {
             (value.status ? ` status=${value.status}` : '') +
             (value.jobId ? ` job=${value.jobId}` : '') +
             (value.goalStatus ? ` goal=${value.goalStatus}` : '') +
-            (value.sessionId ? ` session=${value.sessionId}` : '') +
             '\n' +
-            (value.chapters?.length
-              ? value.chapters.map((c) => `  ch${c.chapterNo} ${c.title} ${c.wordCount}字 ${c.status}`).join('\n') + '\n'
-              : '') +
+            (value.narrativeTail ? `--- 摘要 ---\n${value.narrativeTail}\n` : '') +
             (value.errors?.length ? `errors:\n${value.errors.map((e) => `  - ${e}`).join('\n')}\n` : '') +
-            (value.narrativeTail ? `--- 正文摘要 ---\n${value.narrativeTail}\n` : '') +
-            (value.denied ? '[sandbox denied]\n' : '') +
-            (value.stderrTail ? `[stderr tail]\n${value.stderrTail}\n` : ''),
+            (value.stderrTail ? `[stderr]\n${value.stderrTail}\n` : ''),
         }],
       },
       async execute(args, exec) {
         const project = projectDir(config, exec, args.project);
+        const gate = String(args.gate || 'auto').trim().toLowerCase();
+
+        if (!preferCli(config)) {
+          try {
+            await ensureProjectOpen(config, project);
+            if (gate === 'dsh') {
+              const jobId = `http-${Date.now()}-${process.pid}`;
+              const promise = postChat(config, project, args.message).then(
+                (r) => ({ ok: true, result: r }),
+                (e) => ({ ok: false, error: String(e?.message ?? e) }),
+              );
+              activeJobs.set(jobId, {
+                mode: 'http',
+                project,
+                promise,
+                done: false,
+                result: null,
+                startedAt: Date.now(),
+              });
+              promise.then((r) => {
+                const job = activeJobs.get(jobId);
+                if (job) {
+                  job.done = true;
+                  job.result = r;
+                }
+              });
+              return {
+                exitCode: 0, ok: true, status: 'running', jobId,
+                sessionId: '', goalStatus: 'running', chapters: [], errors: [],
+                narrativeTail: '', stdoutTail: '', stderrTail: '', denied: false,
+              };
+            }
+
+            const chat = await postChat(config, project, args.message);
+            // Auto-approve any leftover pending proposals when gate=auto
+            const pending = await listPendingProposals(config, project).catch(() => []);
+            for (const p of pending) {
+              try { await approveProposalHttp(config, project, p.id); } catch { /* leave for user */ }
+            }
+            return {
+              exitCode: 0,
+              ok: true,
+              status: 'completed',
+              jobId: '',
+              sessionId: '',
+              goalStatus: 'complete',
+              chapters: [],
+              errors: [],
+              narrativeTail: chat.narrativeTail || '',
+              stdoutTail: '',
+              stderrTail: '',
+              denied: false,
+            };
+          } catch (e) {
+            // fall through to CLI
+            if (config?.httpOnly) {
+              return {
+                exitCode: 1, ok: false, status: 'failed', jobId: '',
+                sessionId: '', goalStatus: '', chapters: [],
+                errors: [String(e?.message ?? e)], narrativeTail: '',
+                stdoutTail: '', stderrTail: String(e?.message ?? e), denied: false,
+              };
+            }
+          }
+        }
+
+        // CLI fallback (legacy Rust or node packages/cli)
         const repo = resolveRepo(project);
         const bin = resolveBin(config, repo);
-        // 报告写到项目 .xujing 内（工作区），沙箱内的 xujing 进程可写；宿主进程的真实 temp 会被 ACL 沙箱拒绝。
         const reportDir = join(project, '.xujing');
         mkdirSync(reportDir, { recursive: true });
         const outFile = join(reportDir, `dsh-exec-${Date.now()}-${process.pid}.json`);
-        const gate = String(args.gate || 'auto').trim().toLowerCase();
 
         if (gate === 'dsh') {
           const command = buildExecCommand({
-            bin,
-            project,
-            message: args.message,
-            session: args.session,
-            autoConfirm: args.autoConfirm !== false,
-            gate: 'dsh',
-            out: outFile,
+            bin, project, message: args.message, session: args.session,
+            autoConfirm: args.autoConfirm !== false, gate: 'dsh', out: outFile,
           });
           const proc = startShell(ctx, exec, { command, workdir: project });
           const jobId = `dsh-${Date.now()}-${process.pid}`;
-          activeJobs.set(jobId, { proc, outFile, project, startedAt: Date.now() });
+          activeJobs.set(jobId, { mode: 'cli', proc, outFile, project, startedAt: Date.now() });
           return {
             exitCode: 0, ok: true, status: 'running', jobId,
             sessionId: '', goalStatus: 'running', chapters: [], errors: [],
@@ -255,16 +324,11 @@ export function registerTools(ctx, config) {
         }
 
         const command = buildExecCommand({
-          bin,
-          project,
-          message: args.message,
-          session: args.session,
-          autoConfirm: args.autoConfirm !== false,
-          out: outFile,
+          bin, project, message: args.message, session: args.session,
+          autoConfirm: args.autoConfirm !== false, out: outFile,
         });
         const timeoutMs = Number.isFinite(args.timeoutMs) && args.timeoutMs > 0 ? args.timeoutMs : (config.execTimeoutMs || 3600000);
         const run = await runShell(ctx, exec, { command, workdir: project, timeoutMs });
-
         let report = null;
         if (existsSync(outFile)) {
           try { report = parseExecReport(readFileSync(outFile, 'utf8')); } catch { /* ignore */ }
@@ -292,7 +356,7 @@ export function registerTools(ctx, config) {
     defineTool({
       name: 'xujing_db_query',
       description:
-        'Read-only query against the xujing world.db (SQLite). Omit sql to list tables; set sql to a single SELECT/PRAGMA statement. Useful tables: chapters, characters, scenes, events, items, outline_*, crafts_*, lore_entries. Body text can be long; cap with maxRows.',
+        'Read-only query against the xujing world.db (SQLite). Omit sql to list tables.',
       parameters: {
         project: { type: 'string', description: 'xujing project dir; defaults to the session workspace.' },
         sql: { type: 'string', description: 'Single read-only SQL statement. Omit to list all user tables.' },
@@ -339,10 +403,10 @@ export function registerTools(ctx, config) {
     defineTool({
       name: 'xujing_build',
       description:
-        'Rebuild the xujing engine from source (cargo build --release -p xujing-cli). Run after editing xujing Rust code. Ask the user before invoking this (it compiles and takes minutes).',
+        'Rebuild the TypeScript monorepo (pnpm -r run build). Ask the user before invoking.',
       parameters: {
-        repo: { type: 'string', description: 'xujing source repo dir (contains Cargo.toml); defaults to the repo found above the project/workspace.' },
-        timeoutMs: { type: 'number', description: 'Timeout ms. Default 1800000 (30 min).' },
+        repo: { type: 'string', description: 'xujing source repo dir; defaults to walk-up from project.' },
+        timeoutMs: { type: 'number', description: 'Timeout ms. Default 1800000.' },
       },
       output: {
         schema: {
@@ -359,19 +423,22 @@ export function registerTools(ctx, config) {
         render: (_args, value) => [{
           type: 'text',
           text:
-            `[exit ${value.exitCode}] cargo build in ${value.repo}\n` +
+            `[exit ${value.exitCode}] pnpm build in ${value.repo}\n` +
             (value.denied ? '[sandbox denied]\n' : '') +
-            (value.stderrTail ? `[stderr tail]\n${value.stderrTail}\n` : '') +
-            (value.stdoutTail ? `[stdout tail]\n${value.stdoutTail}\n` : ''),
+            (value.stderrTail ? `[stderr]\n${value.stderrTail}\n` : '') +
+            (value.stdoutTail ? `[stdout]\n${value.stdoutTail}\n` : ''),
         }],
       },
       async execute(args, exec) {
         const base = args.repo && args.repo.trim() !== '' ? args.repo.trim() : resolveRepo(projectDir(config, exec, undefined));
-        if (!base || !existsSync(join(base, 'Cargo.toml'))) {
-          return { exitCode: -1, repo: base || '', stdoutTail: '', stderrTail: '未找到 Cargo.toml，无法构建', denied: false };
+        if (!base || (!existsSync(join(base, 'pnpm-workspace.yaml')) && !existsSync(join(base, 'Cargo.toml')))) {
+          return { exitCode: -1, repo: base || '', stdoutTail: '', stderrTail: '未找到仓库根', denied: false };
         }
         const timeoutMs = Number.isFinite(args.timeoutMs) && args.timeoutMs > 0 ? args.timeoutMs : 1800000;
-        const run = await runShell(ctx, exec, { command: 'cargo build --release -p xujing-cli', workdir: base, timeoutMs });
+        const cmd = existsSync(join(base, 'pnpm-workspace.yaml'))
+          ? 'pnpm -r run build'
+          : 'cargo build --release -p xujing-cli';
+        const run = await runShell(ctx, exec, { command: cmd, workdir: base, timeoutMs });
         return { exitCode: run.exitCode ?? -1, repo: base, stdoutTail: tail(run.stdout, 30), stderrTail: tail(run.stderr, 30), denied: run.denied };
       },
     }),
@@ -381,9 +448,9 @@ export function registerTools(ctx, config) {
     defineTool({
       name: 'xujing_gate_read',
       description:
-        'Read the pending gate card (or job status) for a background dsh-mode xujing goal started via xujing_exec {gate:"dsh"}. Returns status="awaiting_gate" with the card (header/question/options/context) when xujing is blocked waiting for your decision; otherwise status="running"|"completed"|"killed".',
+        'Read pending gate: prefers HTTP GET /api/proposals (pending → approve/reject). Falls back to .xujing/gate.json for legacy CLI jobs.',
       parameters: {
-        jobId: { type: 'string', required: true, description: 'The jobId returned by xujing_exec {gate:"dsh"}.' },
+        jobId: { type: 'string', required: true, description: 'jobId from xujing_exec {gate:"dsh"}.' },
       },
       output: {
         schema: {
@@ -416,8 +483,28 @@ export function registerTools(ctx, config) {
       async execute(args) {
         const job = activeJobs.get(args.jobId);
         if (!job) {
-          return { status: 'error', jobId: args.jobId, gateId: '', kind: '', questions: [], context: {}, error: `未找到 jobId（可能已收尾或不在本会话）：${args.jobId}` };
+          return { status: 'error', jobId: args.jobId, gateId: '', kind: '', questions: [], context: {}, error: `未找到 jobId：${args.jobId}` };
         }
+        if (job.mode === 'http') {
+          try {
+            const pending = await listPendingProposals(config, job.project);
+            if (pending.length > 0) {
+              const card = proposalToGateCard(pending[0]);
+              return {
+                status: 'awaiting_gate', jobId: args.jobId,
+                gateId: card.gateId, kind: card.kind,
+                questions: card.questions, context: card.context, error: '',
+              };
+            }
+          } catch (e) {
+            return { status: 'error', jobId: args.jobId, gateId: '', kind: '', questions: [], context: {}, error: String(e?.message ?? e) };
+          }
+          if (job.done) {
+            return { status: job.result?.ok ? 'completed' : 'failed', jobId: args.jobId, gateId: '', kind: '', questions: [], context: {}, error: job.result?.error || '' };
+          }
+          return { status: 'running', jobId: args.jobId, gateId: '', kind: '', questions: [], context: {}, error: '' };
+        }
+
         const gatePath = gateFilePath(job.project);
         if (existsSync(gatePath)) {
           const card = parseGateCard(readFileSync(gatePath, 'utf8'));
@@ -435,12 +522,12 @@ export function registerTools(ctx, config) {
     defineTool({
       name: 'xujing_gate_answer',
       description:
-        'Answer the pending gate card for a background dsh-mode xujing goal. Pick one option per question: single-question cards use choice ("a"|"b"|"c" or 0|1|2) plus optional note; multi-question cards pass answers=[{question_id, choice, note}]. xujing then applies the decision and continues to the next gate.',
+        'Answer a gate: for HTTP jobs, choice a=approve /api/proposals/:id/approve, b=reject. Legacy CLI writes gate.answer.json.',
       parameters: {
-        jobId: { type: 'string', required: true, description: 'The jobId returned by xujing_exec {gate:"dsh"}.' },
-        choice: { type: 'string', description: 'Single-question shortcut: "a"|"b"|"c" or 0|1|2.' },
-        note: { type: 'string', description: 'Optional free-text note attached to the chosen option.' },
-        answers: { type: 'array', description: 'Multi-question answers [{question_id, choice, note}]; overrides choice/note.', items: { type: 'object', additionalProperties: true } },
+        jobId: { type: 'string', required: true },
+        choice: { type: 'string', description: 'a=approve, b=reject (or 0/1).' },
+        note: { type: 'string', description: 'Optional note (legacy).' },
+        answers: { type: 'array', description: 'Multi-question answers (legacy CLI).', items: { type: 'object', additionalProperties: true } },
       },
       output: {
         schema: {
@@ -458,14 +545,33 @@ export function registerTools(ctx, config) {
         if (!job) {
           return { accepted: false, error: `未找到 jobId：${args.jobId}` };
         }
+
+        if (job.mode === 'http') {
+          try {
+            const pending = await listPendingProposals(config, job.project);
+            if (!pending.length) return { accepted: false, error: '当前无待批提案。' };
+            const id = pending[0].id;
+            const idx = choiceToIndex(args.choice ?? args.answers?.[0]?.choice);
+            if (idx === 0 || args.choice === 'approve') {
+              await approveProposalHttp(config, job.project, id);
+              return { accepted: true, error: '' };
+            }
+            if (idx === 1 || args.choice === 'reject') {
+              await rejectProposalHttp(config, job.project, id);
+              return { accepted: true, error: '' };
+            }
+            return { accepted: false, error: 'choice 须为 a/approve 或 b/reject。' };
+          } catch (e) {
+            return { accepted: false, error: String(e?.message ?? e) };
+          }
+        }
+
         const gatePath = gateFilePath(job.project);
         if (!existsSync(gatePath)) {
-          return { accepted: false, error: '当前无待答卡片（可能已完成或尚未生成）。' };
+          return { accepted: false, error: '当前无待答卡片。' };
         }
         const card = parseGateCard(readFileSync(gatePath, 'utf8'));
-        if (!card) {
-          return { accepted: false, error: '卡片解析失败。' };
-        }
+        if (!card) return { accepted: false, error: '卡片解析失败。' };
         let answers;
         if (Array.isArray(args.answers) && args.answers.length > 0) {
           answers = args.answers
@@ -504,9 +610,9 @@ export function registerTools(ctx, config) {
     defineTool({
       name: 'xujing_gate_wait',
       description:
-        'Wait for a background dsh-mode xujing goal to finish and return its final report (chapters, errors, goal status). Call after answering the last gate, or to collect/check the outcome. Cleans up the job handle and leftover gate files.',
+        'Wait for a dsh job to finish. HTTP jobs await the chat promise; CLI jobs wait on the process.',
       parameters: {
-        jobId: { type: 'string', required: true, description: 'The jobId returned by xujing_exec {gate:"dsh"}.' },
+        jobId: { type: 'string', required: true },
         timeoutMs: { type: 'number', description: 'Max wait ms. Default 3600000.' },
       },
       output: {
@@ -531,12 +637,9 @@ export function registerTools(ctx, config) {
           text:
             `[exit ${value.exitCode}] ok=${value.ok}` +
             (value.goalStatus ? ` goal=${value.goalStatus}` : '') +
-            (value.sessionId ? ` session=${value.sessionId}` : '') +
             '\n' +
-            (value.chapters?.length ? value.chapters.map((c) => `  ch${c.chapterNo} ${c.title} ${c.wordCount}字 ${c.status}`).join('\n') + '\n' : '') +
-            (value.errors?.length ? `errors:\n${value.errors.map((e) => `  - ${e}`).join('\n')}\n` : '') +
-            (value.narrativeTail ? `--- 正文摘要 ---\n${value.narrativeTail}\n` : '') +
-            (value.stderrTail ? `[stderr tail]\n${value.stderrTail}\n` : ''),
+            (value.narrativeTail ? `--- 摘要 ---\n${value.narrativeTail}\n` : '') +
+            (value.errors?.length ? `errors:\n${value.errors.map((e) => `  - ${e}`).join('\n')}\n` : ''),
         }],
       },
       async execute(args) {
@@ -545,6 +648,26 @@ export function registerTools(ctx, config) {
           return { ok: false, exitCode: -1, sessionId: '', goalStatus: '', chapters: [], errors: [`未找到 jobId：${args.jobId}`], narrativeTail: '', stderrTail: '' };
         }
         const timeoutMs = Number.isFinite(args.timeoutMs) && args.timeoutMs > 0 ? args.timeoutMs : (config.execTimeoutMs || 3600000);
+
+        if (job.mode === 'http') {
+          await Promise.race([
+            job.promise,
+            new Promise((r) => setTimeout(r, timeoutMs)),
+          ]);
+          const result = job.result;
+          activeJobs.delete(args.jobId);
+          return {
+            ok: result?.ok === true,
+            exitCode: result?.ok ? 0 : 1,
+            sessionId: '',
+            goalStatus: result?.ok ? 'complete' : 'failed',
+            chapters: [],
+            errors: result?.error ? [result.error] : [],
+            narrativeTail: result?.result?.narrativeTail || '',
+            stderrTail: '',
+          };
+        }
+
         await Promise.race([
           job.proc.done,
           new Promise((resolve) => setTimeout(resolve, timeoutMs)),
@@ -578,7 +701,7 @@ export function registerTools(ctx, config) {
     defineTool({
       name: 'xujing_init',
       description:
-        'Create a brand-new xujing fiction project: directory + .xujing/world.db + xujing.toml + placeholder files (PROJECT.md, WORLD.md, NARRATIVE.md, style_reference.txt, extractor/, reference/). Idempotent: a dir that already has .xujing/world.db is left untouched (use a different path for a fresh project). Use this when there is no initialized project — the engine itself asks to run "xujing init" when world.db is missing. Then pass the project dir to xujing_exec.',
+        'Create a new xujing project via CLI `xujing init` (Node or legacy). Idempotent if world.db exists.',
       parameters: {
         name: { type: 'string', description: '项目/书名；缺省取目标目录名。' },
         path: { type: 'string', description: '项目目标目录；缺省用 project。' },
@@ -600,9 +723,8 @@ export function registerTools(ctx, config) {
           type: 'text',
           text:
             `[exit ${value.exitCode}] xujing init → ${value.projectDir || '?'}\n` +
-            (value.denied ? '[sandbox denied]\n' : '') +
             (value.stdoutTail ? `${value.stdoutTail}\n` : '') +
-            (value.stderrTail ? `[stderr tail]\n${value.stderrTail}\n` : ''),
+            (value.stderrTail ? `[stderr]\n${value.stderrTail}\n` : ''),
         }],
       },
       async execute(args, exec) {
@@ -610,7 +732,8 @@ export function registerTools(ctx, config) {
         const target = (args.path && args.path.trim() !== '') ? args.path.trim() : project;
         const repo = resolveRepo(project);
         const bin = resolveBin(config, repo);
-        let cmd = `& ${pwshQuote(bin)} init --path ${pwshQuote(target)}`;
+        const runner = bin.endsWith('.js') ? `node ${pwshQuote(bin)}` : `& ${pwshQuote(bin)}`;
+        let cmd = `${runner} init --path ${pwshQuote(target)}`;
         if (args.name && args.name.trim() !== '') cmd += ` --name ${pwshQuote(args.name)}`;
         const run = await runShell(ctx, exec, { command: cmd, workdir: workdirIfExists(project) });
         return { exitCode: run.exitCode ?? -1, projectDir: target, stdoutTail: tail(run.stdout, 30), stderrTail: tail(run.stderr, 20), denied: run.denied };
@@ -622,9 +745,9 @@ export function registerTools(ctx, config) {
     defineTool({
       name: 'xujing_unlock',
       description:
-        'Force-clear a stuck xujing CLI run lock (.xujing/cli.lock) for a project. The lock is advisory; use this when a crashed/interrupted run leaves the lock held and new xujing_exec calls refuse to start.',
+        'Clear leftover serve.pid / legacy cli.lock for a project.',
       parameters: {
-        project: { type: 'string', description: 'xujing 项目根目录（默认会话工作目录）。' },
+        project: { type: 'string', description: 'xujing 项目根目录。' },
       },
       output: {
         schema: {
@@ -640,18 +763,18 @@ export function registerTools(ctx, config) {
         },
         render: (_args, value) => [{
           type: 'text',
-          text:
-            `[exit ${value.exitCode}] unlock ${value.projectDir || '?'}\n` +
-            (value.denied ? '[sandbox denied]\n' : '') +
-            (value.stdoutTail ? `${value.stdoutTail}\n` : '') +
-            (value.stderrTail ? `[stderr tail]\n${value.stderrTail}\n` : ''),
+          text: `[exit ${value.exitCode}] unlock ${value.projectDir || '?'}\n${value.stdoutTail || ''}`,
         }],
       },
       async execute(args, exec) {
         const project = projectDir(config, exec, args.project);
         const repo = resolveRepo(project);
         const bin = resolveBin(config, repo);
-        const run = await runShell(ctx, exec, { command: `& ${pwshQuote(bin)} unlock --project ${pwshQuote(project)}`, workdir: workdirIfExists(project) });
+        const runner = bin.endsWith('.js') ? `node ${pwshQuote(bin)}` : `& ${pwshQuote(bin)}`;
+        const run = await runShell(ctx, exec, {
+          command: `${runner} unlock --project ${pwshQuote(project)}`,
+          workdir: workdirIfExists(project),
+        });
         return { exitCode: run.exitCode ?? -1, projectDir: project, stdoutTail: tail(run.stdout, 30), stderrTail: tail(run.stderr, 20), denied: run.denied };
       },
     }),
@@ -661,9 +784,9 @@ export function registerTools(ctx, config) {
     defineTool({
       name: 'xujing_llm_check',
       description:
-        'Send one very short "complete" to the current default LLM profile to verify the endpoint/key/model work. Uses the profile named by ~/.xujing/llm.toml [llm].default; makes a network call to the provider. Returns OK with a preview, or a note when the default is the stub provider (no network).',
+        'Verify LLM settings via GET /api/settings/llm (masked). Optional network check is left to the server.',
       parameters: {
-        project: { type: 'string', description: 'xujing 项目根目录（默认会话工作目录）。' },
+        project: { type: 'string', description: 'xujing 项目根目录。' },
       },
       output: {
         schema: {
@@ -679,19 +802,30 @@ export function registerTools(ctx, config) {
         },
         render: (_args, value) => [{
           type: 'text',
-          text:
-            `[exit ${value.exitCode}] llm-check ${value.projectDir || '?'}\n` +
-            (value.denied ? '[sandbox denied]\n' : '') +
-            (value.stdoutTail ? `${value.stdoutTail}\n` : '') +
-            (value.stderrTail ? `[stderr tail]\n${value.stderrTail}\n` : ''),
+          text: `[exit ${value.exitCode}] llm-check\n${value.stdoutTail || value.stderrTail || ''}`,
         }],
       },
       async execute(args, exec) {
         const project = projectDir(config, exec, args.project);
-        const repo = resolveRepo(project);
-        const bin = resolveBin(config, repo);
-        const run = await runShell(ctx, exec, { command: `& ${pwshQuote(bin)} llm-check --project ${pwshQuote(project)}`, workdir: workdirIfExists(project) });
-        return { exitCode: run.exitCode ?? -1, projectDir: project, stdoutTail: tail(run.stdout, 30), stderrTail: tail(run.stderr, 20), denied: run.denied };
+        try {
+          const llm = await apiFetch(config, 'GET', '/api/settings/llm');
+          const names = Object.keys(llm?.profiles || {});
+          return {
+            exitCode: 0,
+            projectDir: project,
+            stdoutTail: `default=${llm?.default || ''} profiles=[${names.join(', ')}]`,
+            stderrTail: '',
+            denied: false,
+          };
+        } catch (e) {
+          return {
+            exitCode: 1,
+            projectDir: project,
+            stdoutTail: '',
+            stderrTail: String(e?.message ?? e),
+            denied: false,
+          };
+        }
       },
     }),
   );

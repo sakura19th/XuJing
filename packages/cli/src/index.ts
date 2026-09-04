@@ -22,7 +22,7 @@ export function runCli(argv: string[] = process.argv): void {
     .command('serve', 'Start HTTP API server')
     .option('--project <path>', 'Project root')
     .option('--host <host>', 'Bind host', { default: '127.0.0.1' })
-    .option('--port <port>', 'Bind port', { default: '8787' })
+    .option('--port <port>', 'Bind port', { default: '7878' })
     .option('--token <token>', 'Bearer token (or XUJING_TOKEN)')
     .action(
       (opts: {
@@ -31,7 +31,7 @@ export function runCli(argv: string[] = process.argv): void {
         port: string;
         token?: string;
       }) => {
-        const port = Number(opts.port) || 8787;
+        const port = Number(opts.port) || 7878;
         const app = createApp({
           host: opts.host,
           project: opts.project,

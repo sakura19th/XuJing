@@ -10,6 +10,11 @@ import {
   toSseData,
   upsertSessionRuntime,
 } from '@xujing/orchestrator';
+import {
+  approveProposal,
+  commitProposal,
+  rejectProposal,
+} from '@xujing/proposal';
 import type { AppState } from '../state.js';
 import { requireProject } from '../state.js';
 import {
@@ -17,10 +22,20 @@ import {
   readLlmToml,
   writeLlmToml,
 } from '../settings/llm-toml.js';
+import {
+  clearCredentials,
+  credentialsPath,
+  maskSecrets,
+  readCredentials,
+  resolveApiKey,
+  upsertProviderKey,
+} from '../secrets.js';
 import { openGlobalCraftsDb } from '@xujing/db';
 import type { LlmConfig } from '@xujing/core';
+import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { registerCompareRoutes } from './compare.js';
 
 function defaultGlobalCraftsPath(): string {
   return path.join(os.homedir(), '.xujing', 'global_crafts.db');
@@ -77,11 +92,33 @@ export function registerApiRoutes(app: Hono<{ Variables: Vars }>): void {
   });
 
   app.post('/api/proposals/:id/approve', async (c) => {
-    return setProposalStatus(c, 'approved');
+    try {
+      const p = requireProject(c.get('state'), c.req.query('project'));
+      const id = c.req.param('id');
+      const row = await p.queue.run(() => {
+        approveProposal(p.db, id);
+        return commitProposal(p.db, id);
+      });
+      return c.json({
+        ok: true,
+        status: row.status,
+        id: row.id,
+        error: row.error || undefined,
+      });
+    } catch (e) {
+      return c.json({ error: String(e) }, 400);
+    }
   });
 
   app.post('/api/proposals/:id/reject', async (c) => {
-    return setProposalStatus(c, 'rejected');
+    try {
+      const p = requireProject(c.get('state'), c.req.query('project'));
+      const id = c.req.param('id');
+      const row = await p.queue.run(() => rejectProposal(p.db, id));
+      return c.json({ ok: true, status: row.status, id: row.id });
+    } catch (e) {
+      return c.json({ error: String(e) }, 400);
+    }
   });
 
   app.get('/api/sessions', (c) => {
@@ -322,34 +359,80 @@ export function registerApiRoutes(app: Hono<{ Variables: Vars }>): void {
       return c.json({ error: String(e) }, 400);
     }
   });
-}
 
-async function setProposalStatus(
-  c: {
-    get: (k: 'state') => AppState;
-    req: {
-      param: (k: string) => string;
-      query: (k: string) => string | undefined;
-    };
-    json: (body: unknown, status?: number) => Response;
-  },
-  status: 'approved' | 'rejected',
-) {
-  try {
-    const p = requireProject(c.get('state'), c.req.query('project'));
-    await p.queue.run(() => {
-      const info = p.db
-        .prepare('SELECT id FROM proposals WHERE id = ? AND project_id = ?')
-        .get(c.req.param('id'), p.id);
-      if (!info) throw new Error('not found');
-      p.db
-        .prepare(
-          `UPDATE proposals SET status = ?, updated_at = datetime('now') WHERE id = ?`,
-        )
-        .run(status, c.req.param('id'));
-    });
-    return c.json({ ok: true, status });
-  } catch (e) {
-    return c.json({ error: String(e) }, 400);
-  }
+  // --- encrypted credentials (~/.xujing/credentials.enc) ---
+  app.get('/api/secrets', async (c) => {
+    try {
+      const password =
+        c.req.query('password')?.trim() ||
+        process.env.XUJING_SECRETS_KEY?.trim() ||
+        '';
+      if (!password) {
+        return c.json(
+          {
+            exists: fs.existsSync(credentialsPath()),
+            unlocked: false,
+            providers: {},
+            note: 'pass password query or XUJING_SECRETS_KEY to decrypt',
+          },
+          200,
+        );
+      }
+      const secrets = await readCredentials(password);
+      return c.json({
+        exists: true,
+        unlocked: true,
+        ...maskSecrets(secrets),
+      });
+    } catch (e) {
+      return c.json({ error: String(e) }, 400);
+    }
+  });
+
+  app.post('/api/secrets/unlock', async (c) => {
+    try {
+      const body = (await c.req.json()) as { password?: string };
+      const password = body.password?.trim() ?? '';
+      if (!password) return c.json({ error: 'password required' }, 400);
+      const secrets = await readCredentials(password);
+      const resolved = await resolveApiKey({ passphrase: password });
+      return c.json({
+        ok: true,
+        unlocked: true,
+        ...maskSecrets(secrets),
+        has_resolved_key: Boolean(resolved),
+      });
+    } catch (e) {
+      return c.json({ error: String(e) }, 400);
+    }
+  });
+
+  app.put('/api/secrets', async (c) => {
+    try {
+      const body = (await c.req.json()) as {
+        password?: string;
+        api_key?: string;
+        provider?: string;
+      };
+      const password = body.password?.trim() ?? '';
+      const apiKey = body.api_key?.trim() ?? '';
+      if (!password) return c.json({ error: 'password required' }, 400);
+      if (!apiKey) return c.json({ error: 'api_key required' }, 400);
+      const secrets = await upsertProviderKey({
+        passphrase: password,
+        apiKey,
+        provider: body.provider ?? 'openai_compatible',
+      });
+      return c.json({ ok: true, ...maskSecrets(secrets) });
+    } catch (e) {
+      return c.json({ error: String(e) }, 400);
+    }
+  });
+
+  app.delete('/api/secrets', (c) => {
+    const removed = clearCredentials();
+    return c.json({ ok: true, removed });
+  });
+
+  registerCompareRoutes(app);
 }

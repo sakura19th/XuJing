@@ -7,6 +7,7 @@
 
 | 日期 | 变更 |
 |------|------|
+| 2026-09-04 | **TypeScript 主路径**：Node 22 + pnpm monorepo（`packages/*`）；Web 为主要 UI；Agent 5（director/setting/outline/writer/curator）；拟写入改 tool call；单进程 WriteQueue；secrets（credentials.enc 兼容）+ `/api/secrets`；approve→`commitProposal`；compare stub；DSH 改 HTTP；`crates/` 标注 legacy 不删 |
 | 2026-08-26 | **审查修补（未提交集·二）**：交互 `/resume` 与无头 DSH 共用 `maybe_restore_drive_gate` 重挂 Drive 门闩；手动 `/drive` 同章门闩态且 brief 变化弹「继续门闩/重开闭环」；Goal 重派文案区分重挂 vs 新开；`drive_beats_gen` 改 `plot_loop` 按需 list；merge 模板 variant 对齐解析器 + `source_refs` 数组兼容；`fh|pl` 空池跳过入库；确定性 merge 字符串取更长；`/gc runs` 待补域显示 `incomplete`；无头超时文案用实际墙钟秒数 |
 | 2026-08-24 | **编译警告清理**：去掉未用 `persist_pending` / 技法流式拆分包装 / `CollabSpawnContext.project_root`；粘贴爆发 flush 超时与 `recommended_*_flush_delay` 对齐；`unused_mut` 两处 |
 | 2026-08-24 | **审查修补（未提交集）**：旧八域 `all_` 完成账在列表/无参 `/gc resume` 视为未完成（generic `Done` 不再挡住补跑 `plot_loop`）；`plot_loop` merge 截流对平铺 delta 生效、空 `source_refs` 补注入、`notes` 字符串/数组按行并集（含 profile 来源行与跨书 commit）；无头循环对 AuditBeats/AuditProse **无论是否已审计**都重挂门闩；DSH 单卡超时文案 600s→3600s；outline 必检补剧情循环按需 |

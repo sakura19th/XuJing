@@ -10,11 +10,13 @@
       "import": "./dist/index.js"
     }
   },
-  "files": ["dist"],
+  "files": [
+    "dist"
+  ],
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test": "vitest run --passWithNoTests",
+    "test": "vitest run",
     "start": "node dist/cli-entry.js"
   },
   "dependencies": {
@@ -23,6 +25,8 @@
     "@xujing/db": "workspace:*",
     "@xujing/llm": "workspace:*",
     "@xujing/orchestrator": "workspace:*",
+    "@xujing/proposal": "workspace:*",
+    "argon2": "^0.45.1",
     "better-sqlite3": "^11.8.1",
     "hono": "^4.7.5",
     "toml": "^3.0.0"
