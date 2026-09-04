@@ -368,6 +368,9 @@ a:hover {
   border-radius: var(--radius-sm);
   color: var(--text);
   font-size: 0.85rem;
+  text-decoration: none;
+  cursor: pointer;
+  box-sizing: border-box;
 }
 
 .chapter-tree .chapter-item:hover {

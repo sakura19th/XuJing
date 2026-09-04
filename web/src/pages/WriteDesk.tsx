@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useNavigate, useParams } from "react-router-dom";
+import { useParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, getProjectPath } from "../api/client";
 import { AgentChat } from "../components/AgentChat";
@@ -17,8 +17,10 @@ type Props = {
 };
 
 export function WriteDesk({ leftOpen, rightOpen, onCloseDrawers }: Props) {
-  const { chapterId } = useParams();
-  const navigate = useNavigate();
+  const { chapterId: chapterIdParam } = useParams();
+  const chapterId = chapterIdParam
+    ? decodeURIComponent(chapterIdParam)
+    : undefined;
   const qc = useQueryClient();
   const [editorMode, setEditorMode] = useState<"edit" | "preview">("edit");
   const [draft, setDraft] = useState("");
@@ -94,7 +96,7 @@ export function WriteDesk({ leftOpen, rightOpen, onCloseDrawers }: Props) {
     };
   }, []);
 
-  const selectChapter = useCallback(
+  const resolveBodyId = useCallback(
     (id: string, chapterNo?: number, bodyChapterId?: string | null) => {
       const list = chaptersQ.data ?? [];
       const byBody = bodyChapterId
@@ -105,11 +107,9 @@ export function WriteDesk({ leftOpen, rightOpen, onCloseDrawers }: Props) {
           ? list.find((c) => Number(c.chapter_no) === Number(chapterNo))
           : undefined;
       const byId = list.find((c) => c.id === id);
-      const target = byBody?.id ?? byNo?.id ?? byId?.id ?? bodyChapterId ?? id;
-      navigate(`/write/${encodeURIComponent(target)}`);
-      onCloseDrawers();
+      return byBody?.id ?? byNo?.id ?? byId?.id ?? bodyChapterId ?? id;
     },
-    [navigate, onCloseDrawers, chaptersQ.data],
+    [chaptersQ.data],
   );
 
   const saveDraft = async () => {
@@ -158,13 +158,14 @@ export function WriteDesk({ leftOpen, rightOpen, onCloseDrawers }: Props) {
             tree={outlineQ.data ?? null}
             chapters={chaptersQ.data ?? []}
             activeChapterId={chapterId}
-            onSelectChapter={selectChapter}
+            resolveBodyId={resolveBodyId}
             onOpenLore={() => {
               setRightSection("lore");
             }}
             onOpenCharacters={() => {
               setRightSection("characters");
             }}
+            onNavigated={onCloseDrawers}
           />
         </aside>
 

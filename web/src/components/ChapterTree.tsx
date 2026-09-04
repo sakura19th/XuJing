@@ -5,22 +5,24 @@ type Props = {
   tree: OutlineTree | null;
   chapters: ChapterListItem[];
   activeChapterId?: string;
-  onSelectChapter: (
-    id: string,
+  resolveBodyId: (
+    outlineId: string,
     chapterNo?: number,
     bodyChapterId?: string | null,
-  ) => void;
+  ) => string;
   onOpenLore: () => void;
   onOpenCharacters: () => void;
+  onNavigated?: () => void;
 };
 
 export function ChapterTree({
   tree,
   chapters,
   activeChapterId,
-  onSelectChapter,
+  resolveBodyId,
   onOpenLore,
   onOpenCharacters,
+  onNavigated,
 }: Props) {
   return (
     <div>
@@ -43,22 +45,26 @@ export function ChapterTree({
                 卷{vol.volume_no} · {vol.title || "未命名"}
               </div>
               <ul className="chapter-tree">
-                {vol.chapters.map((ch) => (
-                  <li key={ch.id}>
-                    <ChapterButton
-                      title={ch.title}
-                      chapterNo={ch.chapter_no}
-                      light={ch.status_light}
-                      active={
-                        activeChapterId === ch.body_chapter_id ||
-                        activeChapterId === ch.id
-                      }
-                      onClick={() =>
-                        onSelectChapter(ch.id, ch.chapter_no, ch.body_chapter_id)
-                      }
-                    />
-                  </li>
-                ))}
+                {vol.chapters.map((ch) => {
+                  const href = `/write/${encodeURIComponent(
+                    resolveBodyId(ch.id, ch.chapter_no, ch.body_chapter_id),
+                  )}`;
+                  return (
+                    <li key={ch.id}>
+                      <ChapterLink
+                        to={href}
+                        title={ch.title}
+                        chapterNo={ch.chapter_no}
+                        light={ch.status_light}
+                        active={
+                          activeChapterId === ch.body_chapter_id ||
+                          activeChapterId === ch.id
+                        }
+                        onClick={onNavigated}
+                      />
+                    </li>
+                  );
+                })}
               </ul>
             </li>
           ))}
@@ -66,22 +72,26 @@ export function ChapterTree({
             <li className="volume">
               <div className="volume-title">其他章节</div>
               <ul className="chapter-tree">
-                {tree.orphan_chapters.map((ch) => (
-                  <li key={ch.id}>
-                    <ChapterButton
-                      title={ch.title}
-                      chapterNo={ch.chapter_no}
-                      light={ch.status_light}
-                      active={
-                        activeChapterId === ch.body_chapter_id ||
-                        activeChapterId === ch.id
-                      }
-                      onClick={() =>
-                        onSelectChapter(ch.id, ch.chapter_no, ch.body_chapter_id)
-                      }
-                    />
-                  </li>
-                ))}
+                {tree.orphan_chapters.map((ch) => {
+                  const href = `/write/${encodeURIComponent(
+                    resolveBodyId(ch.id, ch.chapter_no, ch.body_chapter_id),
+                  )}`;
+                  return (
+                    <li key={ch.id}>
+                      <ChapterLink
+                        to={href}
+                        title={ch.title}
+                        chapterNo={ch.chapter_no}
+                        light={ch.status_light}
+                        active={
+                          activeChapterId === ch.body_chapter_id ||
+                          activeChapterId === ch.id
+                        }
+                        onClick={onNavigated}
+                      />
+                    </li>
+                  );
+                })}
               </ul>
             </li>
           )}
@@ -90,7 +100,8 @@ export function ChapterTree({
         <ul className="chapter-tree">
           {chapters.map((ch) => (
             <li key={ch.id}>
-              <ChapterButton
+              <ChapterLink
+                to={`/write/${encodeURIComponent(ch.id)}`}
                 title={ch.title}
                 chapterNo={ch.chapter_no}
                 light={
@@ -101,7 +112,7 @@ export function ChapterTree({
                       : "grey"
                 }
                 active={activeChapterId === ch.id}
-                onClick={() => onSelectChapter(ch.id, ch.chapter_no)}
+                onClick={onNavigated}
               />
             </li>
           ))}
@@ -121,23 +132,26 @@ export function ChapterTree({
   );
 }
 
-function ChapterButton({
+function ChapterLink({
+  to,
   title,
   chapterNo,
   light,
   active,
   onClick,
 }: {
+  to: string;
   title: string;
   chapterNo: number;
   light?: string;
   active?: boolean;
-  onClick: () => void;
+  onClick?: () => void;
 }) {
-  const cls = light === "green" || light === "yellow" || light === "grey" ? light : "grey";
+  const cls =
+    light === "green" || light === "yellow" || light === "grey" ? light : "grey";
   return (
-    <button
-      type="button"
+    <Link
+      to={to}
       className={`chapter-item${active ? " active" : ""}`}
       onClick={onClick}
     >
@@ -145,6 +159,6 @@ function ChapterButton({
       <span>
         第{chapterNo}章 {title || "未命名"}
       </span>
-    </button>
+    </Link>
   );
 }
